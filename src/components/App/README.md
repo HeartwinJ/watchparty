@@ -218,6 +218,10 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   target** (`player.toggleFullscreen()`; iOS without element fullscreen falls back to `webkitEnterFullscreen` on the
   video; phones lock to landscape where supported). Menus portal into it (phone outside fullscreen: bottom sheet in the
   body), so controls, menus, chat bubbles and quick chat work in fullscreen.
+- **Buffering spinner**: when the `<video>` stalls mid-play (`state.buffering`, from `waiting` → `playing`/`canplay`),
+  a spinner shows in the centre of the player once the stall has lasted 400 ms (`useDelayedFlag`,
+  `BUFFERING_SPINNER_DELAY_MS`), so short hiccups don't flash it. Not during the first load (its own loader) or for
+  YouTube (it draws its own). It never takes clicks.
 - Controls read the player through `usePlaybackState` (`<video>` events; YouTube polled every 250 ms). They auto-hide
   with the cursor after 2.5 s while playing (`IdleTimer`), and stay while paused, hovered, or a menu/quick chat is open.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
