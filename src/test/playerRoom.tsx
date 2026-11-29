@@ -125,7 +125,8 @@ export function createFakePlayer(media: FakeMedia) {
       document.dispatchEvent(new Event("fullscreenchange"));
     }),
     onVideoEnded: vi.fn(),
-    setBuffering: vi.fn(),
+    setWaiting: vi.fn(),
+    checkStall: vi.fn(),
     resync: vi.fn(),
   };
 }

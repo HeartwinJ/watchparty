@@ -35,13 +35,9 @@ import { SubtitleCues } from "./SubtitleCues";
 import { usePlaybackState } from "./usePlaybackState";
 import { useSubtitleStyle } from "./useSubtitleStyle";
 import { useTextTracks } from "./useTextTracks";
-import { useDelayedFlag } from "./useDelayedFlag";
 import styles from "./Player.module.css";
 import { inCall } from "../call/callReducer";
 import { VideoTiles } from "../call/VideoTiles";
-
-/** A stall must last this long before the buffering spinner shows, so short hiccups don't flash it */
-export const BUFFERING_SPINNER_DELAY_MS = 400;
 
 /** Fired by the overflow menu to open the shortcuts overlay (shell/shortcuts.ts requestShortcutsOverlay) */
 const SHOW_SHORTCUTS_EVENT = "wp:show-shortcuts";
@@ -466,10 +462,8 @@ export const PlayerArea = ({ room }: { room: Room }) => {
   const panelReserve = chatPanelReserve(panelOpen, playerWidth);
   const native = player.usingNative();
   // Mid-play stalls of the <video> (YouTube draws its own spinner). Not during the first load, which has its own loader.
-  const buffering = useDelayedFlag(
-    native && hasMedia && !state.loading && state.buffering,
-    BUFFERING_SPINNER_DELAY_MS,
-  );
+  // usePlayer's stall detector already waits out short hiccups.
+  const buffering = native && hasMedia && !state.loading && state.buffering;
 
   return (
     <div
@@ -509,10 +503,10 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         id={VIDEO_ELEMENT_ID}
         className={styles.media}
         onEnded={(e) => player.onVideoEnded(e.currentTarget.src)}
-        onWaiting={() => player.setBuffering(true)}
-        onPlaying={() => player.setBuffering(false)}
-        onCanPlay={() => player.setBuffering(false)}
-        onEmptied={() => player.setBuffering(false)}
+        onWaiting={() => player.setWaiting(true)}
+        onPlaying={() => player.setWaiting(false)}
+        onCanPlay={() => player.setWaiting(false)}
+        onEmptied={() => player.setWaiting(false)}
         playsInline
       />
 
