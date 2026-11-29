@@ -392,8 +392,8 @@ ffsubsync-style: line the selected subtitle track up with the speech in the audi
   selected track's original cues (`HTML.getOriginalCues`) and applies offset and scale through `subtitles.setTiming`,
   so it respects Everyone / Just me; ±0.1 s then fine-tunes the offset and keeps the scale. For Everyone it sends
   `CMD:subtitleTiming` with `auto: true`, so the chat line reads "auto-synced the subtitles: …" rather than a manual
-  offset change. Progress ("Listening… 40%") comes from `state.subtitleSyncJob`; closing the menu or a new video
-  cancels it. The outcome ("Subtitles synced: +2.35 s", "Couldn't find a confident match, offset unchanged" or the
+  offset change. Progress ("Listening… 40%") comes from `state.subtitleSyncJob`; it keeps running when the menu
+  closes (reopening shows the progress again); Cancel or a new video stops it. The outcome ("Subtitles synced: +2.35 s", "Couldn't find a confident match, offset unchanged" or the
   error) is a toast and also stays under "Auto-sync" in the menu for 15 s (`state.subtitleSyncOutcome`), because toasts
   don't show in element fullscreen; room auto-sync results land there too.
 - **Room auto-sync** (`roomSettings.autoSyncSubtitles`, owners, default off): whenever a subtitle with cues is

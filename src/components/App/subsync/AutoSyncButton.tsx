@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { IconWand } from "@tabler/icons-react";
 import type { Room } from "../hooks/useRoom";
 import { syncProgressLabel } from "./logic";
@@ -8,7 +7,8 @@ import styles from "./AutoSync.module.css";
 /**
  * "Auto-sync" in the subtitles menu's Timing offset section: aligns the selected track to the audio (useSubtitleSync)
  * and shows progress while it listens. Disabled with the reason underneath when it can't run here (YouTube, screen
- * share, live, no track, ...). Closing the menu cancels a manual sync. The last outcome stays underneath for a while.
+ * share, live, no track, ...). A manual sync keeps running when the menu closes
+ * (the progress is in the room store, so reopening shows it again; Cancel stops it). The last outcome stays underneath for a while.
  */
 export function AutoSyncButton({
   room,
@@ -22,7 +22,6 @@ export function AutoSyncButton({
   const job = state.subtitleSyncJob;
   const remote = state.subtitleSyncRemote;
   const outcome = state.subtitleSyncOutcome;
-  useEffect(() => () => subsync.cancel("manual"), [subsync]);
 
   const reason =
     subsync.unavailableReason() ??

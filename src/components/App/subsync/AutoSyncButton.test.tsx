@@ -67,7 +67,7 @@ describe("AutoSyncButton", () => {
     ).toContain("Pick a subtitle track first");
   });
 
-  it("shows progress and cancels; closing the menu cancels too", () => {
+  it("shows progress and cancels; closing the menu keeps it running", () => {
     const { room, subsync } = fakeRoom({ job: { auto: false, progress: 0.4 } });
     const view = render(<AutoSyncButton room={room} hasTrack />);
     expect(screen.getByRole("status").textContent).toContain("Listening… 40%");
@@ -75,7 +75,7 @@ describe("AutoSyncButton", () => {
     expect(subsync.cancel).toHaveBeenCalledWith("manual");
     subsync.cancel.mockClear();
     view.unmount();
-    expect(subsync.cancel).toHaveBeenCalledWith("manual");
+    expect(subsync.cancel).not.toHaveBeenCalled();
   });
 
   it("shows the room's auto-sync without a cancel button", () => {

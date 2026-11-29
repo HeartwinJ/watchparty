@@ -198,7 +198,7 @@ describe("the wand (syncNow)", () => {
     );
   });
 
-  it("is cancelled quietly (menu closed / new video)", async () => {
+  it("is cancelled quietly (Cancel / new video)", async () => {
     const t = setup();
     act(() => void t.result.current.sync.syncNow());
     act(() => t.result.current.sync.cancel("manual"));
@@ -619,7 +619,7 @@ describe("auto-sync edge cases", () => {
     expect(t.result.current.state.subtitleSyncJob).toBeNull();
   });
 
-  it("the menu closing cancels only a manual job", async () => {
+  it('cancel("manual") stops only a manual job', async () => {
     const t = setup();
     t.autoOn();
     act(() => t.result.current.sync.evaluate());
