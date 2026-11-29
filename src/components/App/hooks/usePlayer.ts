@@ -29,6 +29,7 @@ import {
   type BoostSettings,
 } from "../audioBoost";
 import { toast } from "../ui/toast";
+import { STALL_POLL_MS, StallDetector } from "../logic/stallDetector";
 import {
   nextDurationReport,
   type DurationReport,
@@ -38,6 +39,10 @@ import {
 export const VIDEO_ELEMENT_ID = "leftVideo";
 /** id of the YouTube iframe */
 export const YOUTUBE_ELEMENT_ID = "leftYt";
+/** HTMLMediaElement.HAVE_FUTURE_DATA */
+const HAVE_FUTURE_DATA = 3;
+/** The last moments of a video, where a still playhead is just the end arriving */
+const END_MARGIN_SEC = 0.3;
 
 /**
  * Wraps the two player implementations (HTML.ts for <video>, YouTube.ts for the iframe) and exposes playback actions.
@@ -256,6 +261,62 @@ export function usePlayer(opts: {
       }
     };
 
+    // Mid-play stalls of the <video> (logic/stallDetector.ts): `waiting`, no data at the playhead, or a playhead that
+    // stopped moving. YouTube reports its own BUFFERING state instead.
+    const stall = new StallDetector();
+    /** The <video> fired `waiting` and hasn't recovered yet */
+    let waiting = false;
+    /** Samples the <video> (every STALL_POLL_MS, and when it recovers) and updates `state.buffering` */
+    const checkStall = () => {
+      if (usingYoutube()) {
+        stall.reset();
+        return;
+      }
+      const s = store.get();
+      const el = htmlRef.current.getVideoEl();
+      if (!el) {
+        stall.reset();
+        setBuffering(false);
+        return;
+      }
+      const time = el.currentTime || 0;
+      const duration = el.duration;
+      const nearEnd =
+        Number.isFinite(duration) &&
+        duration > 0 &&
+        time >= duration - END_MARGIN_SEC;
+      setBuffering(
+        stall.update(
+          {
+            shouldPlay:
+              Boolean(s.roomMedia) && !s.roomPaused && !el.paused && !el.ended,
+            waiting,
+            noData: el.readyState < HAVE_FUTURE_DATA,
+            time,
+            watchTime:
+              !s.loading &&
+              !document.hidden &&
+              el.playbackRate > 0 &&
+              !nearEnd &&
+              !isWebRTCShare(s.roomMedia),
+          },
+          Date.now(),
+        ),
+      );
+    };
+    /** The <video>'s `waiting` (true) and `playing`/`canplay`/`emptied` (false); YouTube's BUFFERING state */
+    const setWaiting = (value: boolean) => {
+      if (usingYoutube()) {
+        setBuffering(value);
+        return;
+      }
+      waiting = value;
+      if (!value) {
+        // Recovering shows at once; a stall only after the detector's delay
+        checkStall();
+      }
+    };
+
     const setSocketConnected = (socketConnected: boolean) => {
       store.set({ socketConnected });
       updateSyncStatus();
@@ -385,7 +446,7 @@ export function usePlayer(opts: {
             onStateChange: (e) => {
               const states = window.YT?.PlayerState;
               if (usingYoutube()) {
-                setBuffering(e.data === states?.BUFFERING);
+                setWaiting(e.data === states?.BUFFERING);
               }
               if (usingYoutube() && e.data === states?.CUED) {
                 store.set({ loading: false });
@@ -447,7 +508,8 @@ export function usePlayer(opts: {
       roomTogglePlay,
       roomSeek,
       roomSeekBy,
-      setBuffering,
+      setWaiting,
+      checkStall,
       setSocketConnected,
       updateSyncStatus,
       resync,
@@ -517,6 +579,12 @@ export function usePlayer(opts: {
       boost.dispose();
     };
   }, [store]);
+
+  // Watch the <video> for stalls the browser reports late or never
+  useEffect(() => {
+    const id = window.setInterval(api.checkStall, STALL_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [api]);
 
   // Report our position to the room every second (and the duration now and then, for the watch history)
   useEffect(() => {

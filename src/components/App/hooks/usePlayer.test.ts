@@ -324,17 +324,120 @@ describe("usePlayer sync", () => {
   });
 
   it("buffering and connection show in the sync status", () => {
-    const { api, get, set } = setup({ state: { roomPaused: false } });
-    act(() => api().setBuffering(true));
+    // YouTube's BUFFERING state applies at once
+    const { api, get, set } = setup({
+      state: { roomPaused: false, roomMedia: YT },
+    });
+    act(() => api().setWaiting(true));
     expect(get().syncStatus).toEqual({ kind: "buffering" });
     // Same value: no change
-    act(() => api().setBuffering(true));
+    act(() => api().setWaiting(true));
     act(() => api().setSocketConnected(false));
     expect(get().syncStatus).toEqual({ kind: "reconnecting" });
     act(() => api().setSocketConnected(true));
-    act(() => api().setBuffering(false));
+    act(() => api().setWaiting(false));
     expect(get().syncStatus).toEqual({ kind: "in-sync" });
     set({ roomPlaybackRate: 1.5 });
+  });
+
+  describe("stall detection for the <video>", () => {
+    let readyState = 4;
+    let paused = false;
+    let hidden = false;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      readyState = 4;
+      paused = false;
+      hidden = false;
+      time = 10;
+      Object.defineProperty(video, "readyState", {
+        configurable: true,
+        get: () => readyState,
+      });
+      Object.defineProperty(video, "paused", {
+        configurable: true,
+        get: () => paused,
+      });
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => hidden,
+      });
+    });
+    afterEach(() => {
+      delete (document as { hidden?: boolean }).hidden;
+    });
+    /** Advances in poll steps; `move` seconds of playback per step */
+    const advance = (ms: number, move = 0) => {
+      for (let t = 0; t < ms; t += 250) {
+        time += move;
+        act(() => vi.advanceTimersByTime(250));
+      }
+    };
+
+    it("a playhead that stops moving counts as buffering without any event", () => {
+      const { get } = setup({ state: { roomPaused: false } });
+      advance(2000, 0.25);
+      expect(get().buffering).toBe(false);
+      // Frozen, the browser says nothing
+      advance(750);
+      expect(get().buffering).toBe(true);
+      expect(get().syncStatus).toEqual({ kind: "buffering" });
+      // Moving again: cleared on the next sample
+      advance(250, 0.25);
+      expect(get().buffering).toBe(false);
+    });
+
+    it("`waiting` counts after a short delay and recovering clears it at once", () => {
+      const { api, get } = setup({ state: { roomPaused: false } });
+      act(() => api().setWaiting(true));
+      // A hiccup: still moving and recovered in time
+      advance(250, 0.25);
+      act(() => api().setWaiting(false));
+      advance(250, 0.25);
+      expect(get().buffering).toBe(false);
+      act(() => api().setWaiting(true));
+      readyState = 2;
+      advance(750, 0.01);
+      expect(get().buffering).toBe(true);
+      readyState = 4;
+      act(() => api().setWaiting(false));
+      expect(get().buffering).toBe(false);
+    });
+
+    it("not while paused, loading, hidden, at speed 0, at the end or for screen shares", () => {
+      const { get, set } = setup({ state: { roomPaused: true } });
+      advance(2000);
+      expect(get().buffering).toBe(false);
+      set({ roomPaused: false });
+      paused = true;
+      advance(2000);
+      expect(get().buffering).toBe(false);
+      paused = false;
+      for (const patch of [
+        { loading: true },
+        { roomMedia: "screenshare://alex" },
+      ]) {
+        set(patch);
+        advance(2000);
+        expect(get().buffering).toBe(false);
+      }
+      set({ loading: false, roomMedia: MEDIA });
+      hidden = true;
+      advance(2000);
+      expect(get().buffering).toBe(false);
+      hidden = false;
+      video.playbackRate = 0;
+      advance(2000);
+      expect(get().buffering).toBe(false);
+      video.playbackRate = 1;
+      time = 99.9;
+      advance(2000);
+      expect(get().buffering).toBe(false);
+      // Otherwise a still playhead counts
+      time = 50;
+      advance(1000);
+      expect(get().buffering).toBe(true);
+    });
   });
 
   it("resync jumps to the leader at the room rate", () => {

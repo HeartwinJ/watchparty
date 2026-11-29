@@ -2,7 +2,7 @@
 // and the chat panel, the unmute scrim, empty/loading states, and the phone layout.
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUFFERING_SPINNER_DELAY_MS, PlayerArea } from "./PlayerArea";
+import { PlayerArea } from "./PlayerArea";
 import { DOUBLE_TAP_MS } from "../logic/gestures";
 import {
   renderWithPlayerRoom,
@@ -90,18 +90,12 @@ describe("PlayerArea states", () => {
     expect(screen.getByText("This link isn't a video")).toBeTruthy();
   });
 
-  it("shows the buffering spinner only after a stall outlasts the delay", () => {
+  it("shows the buffering spinner while the player is buffering", () => {
     const r = setup();
     const spinner = () => screen.queryByRole("status", { name: "Buffering" });
-    act(() => r.store().set({ buffering: true }));
-    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS - 50));
     expect(spinner()).toBeNull();
-    // A hiccup that clears in time never shows it
-    act(() => r.store().set({ buffering: false }));
-    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
-    expect(spinner()).toBeNull();
+    // usePlayer's stall detector has already waited out short hiccups
     act(() => r.store().set({ buffering: true }));
-    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
     expect(spinner()).toBeTruthy();
     // Gone as soon as it plays again
     act(() => r.store().set({ buffering: false }));
@@ -110,14 +104,12 @@ describe("PlayerArea states", () => {
 
   it("no buffering spinner during the first load or for YouTube", () => {
     setup({ state: { buffering: true, loading: true } });
-    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
     expect(screen.queryByRole("status", { name: "Buffering" })).toBeNull();
     cleanup();
     setup({
       state: { buffering: true },
       media: { youtube: true, native: false },
     });
-    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
     expect(screen.queryByRole("status", { name: "Buffering" })).toBeNull();
   });
 
@@ -132,12 +124,12 @@ describe("PlayerArea states", () => {
     const r = setup();
     const video = document.getElementById("leftVideo") as HTMLVideoElement;
     fireEvent(video, new Event("waiting"));
-    expect(r.player.setBuffering).toHaveBeenLastCalledWith(true);
+    expect(r.player.setWaiting).toHaveBeenLastCalledWith(true);
     fireEvent(video, new Event("playing"));
-    expect(r.player.setBuffering).toHaveBeenLastCalledWith(false);
+    expect(r.player.setWaiting).toHaveBeenLastCalledWith(false);
     fireEvent(video, new Event("canplay"));
     fireEvent(video, new Event("emptied"));
-    expect(r.player.setBuffering).toHaveBeenCalledTimes(4);
+    expect(r.player.setWaiting).toHaveBeenCalledTimes(4);
     fireEvent(video, new Event("ended"));
     expect(r.player.onVideoEnded).toHaveBeenCalled();
   });

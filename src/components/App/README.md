@@ -218,10 +218,14 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   target** (`player.toggleFullscreen()`; iOS without element fullscreen falls back to `webkitEnterFullscreen` on the
   video; phones lock to landscape where supported). Menus portal into it (phone outside fullscreen: bottom sheet in the
   body), so controls, menus, chat bubbles and quick chat work in fullscreen.
-- **Buffering spinner**: when the `<video>` stalls mid-play (`state.buffering`, from `waiting` → `playing`/`canplay`),
-  a spinner shows in the centre of the player once the stall has lasted 400 ms (`useDelayedFlag`,
-  `BUFFERING_SPINNER_DELAY_MS`), so short hiccups don't flash it. Not during the first load (its own loader) or for
-  YouTube (it draws its own). It never takes clicks.
+- **Buffering spinner** and `state.buffering`: `usePlayer` samples the `<video>` every 250 ms with `StallDetector`
+  (`logic/stallDetector.ts`, pure). While the room and the element play, it's buffering when `waiting` (until
+  `playing`/`canplay`/`emptied`) or `readyState < HAVE_FUTURE_DATA` has lasted 400 ms, or when `currentTime` hasn't
+  moved for 600 ms. The last one catches stalls the browser reports late or never (Chromium can freeze the picture for
+  a second or two before `waiting`); it's off during the first load, in hidden tabs, at speed 0, in the last 0.3 s and
+  for screen/file shares. Recovering clears it at once. YouTube's BUFFERING state applies directly. `state.buffering`
+  drives the spinner in the centre of the player (not during the first load, which has its own loader, or for YouTube,
+  which draws its own; it never takes clicks), the sync status, the drift controller backing off and the ready check.
 - Controls read the player through `usePlaybackState` (`<video>` events; YouTube polled every 250 ms). They auto-hide
   with the cursor after 2.5 s while playing (`IdleTimer`), and stay while paused, hovered, or a menu/quick chat is open.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
@@ -510,7 +514,8 @@ Voice, plus an optional camera (see **Camera** below).
   / share / live / can't play, or ≥ 6 s buffered ahead (stays ready down to 2 s), buffered to the end, or
   `readyState >= HAVE_ENOUGH_DATA` (not while converting: the converter's MediaSource buffer is measured instead).
   YouTube uses its BUFFERING state and loaded fraction. `buffering` = stalled > 1.5 s while the room plays (stalled =
-  `waiting`/YouTube BUFFERING, or a playing `<video>` with `readyState < HAVE_FUTURE_DATA`; `StallTracker`). Such a
+  `state.buffering` (above: includes a frozen playhead) or a playing `<video>` with `readyState < HAVE_FUTURE_DATA`;
+  `StallTracker`). Such a
   stall also makes this device not ready, whatever `buffered` says (Chromium estimates it from bytes for plain `src=`
   playback, so it can claim 30 s ahead of a player stuck in `waiting`), until the player has data at the playhead
   again (`readyState >= HAVE_FUTURE_DATA`, or YouTube stops buffering), also while the check has paused the room.
