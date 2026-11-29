@@ -1320,6 +1320,23 @@
   pointer-events: none;
 }
 
+/* Mid-play buffering spinner: centred, on a soft dark disc so it reads on bright frames; never takes clicks */
+.buffering {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 4;
+  animation: wpFadeIn var(--wp-dur-base) var(--wp-ease);
+}
+
 .center > * {
   pointer-events: auto;
 }

@@ -2,7 +2,7 @@
 // and the chat panel, the unmute scrim, empty/loading states, and the phone layout.
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlayerArea } from "./PlayerArea";
+import { BUFFERING_SPINNER_DELAY_MS, PlayerArea } from "./PlayerArea";
 import { DOUBLE_TAP_MS } from "../logic/gestures";
 import {
   renderWithPlayerRoom,
@@ -88,6 +88,37 @@ describe("PlayerArea states", () => {
     cleanup();
     setup({ state: { nonPlayableMedia: true } });
     expect(screen.getByText("This link isn't a video")).toBeTruthy();
+  });
+
+  it("shows the buffering spinner only after a stall outlasts the delay", () => {
+    const r = setup();
+    const spinner = () => screen.queryByRole("status", { name: "Buffering" });
+    act(() => r.store().set({ buffering: true }));
+    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS - 50));
+    expect(spinner()).toBeNull();
+    // A hiccup that clears in time never shows it
+    act(() => r.store().set({ buffering: false }));
+    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
+    expect(spinner()).toBeNull();
+    act(() => r.store().set({ buffering: true }));
+    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
+    expect(spinner()).toBeTruthy();
+    // Gone as soon as it plays again
+    act(() => r.store().set({ buffering: false }));
+    expect(spinner()).toBeNull();
+  });
+
+  it("no buffering spinner during the first load or for YouTube", () => {
+    setup({ state: { buffering: true, loading: true } });
+    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
+    expect(screen.queryByRole("status", { name: "Buffering" })).toBeNull();
+    cleanup();
+    setup({
+      state: { buffering: true },
+      media: { youtube: true, native: false },
+    });
+    act(() => vi.advanceTimersByTime(BUFFERING_SPINNER_DELAY_MS));
+    expect(screen.queryByRole("status", { name: "Buffering" })).toBeNull();
   });
 
   it("registers itself as the fullscreen container", () => {
