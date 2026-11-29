@@ -180,7 +180,7 @@ export function useSubtitleSync(opts: {
       }
     };
 
-    /** Stops this device's job (the menu closing stops a manual one; a new video stops any) */
+    /** Stops this device's job (Cancel in the menu stops a manual one; a new video stops any) */
     const cancel = (which: "manual" | "any" = "any") => {
       if (job && (which === "any" || !job.auto)) {
         job.controller.abort();
