@@ -55,6 +55,12 @@ import {
   parseCallModeration,
   parseCallSignal,
 } from "./callState.ts";
+import {
+  GHOST_ALLOWED_EVENTS,
+  GHOST_ROOM,
+  isGhostConnection,
+  wantsVisible,
+} from "./ghost.ts";
 
 // Extend the interface
 declare module "socket.io" {
@@ -186,6 +192,13 @@ export class Room {
     CALL_LIMITS.signalMax,
     CALL_LIMITS.signalWindowMs,
   );
+  /** Ghost spectate (ghost.ts): set by app.ts from GHOST_SPECTATE, and only while auth is on */
+  public static ghostSpectate = false;
+  /**
+   * Loaded by a ghost's connection and no one visible has connected since: unloading it logs nothing either
+   * (app.ts sets it, a visible connection clears it)
+   */
+  public quiet = false;
   /** Next-episode lookups (set by app.ts when AIOStreams is configured) */
   public static nextEpisodeResolver: NextEpisodeResolver | null = null;
   /**
@@ -283,6 +296,22 @@ export class Room {
           next(new Error("Missing or invalid sessionId"));
           return;
         }
+        if (
+          isGhostConnection({
+            enabled: Room.ghostSpectate,
+            platformOwner: socket.data?.platformOwner,
+            userId: socket.data?.userId,
+            hostUserId: this.hostUserId,
+            visible: wantsVisible(socket.handshake.query),
+          })
+        ) {
+          // Invisible (ghost.ts): no clientId claim, socketIdMap or roster entry, so a visible session of the same
+          // person is neither refused nor disconnected, and nothing shows that anyone joined
+          socket.data.ghost = true;
+          socket.join(GHOST_ROOM);
+          next();
+          return;
+        }
         if (!claimClientId(clientId, sessionId)) {
           next(new Error("Incorrect sessionId"));
           return;
@@ -312,10 +341,18 @@ export class Room {
         return;
       }
 
-      // Joining mid-play may pause the room first (ready check), so REC:host already says paused
-      this.applyReadyCheck(
-        this.readyCheck.join(clientId, this.readyCheckContext()),
-      );
+      const ghost = this.isGhost(socket);
+      if (ghost) {
+        // Only this socket learns it's a ghost (the room page goes view-only)
+        const info: GhostInfo = { active: true };
+        socket.emit("REC:ghost", info);
+      } else {
+        this.quiet = false;
+        // Joining mid-play may pause the room first (ready check), so REC:host already says paused
+        this.applyReadyCheck(
+          this.readyCheck.join(clientId, this.readyCheckContext()),
+        );
+      }
       socket.emit("REC:host", this.getHostState());
       socket.emit("REC:nameMap", this.nameMap);
       socket.emit("REC:pictureMap", this.pictureMap);
@@ -328,14 +365,23 @@ export class Room {
       this.emitRoomHost(socket);
       socket.emit("REC:readyCheck", this.readyCheck.getState());
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
-      socket.emit("REC:callState", this.call.snapshot());
-      io.of(roomId).emit("roster", this.getRosterForApp());
+      if (!ghost) {
+        // Ghosts never see the call (and the roster didn't change)
+        socket.emit("REC:callState", this.call.snapshot());
+        io.of(roomId).emit("roster", this.getRosterForApp());
+      }
+      // Skips ghosts on its own
       this.usage.join(roomId, socket, this.nameMap[clientId]);
 
       socket.clientId = clientId;
       // Handlers run on untrusted input. Contain any throw/rejection so one bad
       // message can't crash the whole process (and every room with it).
+      // Ghosts are read-only: only GHOST_ALLOWED_EVENTS reach a handler, so every new command is blocked for them
+      // by default (their disconnect is ignored too: they were never in the roster or the call).
       const on = (event: string, handler: (...args: any[]) => unknown) => {
+        if (ghost && !GHOST_ALLOWED_EVENTS.has(event)) {
+          return;
+        }
         socket.on(event, async (...args: any[]) => {
           try {
             await handler(...args);
@@ -612,6 +658,8 @@ export class Room {
   public destroy = () => {
     this.destroyed = true;
     this.usage.closeRoom(this.roomId);
+    // Unloaded with only ghosts left (persistRooms): let them go rather than leave them on a dead namespace
+    this.io._nsps.get(this.roomId)?.disconnectSockets(true);
     if (this.tsInterval) {
       clearInterval(this.tsInterval);
     }
@@ -1568,7 +1616,10 @@ export class Room {
 
   private emitCallState = () => {
     if (!this.destroyed) {
-      this.io.of(this.roomId).emit("REC:callState", this.call.snapshot());
+      this.io
+        .of(this.roomId)
+        .except(GHOST_ROOM)
+        .emit("REC:callState", this.call.snapshot());
     }
   };
 
@@ -1829,6 +1880,9 @@ export class Room {
   };
 
   // --- Room password (guest access, see roomAccess.ts) ---
+
+  /** An invisible, read-only platform owner (ghost.ts) */
+  private isGhost = (socket: Socket) => socket.data?.ghost === true;
 
   /** REC:roomAccess: the host (and platform owner) get the password, everyone else only whether one is required */
   private emitRoomAccess = (socket: Socket) => {

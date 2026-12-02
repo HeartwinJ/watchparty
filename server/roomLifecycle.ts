@@ -8,6 +8,8 @@ export interface ManagedRoom {
   lastUpdateTime: Date;
   /** When this Room was loaded into memory (ms since epoch) */
   loadedAt: number;
+  /** Loaded by a ghost (ghost.ts) and no one visible came since: unloading it isn't logged either */
+  quiet?: boolean;
   saveRoom(): void;
   destroy(): void;
   /** Deletes the room for good (database rows, sockets, namespace) */
@@ -23,7 +25,8 @@ const SWEEP_LOAD_GRACE_MS = 10 * 60 * 1000;
  * The 1 s save loop. A room with people in it is active: its lastUpdateTime moves to `now` and it's saved. An empty
  * room isn't saved (nothing changes without people) and keeps its lastUpdateTime; it's saved one last time and unloaded
  * once it has been idle, and loaded, for `idleUnloadMs` (being loaded counts, so a room loaded for a join isn't unloaded before the
- * socket arrives).
+ * socket arrives). Ghosts (ghost.ts) aren't in the roster, so they don't count as people: a room with only ghosts in it
+ * isn't saved, its lastUpdateTime doesn't move, and it's unloaded like an empty one (which disconnects the ghosts).
  */
 export function persistRooms(
   rooms: Map<string, ManagedRoom>,
@@ -39,7 +42,9 @@ export function persistRooms(
       Math.max(Number(room.lastUpdateTime), room.loadedAt) <
       now - idleUnloadMs
     ) {
-      log("freeing room %s from memory", key);
+      if (!room.quiet) {
+        log("freeing room %s from memory", key);
+      }
       room.saveRoom();
       room.destroy();
       rooms.delete(key);

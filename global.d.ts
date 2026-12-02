@@ -149,6 +149,14 @@ interface IntroSkipInfo {
 }
 
 /**
+ * REC:ghost, sent only to a ghost's own socket on connect (GHOST_SPECTATE, see server/ghost.ts): this socket is an
+ * invisible, read-only spectator. Visible sockets never get it.
+ */
+interface GhostInfo {
+  active: boolean;
+}
+
+/**
  * CMD:subtitleSync (room auto-sync, see server/subtitleAutoSync.ts). `key` names the subtitle (e.g. "room:<url>").
  * claim: "I can compute it"; result: what it found (offset null = no confident match); failed: couldn't compute.
  */

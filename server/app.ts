@@ -15,6 +15,11 @@ import {
   youtubePlaylist,
 } from "./utils/youtube.ts";
 import { Room } from "./room.ts";
+import {
+  isGhostConnection,
+  parseGhostSpectate,
+  wantsVisible,
+} from "./ghost.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   countHostedRooms,
@@ -98,8 +103,18 @@ export function createApp(
   // A room that deleted itself (CMD:deleteRoom, DELETE /rooms/:roomId, the inactivity sweep) is forgotten
   Room.onDeleted = (roomId) => rooms.delete(roomId);
 
-  /** The room with namespace id `key` ("/name"), loaded from SQLite if it isn't in memory. Undefined if unknown. */
-  function loadRoom(key: string): Room | undefined {
+  // Ghost spectate (ghost.ts): never in open mode, where everyone is the platform owner
+  Room.ghostSpectate =
+    parseGhostSpectate(config.GHOST_SPECTATE) && auth.authRequired;
+
+  /**
+   * The room with namespace id `key` ("/name"), loaded from SQLite if it isn't in memory. Undefined if unknown.
+   * `quiet(room)`: whether this load is for a ghost's connection, which must not be logged.
+   */
+  function loadRoom(
+    key: string,
+    quiet?: (room: Room) => boolean,
+  ): Room | undefined {
     let room = rooms.get(key);
     if (room) {
       return room;
@@ -110,7 +125,10 @@ export function createApp(
         // Keep the stored lastUpdateTime: loading a room (join screen, info lookup) isn't activity
         room = new Room(io, db, key, row.data, row.lastUpdateTime);
         rooms.set(key, room);
-        console.log("loading room %s into memory", key);
+        room.quiet = quiet?.(room) ?? false;
+        if (!room.quiet) {
+          console.log("loading room %s into memory", key);
+        }
       }
     } catch (e) {
       console.warn("failed to load room %s:", key, e);
@@ -162,8 +180,20 @@ export function createApp(
   io.engine.use((req: any, _res: unknown, next: () => void) => {
     const roomId = req._query?.roomId;
     if (typeof roomId === "string" && roomId && roomId.length <= 200) {
-      // If it doesn't exist, the connection fails later with "invalid namespace"
-      loadRoom("/" + roomId);
+      // If it doesn't exist, the connection fails later with "invalid namespace". A ghost's connection loads it
+      // without a log line (the same check as the room's own middleware, see ghost.ts).
+      loadRoom("/" + roomId, (room) => {
+        const user = Room.ghostSpectate
+          ? roomAuth.getUser(req.headers?.cookie)
+          : null;
+        return isGhostConnection({
+          enabled: Room.ghostSpectate,
+          platformOwner: user?.platformOwner,
+          userId: user?.id,
+          hostUserId: room.hostUserId,
+          visible: wantsVisible(req._query),
+        });
+      });
     }
     next();
   });
