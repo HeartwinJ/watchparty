@@ -39,6 +39,7 @@ import {
 export const VIDEO_ELEMENT_ID = "leftVideo";
 /** id of the YouTube iframe */
 export const YOUTUBE_ELEMENT_ID = "leftYt";
+const YOUTUBE_API_URL = "https://www.youtube.com/iframe_api";
 /** HTMLMediaElement.HAVE_FUTURE_DATA */
 const HAVE_FUTURE_DATA = 3;
 /** The last moments of a video, where a still playhead is just the end arriving */
@@ -430,68 +431,81 @@ export function usePlayer(opts: {
       updateSyncStatus();
     };
 
-    // Loads the YouTube IFrame API, which creates the player in the iframe once ready
+    /**
+     * Loads the YouTube IFrame API, which creates the player in the iframe once ready. The API only calls
+     * onYouTubeIframeAPIReady the first time it loads in a page, so a room opened later in the same tab (in-app
+     * navigation) creates its player right away instead of waiting for a callback that never comes.
+     */
     const loadYouTube = () => {
-      const tag = document.createElement("script");
-      tag.src = "https://www.youtube.com/iframe_api";
-      document.body.append(tag);
-      window.onYouTubeIframeAPIReady = () => {
-        // Note: this fails silently if the element is not available
-        const ytPlayer = new window.YT.Player(YOUTUBE_ELEMENT_ID, {
-          events: {
-            onReady: () => {
-              console.log("yt onReady");
-              youtubeRef.current = new YouTube(ytPlayer);
-              store.set({ loading: false });
-              // We might have failed to play YT originally, ask for the current video again
-              if (usingYoutube()) {
-                console.log("requesting host data again after ytReady");
-                cmd.askHost();
-              }
-            },
-            onStateChange: (e) => {
-              const states = window.YT?.PlayerState;
-              if (usingYoutube()) {
-                setWaiting(e.data === states?.BUFFERING);
-              }
-              if (usingYoutube() && e.data === states?.CUED) {
-                store.set({ loading: false });
-              }
-              if (usingYoutube() && e.data === states?.ENDED) {
-                console.log(e.data, e.target.getVideoUrl());
-                onVideoEnded(e.target.getVideoUrl());
-              }
-              const paused = store.get().roomPaused;
-              // Play/pause from the YouTube UI (e.g. clicking the iframe) is sent to the room
-              if (isGhost()) {
-                // A ghost can't play/pause the room: keep following it
-                if (e.data === states?.PLAYING && paused) {
-                  localPause();
-                } else if (e.data === states?.PAUSED && !paused) {
-                  localPlay();
-                }
-                return;
-              }
-              if (
-                ytDebounce.current &&
-                ((e.data === states?.PLAYING && paused) ||
-                  (e.data === states?.PAUSED && !paused))
-              ) {
-                ytDebounce.current = false;
-                if (e.data === states?.PLAYING) {
-                  cmd.play();
-                  localPlay();
-                } else {
-                  cmd.pause();
-                  localPause();
-                }
-                window.setTimeout(() => (ytDebounce.current = true), 500);
-              }
-            },
-          },
-        });
-      };
+      window.onYouTubeIframeAPIReady = createYouTubePlayer;
+      if (window.YT?.Player) {
+        createYouTubePlayer();
+        return;
+      }
+      // Still loading (another room page started it): the callback above runs when it's done
+      if (!document.querySelector(`script[src="${YOUTUBE_API_URL}"]`)) {
+        const tag = document.createElement("script");
+        tag.src = YOUTUBE_API_URL;
+        document.body.append(tag);
+      }
     };
+
+    function createYouTubePlayer() {
+      // Note: this fails silently if the element is not available
+      const ytPlayer = new window.YT.Player(YOUTUBE_ELEMENT_ID, {
+        events: {
+          onReady: () => {
+            console.log("yt onReady");
+            youtubeRef.current = new YouTube(ytPlayer);
+            store.set({ loading: false });
+            // We might have failed to play YT originally, ask for the current video again
+            if (usingYoutube()) {
+              console.log("requesting host data again after ytReady");
+              cmd.askHost();
+            }
+          },
+          onStateChange: (e) => {
+            const states = window.YT?.PlayerState;
+            if (usingYoutube()) {
+              setWaiting(e.data === states?.BUFFERING);
+            }
+            if (usingYoutube() && e.data === states?.CUED) {
+              store.set({ loading: false });
+            }
+            if (usingYoutube() && e.data === states?.ENDED) {
+              console.log(e.data, e.target.getVideoUrl());
+              onVideoEnded(e.target.getVideoUrl());
+            }
+            const paused = store.get().roomPaused;
+            // Play/pause from the YouTube UI (e.g. clicking the iframe) is sent to the room
+            if (isGhost()) {
+              // A ghost can't play/pause the room: keep following it
+              if (e.data === states?.PLAYING && paused) {
+                localPause();
+              } else if (e.data === states?.PAUSED && !paused) {
+                localPlay();
+              }
+              return;
+            }
+            if (
+              ytDebounce.current &&
+              ((e.data === states?.PLAYING && paused) ||
+                (e.data === states?.PAUSED && !paused))
+            ) {
+              ytDebounce.current = false;
+              if (e.data === states?.PLAYING) {
+                cmd.play();
+                localPlay();
+              } else {
+                cmd.pause();
+                localPause();
+              }
+              window.setTimeout(() => (ytDebounce.current = true), 500);
+            }
+          },
+        },
+      });
+    }
 
     return {
       /** The active player implementation for the room's media */
