@@ -156,6 +156,34 @@ interface GhostInfo {
   active: boolean;
 }
 
+/** A room in Home's lists for a signed-in account (GET /rooms/mine, server/utils/accountRooms.ts) */
+interface AccountRoom {
+  /** Without the leading slash */
+  roomId: string;
+  /** The room settings title ("" = show the generated name) */
+  title: string;
+  /** ms since epoch: the last time people were in it */
+  lastUpdateTime: number;
+  createdAt: number;
+  /** Visible people in it right now (never ghosts) */
+  peopleNow: number;
+  /** A readable title of the current video (never a URL), null when nothing is playing */
+  nowPlaying: string | null;
+  passwordEnabled: boolean;
+}
+
+/** GET /rooms/mine */
+interface MyRooms {
+  /** Rooms the account hosts, most active first (at most 100) */
+  hosted: AccountRoom[];
+  /** How many rooms the account hosts in all (what the room limit counts) */
+  hostedTotal: number;
+  /** Rooms it joined recently without hosting them, newest first */
+  joined: AccountRoom[];
+  /** MAX_ROOMS_PER_USER for this account, null = no limit (the platform owner, or 0) */
+  limit: number | null;
+}
+
 /**
  * CMD:subtitleSync (room auto-sync, see server/subtitleAutoSync.ts). `key` names the subtitle (e.g. "room:<url>").
  * claim: "I can compute it"; result: what it found (offset null = no confident match); failed: couldn't compute.

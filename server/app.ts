@@ -40,6 +40,10 @@ import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
+import {
+  createMyRoomsRouter,
+  recordAccountRoom,
+} from "./utils/accountRooms.ts";
 import { persistRooms, sweepInactiveRooms } from "./roomLifecycle.ts";
 import { pruneUsage, usageFor } from "./usage.ts";
 import { createPasswordResetRouter } from "./utils/passwordResets.ts";
@@ -102,6 +106,11 @@ export function createApp(
   const rooms = new Map<string, Room>();
   // A room that deleted itself (CMD:deleteRoom, DELETE /rooms/:roomId, the inactivity sweep) is forgotten
   Room.onDeleted = (roomId) => rooms.delete(roomId);
+
+  // Home's "Recently joined" (utils/accountRooms.ts). Not in open mode, where everyone is the same account.
+  Room.onAccountJoin = auth.authRequired
+    ? (userId, roomId) => recordAccountRoom(db, userId, roomId)
+    : null;
 
   // Ghost spectate (ghost.ts): never in open mode, where everyone is the platform owner
   Room.ghostSpectate =
@@ -453,6 +462,16 @@ export function createApp(
         room.saveRoom();
         return room.roomId;
       },
+    }),
+  );
+
+  // Home's room lists for the signed-in account: GET /rooms/mine
+  app.use(
+    createMyRoomsRouter({
+      db,
+      requireAccount,
+      loadedRoom: (roomId) => rooms.get(roomId),
+      maxRoomsPerUser,
     }),
   );
 

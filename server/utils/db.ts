@@ -116,6 +116,14 @@ const MIGRATIONS: string[] = [
     usedAt INTEGER
   );
   CREATE INDEX password_resets_userId ON password_resets (userId);`,
+  // 7: rooms each account recently joined (Home's "Recently joined", utils/accountRooms.ts), at most 20 per account
+  `CREATE TABLE account_rooms (
+    userId TEXT NOT NULL,
+    roomId TEXT NOT NULL,
+    lastJoinedAt INTEGER NOT NULL,
+    PRIMARY KEY (userId, roomId)
+  );
+  CREATE INDEX account_rooms_roomId ON account_rooms (roomId);`,
 ];
 
 export function migrate(db: DatabaseSync) {
@@ -220,13 +228,14 @@ export function getRoomHost(
 }
 
 /**
- * Deletes a room for good: its row and its watch history rows (subtitle_offsets are per video, shared by every
- * room, so they stay). Returns whether the room existed.
+ * Deletes a room for good: its row, its watch history rows and who recently joined it (subtitle_offsets are per
+ * video, shared by every room, so they stay). Returns whether the room existed.
  */
 export function deleteRoomData(db: DatabaseSync, roomId: string): boolean {
   db.exec("BEGIN");
   try {
     db.prepare("DELETE FROM history WHERE roomId = ?").run(roomId);
+    db.prepare("DELETE FROM account_rooms WHERE roomId = ?").run(roomId);
     const changes = Number(
       db.prepare("DELETE FROM rooms WHERE roomId = ?").run(roomId).changes,
     );
