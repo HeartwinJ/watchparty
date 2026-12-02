@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from "react";
+import type { PointerEvent } from "react";
 import {
   ActionIcon,
   Button,
@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { AvatarStack } from "../../Avatar/Avatar";
 import type { Room } from "../hooks/useRoom";
+import { useRoomUi } from "../ui/RoomUi";
 import { inCall, memberConnection } from "./callReducer";
 import { CAMERA_KEY, PTT_KEY } from "./logic";
 import { CallPanel } from "./CallPanel";
@@ -36,7 +37,7 @@ export const CallControl = ({
   const { state, clientId, call } = room;
   const c = state.call;
   const joined = inCall(c);
-  const [open, setOpen] = useState(false);
+  const { callPanelOpen: open, setCallPanelOpen: setOpen } = useRoomUi();
   const people = c.members.map((m) => ({
     id: m.clientId,
     name: state.nameMap[m.clientId],
@@ -140,8 +141,8 @@ export const CallControl = ({
   );
 };
 
-/** Camera on/off (V). Desktop only: phones have it in the call panel, to keep the top bar short. */
-const CameraButton = ({ room }: { room: Room }) => {
+/** Camera on/off (V). In the top bar on desktop only (phones have it in the call panel); also in the meeting grid's bar. */
+export const CameraButton = ({ room }: { room: Room }) => {
   const c = room.state.call;
   const on = c.camera;
   return (
@@ -169,7 +170,7 @@ const CameraButton = ({ room }: { room: Room }) => {
 };
 
 /** Mute toggle (M), or with push-to-talk a button to hold */
-const MicButton = ({ room }: { room: Room }) => {
+export const MicButton = ({ room }: { room: Room }) => {
   const c = room.state.call;
   if (c.pushToTalk) {
     const hold = (e: PointerEvent) => {

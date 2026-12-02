@@ -28,6 +28,7 @@ import {
   writePref,
   writeRejoin,
 } from "./logic";
+import { showMeeting } from "./meeting";
 import { meterLevel } from "./speaking";
 import { parseStripPrefs } from "./tileLayout";
 import { createMeshTransport, type CallTransport } from "./transport";
@@ -107,8 +108,9 @@ export function useCall(opts: {
     });
     const pageVisible = () =>
       typeof document === "undefined" || document.visibilityState !== "hidden";
-    const currentWantsVideo = () => wantsVideo(call(), pageVisible());
-    /** Tiles hidden/shown, strip collapsed/expanded, tab hidden/visible: tell the room (debounced) */
+    const currentWantsVideo = () =>
+      wantsVideo(call(), pageVisible(), showMeeting(store.get()));
+    /** Tiles hidden/shown, strip collapsed/expanded, meeting grid up/down, tab hidden/visible: tell the room (debounced) */
     const syncWantsVideo = () => {
       if (inCall(call())) {
         wantsVideoFlag.push(currentWantsVideo());
@@ -857,6 +859,11 @@ export function useCall(opts: {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [api, status.inCall]);
 
+  // The meeting grid (nothing playing) shows video whatever the strip's settings: wantsVideo changes with it
+  useEffect(() => {
+    api.syncWantsVideo();
+  }, [api, status.meeting]);
+
   // Leave when the room page goes away (a layout effect, so `leave` is sent before the socket disconnects)
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -867,8 +874,10 @@ export function useCall(opts: {
 
 /** The call flags the key/device listeners depend on (useRoom re-renders on every store change) */
 function useStoreCallStatus(store: RoomStore) {
-  const { call } = store.get();
+  const s = store.get();
+  const { call } = s;
   return {
+    meeting: showMeeting(s),
     inCall: inCall(call),
     pushToTalk: call.pushToTalk,
     camera: call.camera,

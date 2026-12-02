@@ -86,7 +86,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `App.tsx`                                 | Layout: CSS grid (top bar / stage / sidebar), phone layout with the bottom sheet                                    |
 | `RoomMessages.tsx`                        | Share/subtitle modals, loading + error overlays, reconnecting banner, error/success toasts                          |
 | `PlayerArea.tsx`                          | Re-exports `PlayerArea` and `SyncIndicator` from `player/`                                                          |
-| `player/PlayerArea.tsx`                   | The player: media, cues, gestures, auto-hide, keyboard, OSD, chat overlay/panel, quick chat, call tiles, cards      |
+| `player/PlayerArea.tsx`                   | The player: media, cues, gestures, auto-hide, keys, OSD, chat overlay/panel, quick chat, call tiles/grid, cards     |
 | `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `PlayerMenu.tsx` (portal)       |
 | `player/SyncIndicator.tsx`                | Sync pill + popover (per-person drift, "Resync me"); `variant="mini"` in the control bar                            |
 | `player/SubtitleCues.tsx`                 | Renders the cues at the video's current time (`cuesAt`, not stale-prone `activeCues`) with the device's style       |
@@ -135,7 +135,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows       |
 | `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                       |
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                  |
-| `call/`                                   | Voice/video call: `useCall`, `CallControl` (top bar), `CallPanel`, `VideoTiles`, transport, pure logic (see below)  |
+| `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)  |
 | `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                            |
 | `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                               |
 
@@ -243,6 +243,9 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   target** (`player.toggleFullscreen()`; iOS without element fullscreen falls back to `webkitEnterFullscreen` on the
   video; phones lock to landscape where supported). Menus portal into it (phone outside fullscreen: bottom sheet in the
   body), so controls, menus, chat bubbles and quick chat work in fullscreen.
+- **Nothing playing**: the "Nothing playing" card with Play something (a ghost: "Waiting for someone…"), or, while
+  someone is in the voice call, the **meeting grid** (`call/MeetingView.tsx`, see **Meeting view** under the call). No
+  control bar either way: it only shows with media.
 - **Buffering spinner** and `state.buffering`: `usePlayer` samples the `<video>` every 250 ms with `StallDetector`
   (`logic/stallDetector.ts`, pure). While the room and the element play, it's buffering when `waiting` (until
   `playing`/`canplay`/`emptied`) or `readyState < HAVE_FUTURE_DATA` has lasted 400 ms, or when `currentTime` hasn't
@@ -498,9 +501,10 @@ Voice, plus an optional camera (see **Camera** below).
   panel and as a toast and never block joining with audio. `devicechange`/`ended` turn the camera off with a toast. A
   socket reconnect keeps the camera; a reload rejoins with it off. The host's "Turn off camera"
   (`REC:callModerated {action: "camera"}`) turns it off with a toast.
-- **Video only to viewers showing the tiles** (`wantsVideo`): a viewer wants video while the tiles show: not hidden
+- **Video only to viewers showing the tiles** (`wantsVideo`): a viewer wants video while the tab is visible
+  (`document.visibilityState`) and either the meeting grid is up (see **Meeting view**) or the tiles show: not hidden
   (`tilesHidden`), the strip not collapsed (`tilesCollapsed`, in `state.call` so the call knows; saved with the strip
-  position in `wp-call-tiles`) and the tab visible (`document.visibilityState`); an enlarged tile counts. `wantsVideo()`
+  position in `wp-call-tiles`); an enlarged tile counts. `wantsVideo()`
   (`logic.ts`, pure) decides it; `useCall` sends it with `join` and as `CMD:call {action: "state", wantsVideo}` through
   `createDebouncedFlag` (150 ms to show, 500 ms to hide, a change back in between sends nothing). The server keeps it
   per member in `REC:callState`; `useCall` passes it to `transport.setPeers`, and the mesh sends our camera only to
@@ -530,7 +534,27 @@ Voice, plus an optional camera (see **Camera** below).
   through `CallAudio`, so autoplay never blocks them). "Hide video tiles" (strip header, with a "Show again" button
   on its toast, or the call panel's "Show video tiles" switch) is per device (`wp-call-tiles-hidden`); hidden or collapsed tiles don't receive video (see
   **Video only to viewers showing the tiles**). The People panel keeps
-  avatars.
+  avatars. While the meeting grid is up the strip isn't rendered at all; its position, collapsed and hidden state are
+  untouched and apply again when media starts.
+- **Meeting view** (`MeetingView.tsx`, `meeting.ts` `showMeeting`, `tileLayout.ts` `meetingGridLayout`, all tested):
+  while the room has no media (`roomMedia` empty; a screen or file share counts as media) and the call has at least
+  one member (us or anyone else: one person waiting is enough), PlayerArea renders the meeting grid instead of the
+  "Nothing playing" card and instead of the floating strip. Never for a ghost (no call state). One tile per member in
+  join order, us as "You": camera video when `camera` is on and frames arrive (our own from `CallVideo.local`,
+  mirrored; others' only while we're in the call, since only then do we have peer connections), otherwise the avatar;
+  speaking ring (`state.call.speaking`), muted mic, camera-off icon, "Reconnecting…" (their socket or our peer
+  connection; us while joining). Tiles are a fixed 16:9 (`object-fit: cover`; a portrait camera is shown whole via
+  `TileVideo`'s `data-portrait`), sized by `meetingGridLayout(count, area)`: the columns × rows with the biggest tiles
+  that fit, ties to the area's shape, at most 960 px wide, a short last row centred. The grid takes no clicks (a
+  double-click still reaches the gesture layer: fullscreen); there's no control bar (it only shows with media). A
+  calm bar under the grid: "Nothing playing · N in the call", Join call (opens the top bar's call panel through
+  `useRoomUi().callPanelOpen`, so the mic picker and camera preview are there; in fullscreen, where the top bar is
+  hidden, it joins right away) or, in the call, the mic and camera buttons (`MicButton`/`CameraButton` from
+  `CallControl`), and Play something. On the phone layout (outside fullscreen) the bar drops "Nothing playing" and Play
+  something: `NowPlayingStrip` right under the player has both. `M` and `V` work as everywhere else. The grid shows
+  video whatever the strip's settings, so while it's up this viewer wants video (`wantsVideo(s, visible, meeting)`;
+  `useCall` re-syncs it when `showMeeting` flips). Media starting hides the grid and gives the room back exactly as
+  before; clearing it with people in the call brings the grid back. Sender caps (`videoCapsFor`) are unchanged.
 
 ## Ready check
 

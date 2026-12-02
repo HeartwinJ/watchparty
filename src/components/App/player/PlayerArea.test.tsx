@@ -507,6 +507,90 @@ describe("PlayerArea in a voice call", () => {
   });
 });
 
+describe("PlayerArea meeting view (nothing playing, people in the call)", () => {
+  const callWith = (r: ReturnType<typeof setup>, over = {}) =>
+    ({
+      ...r.store().get().call,
+      status: "joined",
+      session: "mesession",
+      camera: true,
+      members: [
+        {
+          clientId: "me",
+          session: "mesession",
+          muted: false,
+          camera: true,
+          joinedAt: 1,
+          reconnecting: false,
+          wantsVideo: true,
+        },
+        {
+          clientId: "bob",
+          session: "bobsession",
+          muted: false,
+          camera: true,
+          joinedAt: 2,
+          reconnecting: false,
+          wantsVideo: true,
+        },
+      ],
+      ...over,
+    }) as any;
+  const grid = () => screen.queryByRole("region", { name: "Voice call" });
+  const strip = () => screen.queryByRole("region", { name: "Call video" });
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(720);
+  });
+
+  it("replaces the empty card and the tile strip; media brings the normal player back, and clearing it the grid", () => {
+    const r = setup({ state: { roomMedia: "" } });
+    r.setState({ call: callWith(r) });
+    expect(grid()).not.toBeNull();
+    expect(
+      screen.queryByText("Pick a video, paste a link, or share your screen."),
+    ).toBeNull();
+    expect(strip()).toBeNull();
+    // No control bar: nothing to play/seek
+    expect(screen.queryByRole("button", { name: /^(Play|Pause)$/ })).toBeNull();
+    // Still a way to start something
+    expect(screen.getByRole("button", { name: "Play something" })).toBeTruthy();
+
+    r.setState({ roomMedia: MEDIA });
+    expect(grid()).toBeNull();
+    expect(strip()).not.toBeNull();
+
+    r.setState({ roomMedia: "" });
+    expect(grid()).not.toBeNull();
+    expect(strip()).toBeNull();
+  });
+
+  it("shows for people outside the call too (with Join call), never when nobody's in it or for a ghost", () => {
+    const r = setup({ state: { roomMedia: "" } });
+    expect(grid()).toBeNull();
+    expect(screen.getByText("Nothing playing")).toBeTruthy();
+    r.setState({ call: callWith(r, { status: "idle", session: null }) });
+    expect(grid()).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Join call" })).toBeTruthy();
+    r.setState({ ghost: true });
+    expect(grid()).toBeNull();
+    expect(
+      screen.getByText("Waiting for someone in the room to play something."),
+    ).toBeTruthy();
+  });
+
+  it("m and v still work for the call in the grid", async () => {
+    const r = setup({ state: { roomMedia: "" } });
+    r.setState({ call: callWith(r) });
+    key("m");
+    expect(r.call.toggleMute).toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "v" });
+    });
+    expect(r.call.toggleCamera).toHaveBeenCalled();
+  });
+});
+
 describe("PlayerArea chat", () => {
   it("c focuses the sidebar chat while the sidebar is open", () => {
     const r = setup();

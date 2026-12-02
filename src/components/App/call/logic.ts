@@ -170,14 +170,16 @@ export function newCallSession(): string {
 }
 
 /**
- * Whether this device shows the call's video tiles, so the others should send it their camera (`wantsVideo`): not
- * hidden by the setting, the strip not collapsed, and the tab visible. An enlarged tile is visible too.
+ * Whether this device shows the call's video, so the others should send it their camera (`wantsVideo`): the tab is
+ * visible, and either the meeting grid is up (nothing playing, call/meeting.ts; it shows video whatever the strip's
+ * settings) or the tile strip is shown (not hidden by the setting, not collapsed). An enlarged tile is visible too.
  */
 export function wantsVideo(
   s: { tilesHidden: boolean; tilesCollapsed: boolean },
   pageVisible: boolean,
+  meeting = false,
 ): boolean {
-  return pageVisible && !s.tilesHidden && !s.tilesCollapsed;
+  return pageVisible && (meeting || (!s.tilesHidden && !s.tilesCollapsed));
 }
 
 /**
