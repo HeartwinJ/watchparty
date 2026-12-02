@@ -152,6 +152,7 @@ describe("access", () => {
       ["DELETE", "/admin/users/u1"],
       ["POST", "/admin/users/u1/reset"],
       ["GET", "/admin/rooms"],
+      ["GET", "/admin/overview"],
       ["DELETE", "/admin/rooms/x"],
       ["POST", "/admin/rooms/x/host"],
       ["GET", "/admin/usage"],
@@ -168,6 +169,51 @@ describe("access", () => {
     const page = await fetch(base + "/admin");
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("SPA");
+  });
+});
+
+describe("overview", () => {
+  it("counts accounts, rooms, people now, invites and the last 7 days", async () => {
+    await start({ GHOST_SPECTATE: "true" });
+    addUser("u1", "alex");
+    const empty = await call("GET", "/admin/overview");
+    expect(empty.json).toEqual({
+      accounts: 2,
+      accountsOnline: 0,
+      peopleNow: 0,
+      rooms: 0,
+      liveRooms: 0,
+      watchHours7d: 0,
+      pendingInvites: 0,
+      roomLimit: 3,
+      ghostSpectate: true,
+    });
+    await call("POST", "/admin/invites");
+    const used = await call("POST", "/admin/invites");
+    await call("POST", `/invites/${used.json.token}/accept`, {
+      body: { username: "sam", password: "sam-password" },
+      cookie: null,
+    });
+    const busy = await createRoom();
+    await createRoom();
+    const socket = await joinRoom(busy);
+    socket.emit("CMD:host", "https://x.example/a/film.mp4");
+    await settle();
+    const r = await call("GET", "/admin/overview");
+    expect(r.json).toMatchObject({
+      accounts: 3,
+      accountsOnline: 1,
+      peopleNow: 1,
+      rooms: 2,
+      liveRooms: 1,
+      pendingInvites: 1,
+    });
+  });
+
+  it("has no room limit or ghost spectate when they're off", async () => {
+    await start({ MAX_ROOMS_PER_USER: 0, GHOST_SPECTATE: "" });
+    const r = await call("GET", "/admin/overview");
+    expect(r.json).toMatchObject({ roomLimit: null, ghostSpectate: false });
   });
 });
 
@@ -346,14 +392,27 @@ describe("rooms", () => {
         videosPlayed: 1,
         createdAt: expect.any(Number),
         lastUpdateTime: expect.any(Number),
+        nowPlaying: { title: "film.mp4", episode: null },
+        playing: true,
       }),
       expect.objectContaining({
         roomId: quiet.slice(1),
         peopleNow: 0,
         people: [],
         videosPlayed: 0,
+        nowPlaying: null,
+        playing: false,
       }),
     ]);
+    // Never the URL
+    expect(JSON.stringify(r.json)).not.toContain("x.example");
+    socket.emit("CMD:pause");
+    await settle();
+    const paused = await call("GET", "/admin/rooms");
+    expect(paused.json[0]).toMatchObject({
+      nowPlaying: { title: "film.mp4" },
+      playing: false,
+    });
   });
 
   it("deletes a room and keeps its usage", async () => {
