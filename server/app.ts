@@ -520,7 +520,7 @@ export function createApp(
     res.json({ name });
   });
 
-  // The host or the platform owner: delete a room for good (Home's recent rooms). The room page uses the
+  // The host or the platform owner: delete a room for good (Home's room lists). The room page uses the
   // CMD:deleteRoom socket command.
   app.delete("/rooms/:roomId", requireAccount, (req, res) => {
     const raw = req.params.roomId;
