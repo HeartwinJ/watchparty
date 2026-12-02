@@ -36,6 +36,9 @@ import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
 import { persistRooms, sweepInactiveRooms } from "./roomLifecycle.ts";
+import { pruneUsage, usageFor } from "./usage.ts";
+import { createAdminApiRouter } from "./adminApi.ts";
+import { createPasswordResetRouter } from "./utils/passwordResets.ts";
 import {
   openSubtitlesError,
   openSubtitlesHeaders,
@@ -400,6 +403,19 @@ export function createApp(
     }),
   );
 
+  // Admin page: users, rooms and usage (adminApi.ts), platform owner only
+  app.use(
+    createAdminApiRouter({
+      db,
+      requirePlatformOwner: roomAuth.requirePlatformOwner,
+      loadRoom,
+      rooms,
+      sockets: { disconnectUser },
+    }),
+  );
+  // Public: the /reset/:token page's API (single-use links from the admin page)
+  app.use(createPasswordResetRouter({ db }));
+
   // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume
   app.use(
     createHistoryRouter({
@@ -612,11 +628,24 @@ export function createApp(
     return count;
   }
 
-  /** Saves every room and closes the database (graceful shutdown) */
+  /** Deletes usage older than `retentionDays` (usage.ts; 0 keeps everything) */
+  function pruneUsageData(retentionDays: number) {
+    try {
+      const deleted = pruneUsage(db, retentionDays);
+      if (deleted) {
+        console.log("deleted %d old usage rows", deleted);
+      }
+    } catch (e) {
+      console.warn("[pruneUsage] failed:", e);
+    }
+  }
+
+  /** Saves every room, closes the open usage sessions and closes the database (graceful shutdown) */
   function saveAndClose() {
     for (const room of rooms.values()) {
       room.saveRoom();
     }
+    usageFor(db).closeAll();
     try {
       db.close();
     } catch (e) {
@@ -639,6 +668,7 @@ export function createApp(
     persist,
     prune,
     sweepRooms,
+    pruneUsageData,
     saveAndClose,
   };
 }

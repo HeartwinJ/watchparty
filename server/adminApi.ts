@@ -1,0 +1,363 @@
+/**
+ * The admin page's API, for the platform owner only (requirePlatformOwner). Mounted next to the invite routes of
+ * utils/adminRoutes.ts. Room ids are sent without the leading slash, like room URLs.
+ *
+ * Users
+ * - GET /admin/users → [{id, username, platformOwner, disabled, createdAt, roomsHosted, lastSeen, online}]
+ * - PATCH /admin/users/:id {disabled} → the user: disabling logs them out everywhere (session epoch) and disconnects
+ *   their sockets. 409 {error: "platform_owner"} for the platform owner.
+ * - DELETE /admin/users/:id → {roomsMoved}: their rooms move to the platform owner (rooms are kept, not deleted),
+ *   their sockets are disconnected and their reset links deleted. Their usage stays (shown as a deleted account).
+ * - POST /admin/users/:id/reset → {url, expiresAt}: a single-use password-reset link (24 h, utils/passwordResets.ts).
+ * Rooms
+ * - GET /admin/rooms → [{roomId, title, hostUserId, hostUsername, peopleNow, people: [name|null], lastUpdateTime,
+ *   createdAt, videosPlayed}] (people exclude ghosts)
+ * - DELETE /admin/rooms/:roomId → 204 (Room.deleteRoom: everyone is sent out, the link 404s; its usage stays)
+ * - POST /admin/rooms/:roomId/host {userId, force?} → {hostUserId}. A member already hosting the room limit gets
+ *   409 {error: "room_limit", limit} unless `force` (the platform owner may go over it). Disabled accounts can't host.
+ * Usage (usageReports.ts; UTC days; ranges 7d | 30d | all)
+ * - GET /admin/usage?range=&by=room|user → {range, by, rows}
+ * - GET /admin/usage/room/:roomId?range= → {range, roomId, title, deleted, days, topTitles}
+ * - GET /admin/usage/user/:id?range= → {range, userId, username, deleted, days, topTitles} (id "anonymous" =
+ *   everyone without an account)
+ */
+import express, { type RequestHandler } from "express";
+import type { DatabaseSync } from "node:sqlite";
+import type { Room } from "./room.ts";
+import { usageFor } from "./usage.ts";
+import {
+  lastSeenByUser,
+  parseRange,
+  playsByRoom,
+  roomTitles,
+  usageByRoom,
+  usageByUser,
+  usageDetail,
+} from "./usageReports.ts";
+import {
+  getUserById,
+  HOSTED_ROOMS_LIMIT,
+  listUsers,
+  PLATFORM_OWNER_ID,
+  setUserDisabled,
+} from "./utils/users.ts";
+import { countHostedRooms } from "./utils/db.ts";
+import {
+  createPasswordReset,
+  deletePasswordResets,
+} from "./utils/passwordResets.ts";
+
+const ROOM_ID_RE = /^[\w.~-]{1,200}$/;
+const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Every socket of an account, in every room */
+export interface SocketDirectory {
+  disconnectUser(userId: string): number;
+}
+
+export type AdminApiOptions = {
+  db: DatabaseSync;
+  requirePlatformOwner: RequestHandler;
+  /** The room with namespace id "/name", loaded from the database if needed */
+  loadRoom: (roomId: string) => Room | undefined;
+  /** Loaded rooms (namespace id → Room) */
+  rooms: Map<string, Room>;
+  sockets: SocketDirectory;
+  now?: () => number;
+};
+
+export function createAdminApiRouter(opts: AdminApiOptions) {
+  const { db, loadRoom, rooms, sockets } = opts;
+  const now = opts.now ?? Date.now;
+  const usage = usageFor(db);
+  const router = express.Router();
+  router.use("/admin", opts.requirePlatformOwner, (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+
+  const userParam = (raw: unknown) =>
+    typeof raw === "string" && USER_ID_RE.test(raw) ? raw : undefined;
+  const roomParam = (raw: unknown) =>
+    typeof raw === "string" && ROOM_ID_RE.test(raw) ? "/" + raw : undefined;
+
+  // --- Users ---
+
+  const hostedCounts = () =>
+    new Map(
+      (
+        db
+          .prepare(
+            "SELECT hostUserId, COUNT(*) AS n FROM rooms GROUP BY hostUserId",
+          )
+          .all() as { hostUserId: string; n: number }[]
+      ).map((r) => [r.hostUserId, Number(r.n)]),
+    );
+
+  const describeUsers = () => {
+    usage.flush();
+    const t = now();
+    const hosted = hostedCounts();
+    const lastSeen = lastSeenByUser(db, t);
+    const online = usage.onlineUserIds();
+    return listUsers(db).map((u) => ({
+      id: u.id,
+      username: u.username,
+      platformOwner: u.platformOwner,
+      disabled: u.disabled,
+      createdAt: u.createdAt,
+      roomsHosted: hosted.get(u.id) ?? 0,
+      lastSeen: online.has(u.id) ? t : (lastSeen.get(u.id) ?? null),
+      online: online.has(u.id),
+    }));
+  };
+
+  router.get("/admin/users", (_req, res) => {
+    res.json(describeUsers());
+  });
+
+  router.patch("/admin/users/:id", (req, res) => {
+    const id = userParam(req.params.id);
+    const disabled: unknown = req.body?.disabled;
+    if (!id || typeof disabled !== "boolean") {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const user = getUserById(db, id);
+    if (!user) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    if (user.platformOwner) {
+      res.status(409).json({ error: "platform_owner" });
+      return;
+    }
+    setUserDisabled(db, id, disabled);
+    if (disabled) {
+      sockets.disconnectUser(id);
+    }
+    res.json(describeUsers().find((u) => u.id === id));
+  });
+
+  router.delete("/admin/users/:id", (req, res) => {
+    const id = userParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const user = getUserById(db, id);
+    if (!user) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    if (user.platformOwner) {
+      res.status(409).json({ error: "platform_owner" });
+      return;
+    }
+    let roomsMoved = 0;
+    db.exec("BEGIN");
+    try {
+      roomsMoved = Number(
+        db
+          .prepare("UPDATE rooms SET hostUserId = ? WHERE hostUserId = ?")
+          .run(PLATFORM_OWNER_ID, id).changes,
+      );
+      deletePasswordResets(db, id);
+      db.prepare("DELETE FROM users WHERE id = ?").run(id);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      console.warn("[admin] deleting a user failed:", e);
+      res.status(500).json({ error: "internal_error" });
+      return;
+    }
+    // Loaded rooms write their host on every save, so move those too
+    for (const room of rooms.values()) {
+      if (room.hostUserId === id) {
+        room.hostUserId = PLATFORM_OWNER_ID;
+      }
+    }
+    sockets.disconnectUser(id);
+    res.json({ roomsMoved });
+  });
+
+  router.post("/admin/users/:id/reset", (req, res) => {
+    const id = userParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const user = getUserById(db, id);
+    if (!user) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    if (user.platformOwner) {
+      // Its password is ADMIN_PASSWORD
+      res.status(409).json({ error: "platform_owner" });
+      return;
+    }
+    const reset = createPasswordReset(db, id, now());
+    // req.protocol/host honor X-Forwarded-* from a trusted proxy (cloudflared)
+    const url = `${req.protocol}://${req.get("host")}/reset/${reset.token}`;
+    res.json({ url, expiresAt: reset.expiresAt });
+  });
+
+  // --- Rooms ---
+
+  router.get("/admin/rooms", (_req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT r.roomId, r.hostUserId, r.lastUpdateTime, r.createdAt, u.username AS hostUsername
+         FROM rooms r LEFT JOIN users u ON u.id = r.hostUserId`,
+      )
+      .all() as {
+      roomId: string;
+      hostUserId: string | null;
+      lastUpdateTime: number;
+      createdAt: number;
+      hostUsername: string | null;
+    }[];
+    const titles = roomTitles(db);
+    const plays = playsByRoom(db);
+    const list = rows.map((r) => {
+      const loaded = rooms.get(r.roomId);
+      const people = usage.present(r.roomId).map((p) => p.name);
+      return {
+        roomId: r.roomId.replace(/^\//, ""),
+        // A loaded room's settings may be newer than its last save
+        title: loaded?.roomSettings.title ?? titles.get(r.roomId) ?? "",
+        hostUserId: r.hostUserId,
+        hostUsername: r.hostUsername,
+        peopleNow: people.length,
+        people,
+        lastUpdateTime: Number(loaded?.lastUpdateTime ?? r.lastUpdateTime),
+        createdAt: Number(r.createdAt),
+        videosPlayed: plays.get(r.roomId) ?? 0,
+      };
+    });
+    list.sort(
+      (a, b) =>
+        b.peopleNow - a.peopleNow ||
+        b.lastUpdateTime - a.lastUpdateTime ||
+        a.roomId.localeCompare(b.roomId),
+    );
+    res.json(list);
+  });
+
+  router.delete("/admin/rooms/:roomId", (req, res) => {
+    const roomId = roomParam(req.params.roomId);
+    if (!roomId) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const room = loadRoom(roomId);
+    if (!room) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    if (!room.deleteRoom(null)) {
+      res.status(500).json({ error: "delete_failed" });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  router.post("/admin/rooms/:roomId/host", (req, res) => {
+    const roomId = roomParam(req.params.roomId);
+    const userId = userParam(req.body?.userId);
+    const force: unknown = req.body?.force ?? false;
+    if (!roomId || !userId || typeof force !== "boolean") {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const room = loadRoom(roomId);
+    if (!room) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const user = getUserById(db, userId);
+    if (!user) {
+      res.status(404).json({ error: "user_not_found" });
+      return;
+    }
+    if (user.disabled) {
+      res.status(409).json({ error: "user_disabled" });
+      return;
+    }
+    if (room.hostUserId === userId) {
+      res.json({ hostUserId: userId });
+      return;
+    }
+    if (
+      !user.platformOwner &&
+      !force &&
+      countHostedRooms(db, userId) >= HOSTED_ROOMS_LIMIT
+    ) {
+      res.status(409).json({ error: "room_limit", limit: HOSTED_ROOMS_LIMIT });
+      return;
+    }
+    room.hostUserId = userId;
+    room.saveRoom();
+    res.json({ hostUserId: userId });
+  });
+
+  // --- Usage ---
+
+  router.get("/admin/usage", (req, res) => {
+    const range = parseRange(req.query.range, now());
+    const by = req.query.by ?? "room";
+    if (!range || (by !== "room" && by !== "user")) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    usage.flush();
+    const rows =
+      by === "room"
+        ? usageByRoom(db, range.since, now()).map((r) => ({
+            ...r,
+            roomId: r.roomId.replace(/^\//, ""),
+          }))
+        : usageByUser(db, range.since, now());
+    res.json({ range: range.range, by, rows });
+  });
+
+  router.get("/admin/usage/room/:roomId", (req, res) => {
+    const roomId = roomParam(req.params.roomId);
+    const range = parseRange(req.query.range, now());
+    if (!roomId || !range) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    usage.flush();
+    const titles = roomTitles(db);
+    res.json({
+      range: range.range,
+      roomId: roomId.slice(1),
+      title: titles.get(roomId) ?? null,
+      deleted: !titles.has(roomId),
+      ...usageDetail(db, { roomId }, range.since, now()),
+    });
+  });
+
+  router.get("/admin/usage/user/:id", (req, res) => {
+    const raw = userParam(req.params.id);
+    const range = parseRange(req.query.range, now());
+    if (!raw || !range) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    usage.flush();
+    const userId = raw === "anonymous" ? null : raw;
+    const user = userId ? getUserById(db, userId) : undefined;
+    res.json({
+      range: range.range,
+      userId,
+      username: user?.username ?? null,
+      deleted: userId !== null && !user,
+      ...usageDetail(db, { userId }, range.since, now()),
+    });
+  });
+
+  return router;
+}
