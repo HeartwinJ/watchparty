@@ -7,14 +7,17 @@ import {
   Menu,
   Modal,
   Select,
-  Table,
-  Tooltip,
+  TextInput,
 } from "@mantine/core";
 import {
   IconAlertTriangle,
   IconCrown,
   IconDots,
-  IconExternalLink,
+  IconEye,
+  IconEyeOff,
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
+  IconSearch,
   IconTrash,
 } from "@tabler/icons-react";
 import {
@@ -28,21 +31,47 @@ import {
 } from "../../utils/admin";
 import { roomDisplayName } from "../../utils/rooms";
 import { navigate } from "../../router";
+import { useAuth } from "../AuthGate/AuthGate";
+import { AvatarStack } from "../Avatar/Avatar";
 import { DeleteRoomModal } from "../DeleteRoomModal/DeleteRoomModal";
 import { toast } from "../App/ui/toast";
-import { LoadState, useLoad } from "./shared";
+import { Empty, LoadState, useAdmin, useLoad } from "./shared";
 import styles from "./Admin.module.css";
+
+const roomName = (room: AdminRoom) => roomDisplayName(room.roomId, room.title);
 
 const peopleList = (people: (string | null)[]) =>
   people.map((p) => p || "Someone").join(", ");
 
-/** Every room: who hosts it, who's in it now; open, transfer the host, delete */
+const roomPath = (room: AdminRoom, visible = false) =>
+  "/watch/" + encodeURIComponent(room.roomId) + (visible ? "?visible=1" : "");
+
+/** Rooms matching a search: title, room id or host */
+export function filterRooms(rooms: AdminRoom[], query: string): AdminRoom[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return rooms;
+  }
+  return rooms.filter((r) =>
+    [roomName(r), r.roomId, r.hostUsername ?? ""].some((s) =>
+      s.toLowerCase().includes(q),
+    ),
+  );
+}
+
+/** Rooms: the ones with people in them first (who's there, what's playing), then the rest; open, transfer, delete */
 export const RoomsTab = () => {
   const rooms = useLoad(fetchRooms);
+  const { overview, refresh } = useAdmin();
+  const { user } = useAuth();
+  const [query, setQuery] = useState("");
   const [toDelete, setToDelete] = useState<AdminRoom | null>(null);
   const [transferring, setTransferring] = useState<AdminRoom | null>(null);
   const [busy, setBusy] = useState(false);
   const now = Date.now();
+  // Ghost spectate applies in rooms someone else hosts
+  const ghostIn = (room: AdminRoom) =>
+    Boolean(overview?.ghostSpectate) && room.hostUserId !== user?.id;
 
   const remove = async () => {
     if (!toDelete) {
@@ -51,12 +80,13 @@ export const RoomsTab = () => {
     setBusy(true);
     try {
       await deleteRoom(toDelete.roomId);
-      toast(`${roomDisplayName(toDelete.roomId, toDelete.title)} deleted`, {
+      toast(`${roomName(toDelete)} deleted`, {
         tone: "success",
         id: "admin-room",
       });
       setToDelete(null);
       void rooms.reload();
+      refresh();
     } catch {
       toast("Couldn't delete the room. Try again.", {
         tone: "danger",
@@ -67,112 +97,200 @@ export const RoomsTab = () => {
     }
   };
 
+  const menu = (room: AdminRoom) => (
+    <Menu position="bottom-end" zIndex={400}>
+      <Menu.Target>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          aria-label={`Manage ${roomName(room)}`}
+        >
+          <IconDots size={18} />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {ghostIn(room) && (
+          <Menu.Item
+            leftSection={<IconEye size={16} />}
+            onClick={() => navigate(roomPath(room, true))}
+          >
+            Join visibly
+          </Menu.Item>
+        )}
+        <Menu.Item
+          leftSection={<IconCrown size={16} />}
+          onClick={() => setTransferring(room)}
+        >
+          Transfer host
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
+          color="var(--wp-danger)"
+          leftSection={<IconTrash size={16} />}
+          onClick={() => setToDelete(room)}
+        >
+          Delete room
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+
+  const openButton = (room: AdminRoom, primary: boolean) =>
+    ghostIn(room) ? (
+      <Button
+        size="compact-sm"
+        variant={primary ? "light" : "default"}
+        leftSection={<IconEyeOff size={14} />}
+        onClick={() => navigate(roomPath(room))}
+        title="Watch without anyone seeing you (ghost spectate)"
+      >
+        Watch invisibly
+      </Button>
+    ) : (
+      <Button
+        size="compact-sm"
+        variant={primary ? "light" : "default"}
+        onClick={() => navigate(roomPath(room))}
+      >
+        Open
+      </Button>
+    );
+
+  const host = (room: AdminRoom) =>
+    room.hostUsername ? `Hosted by ${room.hostUsername}` : "No host";
+
+  const all = rooms.data ? filterRooms(rooms.data, query) : [];
+  const live = all.filter((r) => r.peopleNow > 0);
+  const rest = all.filter((r) => r.peopleNow === 0);
+
   return (
-    <section className={styles.section}>
-      {rooms.data ? (
-        rooms.data.length ? (
-          <div className={styles.card}>
-            <Table.ScrollContainer minWidth={360}>
-              <Table verticalSpacing="sm" highlightOnHover>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Room</Table.Th>
-                    <Table.Th>Host</Table.Th>
-                    <Table.Th className={styles.num}>Now</Table.Th>
-                    <Table.Th className={`${styles.num} ${styles.hideSm}`}>
-                      Videos
-                    </Table.Th>
-                    <Table.Th>Last active</Table.Th>
-                    <Table.Th aria-label="Actions" />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {rooms.data.map((room) => (
-                    <Table.Tr key={room.roomId}>
-                      <Table.Td>
-                        <div className={styles.name}>
-                          {roomDisplayName(room.roomId, room.title)}
-                        </div>
-                        <div className={styles.sub}>{room.roomId}</div>
-                      </Table.Td>
-                      <Table.Td>
-                        {room.hostUsername ?? (
-                          <span className={styles.muted}>Nobody</span>
-                        )}
-                      </Table.Td>
-                      <Table.Td className={styles.num}>
-                        {room.peopleNow ? (
-                          <Tooltip label={peopleList(room.people)} withArrow>
-                            <span>{room.peopleNow}</span>
-                          </Tooltip>
-                        ) : (
-                          <span className={styles.muted}>0</span>
-                        )}
-                      </Table.Td>
-                      <Table.Td className={`${styles.num} ${styles.hideSm}`}>
-                        {room.videosPlayed}
-                      </Table.Td>
-                      <Table.Td>
-                        {room.peopleNow
-                          ? "Now"
-                          : formatAgo(room.lastUpdateTime, now)}
-                      </Table.Td>
-                      <Table.Td>
-                        <Menu position="bottom-end" zIndex={400}>
-                          <Menu.Target>
-                            <ActionIcon
-                              variant="subtle"
-                              color="gray"
-                              aria-label={`Manage ${roomDisplayName(room.roomId, room.title)}`}
-                            >
-                              <IconDots size={18} />
-                            </ActionIcon>
-                          </Menu.Target>
-                          <Menu.Dropdown>
-                            <Menu.Item
-                              leftSection={<IconExternalLink size={16} />}
-                              onClick={() =>
-                                navigate(
-                                  "/watch/" + encodeURIComponent(room.roomId),
-                                )
-                              }
-                            >
-                              Open room
-                            </Menu.Item>
-                            <Menu.Item
-                              leftSection={<IconCrown size={16} />}
-                              onClick={() => setTransferring(room)}
-                            >
-                              Transfer host
-                            </Menu.Item>
-                            <Menu.Divider />
-                            <Menu.Item
-                              color="var(--wp-danger)"
-                              leftSection={<IconTrash size={16} />}
-                              onClick={() => setToDelete(room)}
-                            >
-                              Delete room
-                            </Menu.Item>
-                          </Menu.Dropdown>
-                        </Menu>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-          </div>
-        ) : (
-          <p className={styles.note}>No rooms yet.</p>
-        )
-      ) : (
+    <>
+      <div className={styles.sectionHead}>
+        <div>
+          <h2>Rooms</h2>
+          <p className={styles.note}>
+            {overview?.ghostSpectate
+              ? "Ghost spectate is on: you watch other people's rooms invisibly unless you join visibly."
+              : "Rooms with people in them come first."}
+          </p>
+        </div>
+        {rooms.data && rooms.data.length > 6 && (
+          <TextInput
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            placeholder="Find a room"
+            aria-label="Find a room"
+            leftSection={<IconSearch size={16} />}
+            className={styles.search}
+          />
+        )}
+      </div>
+      {!rooms.data ? (
         <LoadState error={rooms.error} onRetry={rooms.reload} />
+      ) : rooms.data.length === 0 ? (
+        <Empty>No rooms yet.</Empty>
+      ) : all.length === 0 ? (
+        <Empty>No rooms match “{query.trim()}”.</Empty>
+      ) : (
+        <>
+          <section className={styles.section} aria-label="Live now">
+            <h3 className={styles.subhead}>
+              <span className={styles.liveDot} aria-hidden="true" />
+              Live now
+            </h3>
+            {live.length ? (
+              <div className={styles.liveGrid}>
+                {live.map((room) => (
+                  <article key={room.roomId} className={styles.liveCard}>
+                    <div className={styles.liveHead}>
+                      <div className={styles.rowMain}>
+                        <div className={styles.name}>{roomName(room)}</div>
+                        <div className={styles.meta}>{host(room)}</div>
+                      </div>
+                      {menu(room)}
+                    </div>
+                    <div className={styles.nowPlaying}>
+                      {room.nowPlaying ? (
+                        <>
+                          {room.playing ? (
+                            <IconPlayerPlayFilled
+                              size={14}
+                              aria-label="Playing"
+                            />
+                          ) : (
+                            <IconPlayerPauseFilled
+                              size={14}
+                              aria-label="Paused"
+                            />
+                          )}
+                          <span className={styles.ellipsis}>
+                            {room.nowPlaying.title}
+                            {room.nowPlaying.episode && (
+                              <span className={styles.muted}>
+                                {" "}
+                                · {room.nowPlaying.episode}
+                              </span>
+                            )}
+                          </span>
+                        </>
+                      ) : (
+                        <span className={styles.muted}>Nothing playing</span>
+                      )}
+                    </div>
+                    <div className={styles.liveFoot}>
+                      <div className={styles.people}>
+                        <AvatarStack
+                          users={room.people.map((p, i) => ({
+                            id: `${room.roomId}:${i}:${p ?? ""}`,
+                            name: p || "Someone",
+                          }))}
+                          size={24}
+                        />
+                        <span className={styles.ellipsis}>
+                          {peopleList(room.people)}
+                        </span>
+                      </div>
+                      {openButton(room, true)}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <Empty>Nobody is in a room right now.</Empty>
+            )}
+          </section>
+
+          {rest.length > 0 && (
+            <section className={styles.section} aria-label="Other rooms">
+              <h3 className={styles.subhead}>
+                {live.length ? "Everything else" : "All rooms"}
+              </h3>
+              <ul className={styles.list}>
+                {rest.map((room) => (
+                  <li key={room.roomId} className={styles.row}>
+                    <div className={styles.rowMain}>
+                      <div className={styles.name}>{roomName(room)}</div>
+                      <div className={styles.meta}>
+                        {host(room)} · active{" "}
+                        {formatAgo(room.lastUpdateTime, now).toLowerCase()}
+                        {room.videosPlayed > 0 &&
+                          ` · ${room.videosPlayed} ${room.videosPlayed === 1 ? "video" : "videos"} played`}
+                      </div>
+                    </div>
+                    <div className={styles.rowActions}>
+                      {openButton(room, false)}
+                      {menu(room)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
       <DeleteRoomModal
         opened={toDelete !== null}
-        roomName={
-          toDelete ? roomDisplayName(toDelete.roomId, toDelete.title) : ""
-        }
+        roomName={toDelete ? roomName(toDelete) : ""}
         busy={busy}
         onCancel={() => setToDelete(null)}
         onConfirm={remove}
@@ -185,7 +303,7 @@ export const RoomsTab = () => {
           void rooms.reload();
         }}
       />
-    </section>
+    </>
   );
 };
 
@@ -224,7 +342,7 @@ export const TransferHostModal = ({
     try {
       await transferHost(room.roomId, userId, force);
       toast(
-        `${chosen?.username ?? "They"} now host${chosen ? "s" : ""} ${roomDisplayName(room.roomId, room.title)}`,
+        `${chosen?.username ?? "They"} now host${chosen ? "s" : ""} ${roomName(room)}`,
         { tone: "success", id: "admin-room" },
       );
       setUserId(null);
@@ -248,7 +366,7 @@ export const TransferHostModal = ({
     <Modal
       opened={room !== null}
       onClose={close}
-      title={`New host for ${room ? roomDisplayName(room.roomId, room.title) : ""}`}
+      title={`New host for ${room ? roomName(room) : ""}`}
       centered
       radius="xl"
       size={420}

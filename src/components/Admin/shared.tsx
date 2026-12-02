@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   Button,
@@ -10,7 +17,26 @@ import {
   TextInput,
 } from "@mantine/core";
 import { IconAlertTriangle, IconCheck, IconCopy } from "@tabler/icons-react";
+import { toast } from "../App/ui/toast";
+import type { AdminOverview } from "../../utils/admin";
 import styles from "./Admin.module.css";
+
+/** The overview (headline numbers, room limit, ghost spectate) for every section, and a way to refresh it after a change */
+export const AdminContext = createContext<{
+  overview: AdminOverview | undefined;
+  refresh: () => void;
+}>({ overview: undefined, refresh: () => {} });
+
+export const useAdmin = () => useContext(AdminContext);
+
+/** A calm, centred "nothing here" line */
+export const Empty = ({ children }: { children: React.ReactNode }) => (
+  <div className={styles.emptyBox}>{children}</div>
+);
+
+/** Toast for a failed action: "Couldn't <what>. Try again." */
+export const failed = (what: string) =>
+  toast(`Couldn't ${what}. Try again.`, { tone: "danger", id: "admin-error" });
 
 /** Loads data on mount and whenever `key` changes; `reload()` refetches without clearing what's shown. */
 export function useLoad<T>(load: () => Promise<T>, key = "") {

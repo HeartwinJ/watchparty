@@ -10,7 +10,7 @@
 import express, { type RequestHandler, type Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { Room } from "../room.ts";
-import { usageFor } from "../usage.ts";
+import { describePlay, usageFor } from "../usage.ts";
 import {
   lastSeenByUser,
   parseRange,
@@ -53,6 +53,10 @@ export type AdminManageOptions = {
     id: string;
     platformOwner: boolean;
   }) => number | null;
+  /** MAX_ROOMS_PER_USER (0 = no limit), shown as "2 of 3 rooms" */
+  roomLimit?: number;
+  /** Whether ghost spectate is on (GHOST_SPECTATE, never in open mode) */
+  ghostSpectate?: () => boolean;
 };
 
 const ROOM_ID_RE = /^[\w.~-]{1,200}$/;
@@ -124,9 +128,13 @@ export function createAdminRouter(opts: AdminRouterOptions) {
  *   their sockets are disconnected and their reset links deleted. Their usage stays (shown as a deleted account).
  * - POST /admin/users/:id/reset → {token, url, expiresAt}: a single-use password-reset link (24 h,
  *   utils/passwordResets.ts).
+ * Overview
+ * - GET /admin/overview → {accounts, accountsOnline, peopleNow, rooms, liveRooms, watchHours7d, pendingInvites,
+ *   roomLimit (null = no limit), ghostSpectate}: the admin page's headline numbers (people exclude ghosts)
  * Rooms
  * - GET /admin/rooms → [{roomId, title, hostUserId, hostUsername, peopleNow, people: [name|null], lastUpdateTime,
- *   createdAt, videosPlayed}] (people exclude ghosts)
+ *   createdAt, videosPlayed, nowPlaying: {title, episode}|null, playing}] (people exclude ghosts; nowPlaying is a
+ *   loaded room's current video as a readable title (describePlay), never its URL)
  * - DELETE /admin/rooms/:roomId → 204 (Room.deleteRoom: everyone is sent out, the link 404s; its usage stays)
  * - POST /admin/rooms/:roomId/host {userId, force?} → {hostUserId}. A member already hosting the room limit gets
  *   409 {error: "room_limit", limit} unless `force` (the platform owner may go over it). Disabled accounts can't
@@ -145,6 +153,8 @@ function registerAdminManagement(
   now: () => number,
 ) {
   const { loadRoom, rooms, disconnectUser, roomLimitReached } = opts;
+  const roomLimit =
+    opts.roomLimit && opts.roomLimit > 0 ? opts.roomLimit : null;
   const usage = usageFor(db);
 
   const userParam = (raw: unknown) =>
@@ -275,6 +285,40 @@ function registerAdminManagement(
     res.json({ token: reset.token, url, expiresAt: reset.expiresAt });
   });
 
+  // --- Overview ---
+
+  router.get("/admin/overview", ...guard, (_req, res) => {
+    usage.flush();
+    const t = now();
+    const roomIds = (
+      db.prepare("SELECT roomId FROM rooms").all() as { roomId: string }[]
+    ).map((r) => r.roomId);
+    let peopleNow = 0;
+    let liveRooms = 0;
+    for (const roomId of roomIds) {
+      const n = usage.present(roomId).length;
+      peopleNow += n;
+      liveRooms += n > 0 ? 1 : 0;
+    }
+    const watchHours7d = usageByRoom(db, parseRange("7d", t)!.since, t).reduce(
+      (sum, r) => sum + r.watchHours,
+      0,
+    );
+    res.json({
+      accounts: listUsers(db).length,
+      accountsOnline: usage.onlineUserIds().size,
+      peopleNow,
+      rooms: roomIds.length,
+      liveRooms,
+      watchHours7d: Math.round(watchHours7d * 100) / 100,
+      pendingInvites: listInvites(db).filter(
+        (i) => i.usedAt === null && i.expiresAt > t,
+      ).length,
+      roomLimit,
+      ghostSpectate: opts.ghostSpectate?.() ?? false,
+    });
+  });
+
   // --- Rooms ---
 
   router.get("/admin/rooms", ...guard, (_req, res) => {
@@ -306,6 +350,11 @@ function registerAdminManagement(
         lastUpdateTime: Number(loaded?.lastUpdateTime ?? r.lastUpdateTime),
         createdAt: Number(r.createdAt),
         videosPlayed: plays.get(r.roomId) ?? 0,
+        // A readable title only (describePlay), never the video's URL
+        nowPlaying: loaded?.video
+          ? (describePlay(loaded.video, loaded.videoMeta) ?? null)
+          : null,
+        playing: Boolean(loaded?.video) && !loaded?.paused,
       };
     });
     list.sort(

@@ -42,3 +42,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The platform owner's link to /admin: icon + label, icon only on phones */
+.admin {
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .adminLabel {
+    display: none;
+  }
+  .admin :global(.mantine-Button-section) {
+    margin: 0;
+  }
+}

@@ -438,7 +438,14 @@ export function createApp(
       db,
       requirePlatformOwner,
       authRequired: auth.authRequired,
-      manage: { loadRoom, rooms, disconnectUser, roomLimitReached },
+      manage: {
+        loadRoom,
+        rooms,
+        disconnectUser,
+        roomLimitReached,
+        roomLimit: maxRoomsPerUser,
+        ghostSpectate: () => Room.ghostSpectate,
+      },
     }),
   );
   // Public: the /reset/:token page's API (single-use links from the admin page)

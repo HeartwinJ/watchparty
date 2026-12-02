@@ -148,16 +148,49 @@ describe("formatting", () => {
 
   it("falls back to a date after a month", () => {
     const old = now - 90 * 86_400_000;
-    expect(admin.formatAgo(old, now)).toBe(new Date(old).toLocaleDateString());
-    expect(admin.formatAgo(old)).toBe(new Date(old).toLocaleDateString());
+    expect(admin.formatAgo(old, now)).toBe(admin.formatDate(old, now));
+    expect(admin.formatAgo(old)).toBe(admin.formatDate(old));
+  });
+
+  it("writes short dates, with the year only when it's another one", () => {
+    const thisYear = Date.UTC(2026, 2, 5, 12);
+    const lastYear = Date.UTC(2025, 2, 5, 12);
+    expect(admin.formatDate(thisYear, now)).toBe(
+      new Date(thisYear).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      }),
+    );
+    expect(admin.formatDate(lastYear, now)).toContain("2025");
+    expect(admin.formatDate(now)).not.toContain("2025");
   });
 
   it.each([
-    [0, "0"],
-    [0.25, "0.3 h"],
-    [9.94, "9.9 h"],
+    [0, "0 min"],
+    [-1, "0 min"],
+    [0.001, "< 1 min"],
+    [0.25, "15 min"],
+    [1, "1 h"],
+    [3 + 20 / 60, "3 h 20 min"],
+    [9.94, "9 h 56 min"],
     [12.4, "12 h"],
-  ])("formatHours(%s) = %s", (h, text) => {
-    expect(admin.formatHours(h)).toBe(text);
+    [140.6, "141 h"],
+  ])("formatDuration(%s) = %s", (h, text) => {
+    expect(admin.formatDuration(h)).toBe(text);
+  });
+
+  it.each([
+    [now - 1, "now"],
+    [now + 30_000, "in 1 min"],
+    [now + 20 * 60_000, "in 20 min"],
+    [now + 5 * 3_600_000, "in 5 h"],
+    [now + 26 * 3_600_000, "tomorrow"],
+    [now + 6.4 * 86_400_000, "in 6 days"],
+  ])("formatUntil(%s) = %s", (ms, text) => {
+    expect(admin.formatUntil(ms, now)).toBe(text);
+  });
+
+  it("formats until with the current time by default", () => {
+    expect(admin.formatUntil(Date.now() + 3 * 86_400_000)).toBe("in 3 days");
   });
 });
