@@ -17,6 +17,7 @@ import {
 } from "./utils/subtitleOffset.ts";
 import { fetchYoutubeVideo, getYoutubeVideoID } from "./utils/youtube.ts";
 import { HistoryRecorder, type PlaybackSnapshot } from "./utils/history.ts";
+import { usageFor, type UsageTracker } from "./usage.ts";
 import {
   createIssueLimiter,
   parsePlaybackIssue,
@@ -165,6 +166,8 @@ export class Room {
   public static ROOM_SETTINGS_CHAT_DELAY_MS = 1500;
   /** Watch history / continue watching (utils/history.ts) */
   private history: HistoryRecorder;
+  /** Usage for the admin page (usage.ts): sessions, watched time, plays */
+  private usage: UsageTracker;
   private readyCheck = new ReadyCheck();
   /** Skip intro for the current video (introSkip.ts) */
   private introSkip = new IntroSkipTracker();
@@ -227,6 +230,7 @@ export class Room {
     this.history = new HistoryRecorder(db, roomId, {
       lookupYoutube: fetchYoutubeVideo,
     });
+    this.usage = usageFor(db);
 
     if (roomData) {
       if (!this.deserialize(roomData)) {
@@ -251,6 +255,7 @@ export class Room {
       if (this.roster.length) {
         this.history.tick(this.historySnapshot());
       }
+      this.usage.tick(roomId, Boolean(this.video) && !this.paused);
       this.applyReadyCheck(this.readyCheck.tick(Date.now(), memberIds));
       // Auto-sync claims that never sent a result: announce the end so "X is syncing…" clears everywhere
       this.announceSubtitleSyncEnds(this.subtitleSync.expireStale(Date.now()));
@@ -325,6 +330,7 @@ export class Room {
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
       socket.emit("REC:callState", this.call.snapshot());
       io.of(roomId).emit("roster", this.getRosterForApp());
+      this.usage.join(roomId, socket, this.nameMap[clientId]);
 
       socket.clientId = clientId;
       // Handlers run on untrusted input. Contain any throw/rejection so one bad
@@ -605,6 +611,7 @@ export class Room {
 
   public destroy = () => {
     this.destroyed = true;
+    this.usage.closeRoom(this.roomId);
     if (this.tsInterval) {
       clearInterval(this.tsInterval);
     }
@@ -719,6 +726,7 @@ export class Room {
     this.preventTSUpdate = true;
     setTimeout(() => (this.preventTSUpdate = false), 1000);
     this.nextEpisode.reset();
+    this.usage.play(this.roomId, data, meta, socket, auto?.name);
     this.io.of(this.roomId).emit("REC:tsMap", this.tsMap);
     this.io.of(this.roomId).emit("REC:host", this.getHostState());
     this.io.of(this.roomId).emit("REC:videoMeta", this.videoMeta);
@@ -761,6 +769,7 @@ export class Room {
       return;
     }
     this.nameMap[socket.clientId] = data;
+    this.usage.rename(socket.id, data);
     this.io.of(this.roomId).emit("REC:nameMap", this.nameMap);
   };
 
@@ -1162,6 +1171,7 @@ export class Room {
     this.videoMeta = data.meta;
     this.io.of(this.roomId).emit("REC:videoMeta", this.videoMeta);
     this.history.metaAttached(this.historySnapshot());
+    this.usage.metaAttached(this.roomId, this.video, this.videoMeta);
     // The metadata gives the video a stable identity, so restore the offset saved for this title/episode
     const timing = this.loadSubtitleTiming(this.video, this.videoMeta);
     this.subtitleSync.offsetLoaded(timing.offset !== 0 || timing.scale !== 1);
@@ -1670,6 +1680,7 @@ export class Room {
 
   private onDisconnect = (socket: Socket) => {
     const { clientId } = socket;
+    this.usage.leave(socket.id);
     if (this.destroyed) {
       // The room was deleted: io.of() would recreate its namespace
       return;
@@ -1791,6 +1802,22 @@ export class Room {
       socket.emit("errorMessage", refused);
       return;
     }
+    this.setHost(userId);
+    this.addChatMessage(null, {
+      id: socket.clientId,
+      cmd: "hostTransfer",
+      msg: clientId,
+    });
+  };
+
+  /**
+   * Makes an account the host, after the caller checked it may be (CMD:transferHost, the admin page): saves the room
+   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). No chat line.
+   */
+  public setHost = (userId: string) => {
+    if (this.destroyed) {
+      return;
+    }
     this.hostUserId = userId;
     this.saveRoom();
     const ns = this.io.of(this.roomId);
@@ -1799,11 +1826,6 @@ export class Room {
       this.emitRoomHost(s);
       this.emitRoomAccess(s);
     }
-    this.addChatMessage(null, {
-      id: socket.clientId,
-      cmd: "hostTransfer",
-      msg: clientId,
-    });
   };
 
   // --- Room password (guest access, see roomAccess.ts) ---

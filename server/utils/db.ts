@@ -71,6 +71,51 @@ const MIGRATIONS: string[] = [
   );
   ALTER TABLE rooms ADD COLUMN hostUserId TEXT NOT NULL DEFAULT 'owner';
   CREATE INDEX rooms_hostUserId ON rooms (hostUserId);`,
+  // 6: usage for the admin page (server/usage.ts, usageReports.ts) and password-reset links (utils/passwordResets.ts).
+  // Sessions = one socket in one room; plays = host changes (a readable title only, never the URL); daily peak
+  // viewers per room. Usage rows keep their roomId/userId after the room or account is deleted.
+  `CREATE TABLE usage_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    roomId TEXT NOT NULL,
+    userId TEXT,
+    guestId TEXT,
+    displayName TEXT,
+    joinedAt INTEGER NOT NULL,
+    leftAt INTEGER,
+    updatedAt INTEGER NOT NULL,
+    watchedSeconds REAL NOT NULL DEFAULT 0
+  );
+  CREATE INDEX usage_sessions_joinedAt ON usage_sessions (joinedAt);
+  CREATE INDEX usage_sessions_room ON usage_sessions (roomId, joinedAt);
+  CREATE INDEX usage_sessions_user ON usage_sessions (userId, joinedAt);
+  CREATE INDEX usage_sessions_open ON usage_sessions (leftAt) WHERE leftAt IS NULL;
+  CREATE TABLE usage_plays (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    roomId TEXT NOT NULL,
+    userId TEXT,
+    title TEXT NOT NULL,
+    episode TEXT,
+    startedAt INTEGER NOT NULL
+  );
+  CREATE INDEX usage_plays_startedAt ON usage_plays (startedAt);
+  CREATE INDEX usage_plays_room ON usage_plays (roomId, startedAt);
+  CREATE INDEX usage_plays_user ON usage_plays (userId, startedAt);
+  CREATE TABLE usage_room_days (
+    roomId TEXT NOT NULL,
+    day TEXT NOT NULL,
+    peakViewers INTEGER NOT NULL,
+    PRIMARY KEY (roomId, day)
+  );
+  CREATE INDEX usage_room_days_day ON usage_room_days (day);
+  CREATE TABLE password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tokenHash TEXT NOT NULL UNIQUE,
+    userId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL,
+    usedAt INTEGER
+  );
+  CREATE INDEX password_resets_userId ON password_resets (userId);`,
 ];
 
 export function migrate(db: DatabaseSync) {

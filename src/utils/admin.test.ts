@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Handler = (url: string, init?: RequestInit) => Response;
+let handler: Handler;
+const apiFetch = vi.fn(async (url: string, init?: RequestInit) =>
+  handler(url, init),
+);
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  apiFetch: (url: string, init?: RequestInit) => apiFetch(url, init),
+}));
+
+const admin = await import("./admin");
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  apiFetch.mockClear();
+  handler = () => json({});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("requests", () => {
+  it("calls each admin route with the right method and body", async () => {
+    handler = (url) =>
+      url.startsWith("/admin/usage?") ? json({ rows: [1] }) : json({ ok: 1 });
+    await admin.fetchUsers();
+    await admin.setUserDisabled("u 1", true);
+    await admin.deleteUser("u1");
+    await admin.createResetLink("u1");
+    await admin.fetchInvites();
+    await admin.fetchRooms();
+    await admin.transferHost("r", "u1");
+    expect(await admin.fetchUsage("30d", "user")).toEqual([1]);
+    await admin.fetchUsage("7d", "room");
+    await admin.fetchUsageDetail({ roomId: "r" }, "all");
+    await admin.fetchUsageDetail({ userId: null }, "7d");
+    await admin.fetchUsageDetail({ userId: "u1" }, "7d");
+    expect(
+      apiFetch.mock.calls.map(([url, init]) => [
+        init?.method,
+        url,
+        init?.body ?? null,
+      ]),
+    ).toEqual([
+      ["GET", "/admin/users", null],
+      ["PATCH", "/admin/users/u%201", '{"disabled":true}'],
+      ["DELETE", "/admin/users/u1", null],
+      ["POST", "/admin/users/u1/reset", null],
+      ["GET", "/admin/invites", null],
+      ["GET", "/admin/rooms", null],
+      ["POST", "/admin/rooms/r/host", '{"userId":"u1","force":false}'],
+      ["GET", "/admin/usage?range=30d&by=user", null],
+      ["GET", "/admin/usage?range=7d&by=room", null],
+      ["GET", "/admin/usage/room/r?range=all", null],
+      ["GET", "/admin/usage/user/anonymous?range=7d", null],
+      ["GET", "/admin/usage/user/u1?range=7d", null],
+    ]);
+  });
+
+  it("builds reset links for this page's origin", async () => {
+    handler = () =>
+      json({ token: "tok", url: "http://api/reset/tok", expiresAt: 5 });
+    expect(await admin.createResetLink("u1", "https://watch.example")).toEqual({
+      url: "https://watch.example/reset/tok",
+      expiresAt: 5,
+    });
+    expect((await admin.createResetLink("u1")).url).toBe(
+      `${window.location.origin}/reset/tok`,
+    );
+  });
+
+  it("resolves 204s and throws AdminErrors with the server's code", async () => {
+    handler = () => new Response(null, { status: 204 });
+    await expect(admin.deleteRoom("r")).resolves.toBeUndefined();
+    await expect(admin.revokeInvite(3)).resolves.toBeUndefined();
+    handler = () => json({ error: "room_limit", limit: 3 }, 409);
+    const err = await admin.transferHost("r", "u", true).catch((e) => e);
+    expect(err).toBeInstanceOf(admin.AdminError);
+    expect(err).toMatchObject({ status: 409, code: "room_limit" });
+    expect(err.body.limit).toBe(3);
+    handler = () => new Response("oops", { status: 500 });
+    const plain = await admin.fetchUsers().catch((e) => e);
+    expect(plain).toMatchObject({ status: 500, code: undefined });
+    expect(plain.message).toBe("request failed: 500");
+    handler = () => new Response("null", { status: 502 });
+    expect(await admin.fetchRooms().catch((e) => e.code)).toBeUndefined();
+  });
+});
+
+describe("password reset page", () => {
+  it("reads a link's state", async () => {
+    handler = () => json({ state: "valid", username: "alex" });
+    expect(await admin.fetchResetLink("t")).toEqual({
+      state: "valid",
+      username: "alex",
+    });
+    handler = () => json({}, 200);
+    expect(await admin.fetchResetLink("t")).toEqual({
+      state: "valid",
+      username: "",
+    });
+    handler = () => json({ state: "used" }, 404);
+    expect((await admin.fetchResetLink("t")).state).toBe("used");
+    handler = () => json({ state: "expired" }, 404);
+    expect((await admin.fetchResetLink("t")).state).toBe("expired");
+    handler = () => new Response("x", { status: 404 });
+    expect((await admin.fetchResetLink("t")).state).toBe("not_found");
+    handler = () => json({}, 429);
+    expect((await admin.fetchResetLink("t")).state).toBe("rate_limited");
+    handler = () => json({}, 500);
+    await expect(admin.fetchResetLink("t")).rejects.toThrow();
+  });
+
+  it("maps redeem results", async () => {
+    const results: string[] = [];
+    for (const status of [200, 400, 404, 429, 500]) {
+      handler = () => json({}, status);
+      results.push(await admin.redeemResetLink("t", "pw"));
+    }
+    apiFetch.mockRejectedValueOnce(new Error("offline"));
+    results.push(await admin.redeemResetLink("t", "pw"));
+    expect(results).toEqual([
+      "ok",
+      "invalid_password",
+      "invalid_link",
+      "rate_limited",
+      "error",
+      "error",
+    ]);
+  });
+});
+
+describe("formatting", () => {
+  const now = Date.UTC(2026, 11, 2, 12);
+  it.each([
+    [null, "Never"],
+    [now - 10_000, "Just now"],
+    [now - 5 * 60_000, "5 min ago"],
+    [now - 3 * 3_600_000, "3 h ago"],
+    [now - 30 * 3_600_000, "Yesterday"],
+    [now - 5 * 86_400_000, "5 days ago"],
+    [now + 1000, "Just now"],
+  ])("formatAgo(%s) = %s", (ms, text) => {
+    expect(admin.formatAgo(ms, now)).toBe(text);
+  });
+
+  it("falls back to a date after a month", () => {
+    const old = now - 90 * 86_400_000;
+    expect(admin.formatAgo(old, now)).toBe(new Date(old).toLocaleDateString());
+    expect(admin.formatAgo(old)).toBe(new Date(old).toLocaleDateString());
+  });
+
+  it.each([
+    [0, "0"],
+    [0.25, "0.3 h"],
+    [9.94, "9.9 h"],
+    [12.4, "12 h"],
+  ])("formatHours(%s) = %s", (h, text) => {
+    expect(admin.formatHours(h)).toBe(text);
+  });
+});

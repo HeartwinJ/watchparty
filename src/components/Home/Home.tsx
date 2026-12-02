@@ -284,8 +284,8 @@ const RecentRoomRow = ({
 };
 
 /**
- * Platform owner (with accounts on): creates a single-use invite link (7 days) and copies it. The full admin page
- * comes later; this is the only way to add people for now.
+ * Platform owner (with accounts on): creates a single-use invite link (7 days) and copies it. A shortcut; the admin
+ * page's Users tab lists and revokes invites.
  */
 const InviteSomeone = () => {
   const { authRequired, user } = useAuth();

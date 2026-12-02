@@ -37,6 +37,9 @@ const defaults = {
   // Rooms nobody has been in for this many days are deleted (room + its watch history), checked at startup and daily.
   // 0 disables it.
   ROOM_MAX_IDLE_DAYS: 60,
+  // Usage for the admin page (sessions, watch time, videos played) older than this many days is deleted, checked at
+  // startup and daily. 0 keeps it forever.
+  USAGE_RETENTION_DAYS: 365,
   SUBTITLE_LANGS: "en", // Preferred subtitle languages for /addon/subtitles, ISO 639-1, comma-separated, e.g. "en,es"
 };
 

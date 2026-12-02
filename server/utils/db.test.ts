@@ -42,6 +42,14 @@ describe("db", () => {
     // Up to migration 4, then a room saved by the old code
     db.exec("PRAGMA user_version = 0");
     const all = migrate(db);
+    for (const table of [
+      "usage_sessions",
+      "usage_plays",
+      "usage_room_days",
+      "password_resets",
+    ]) {
+      db.exec(`DROP TABLE ${table}`);
+    }
     db.exec("DROP INDEX rooms_hostUserId");
     db.exec("ALTER TABLE rooms DROP COLUMN hostUserId");
     db.exec("DROP TABLE users");

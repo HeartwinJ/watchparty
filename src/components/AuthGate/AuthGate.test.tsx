@@ -8,6 +8,9 @@ import {
 } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 
+vi.mock("../ResetPassword/ResetPassword", () => ({
+  ResetPassword: ({ token }: { token: string }) => <div>reset {token}</div>,
+}));
 vi.mock("../../utils/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../utils/auth")>();
   return {
@@ -174,6 +177,21 @@ describe("AuthGate", () => {
       </AuthGate>,
     );
     expect(await screen.findByText("app content false")).toBeTruthy();
+  });
+
+  it("shows the password-reset page without a login", async () => {
+    mockedSession.mockResolvedValue({
+      authenticated: false,
+      authRequired: true,
+    });
+    window.history.replaceState(null, "", "/reset/abc");
+    wrap(
+      <AuthGate>
+        <Child />
+      </AuthGate>,
+    );
+    expect(await screen.findByText("reset abc")).toBeTruthy();
+    expect(screen.queryByText("Welcome back")).toBeNull();
   });
 
   it("shows the login form, then the app after logging in", async () => {

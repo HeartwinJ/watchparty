@@ -31,6 +31,7 @@ import { StatusPage, statusStyles } from "../StatusPage/StatusPage";
 import { formatCountdown, useCountdown } from "./countdown";
 import { RoomJoinScreen } from "./RoomJoinScreen";
 import { InvitePage } from "./InvitePage";
+import { ResetPassword } from "../ResetPassword/ResetPassword";
 import styles from "./AuthGate.module.css";
 
 export { formatCountdown };
@@ -82,7 +83,7 @@ export function resetLinkPassword() {
 
 /**
  * Checks GET /session on load. Accounts see the app; on a room page, guests of that room see the room and anyone else
- * sees the room password screen; /invite/:token is open to everyone; every other page needs the login.
+ * sees the room password screen; /invite/:token and /reset/:token are open to everyone; every other page needs the login.
  */
 export const AuthGate = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(authReducer, initialAuthState);
@@ -138,6 +139,10 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
     [authRequired, role, user, doLogout, roomAccessLost],
   );
 
+  if (route.name === "reset") {
+    // Open to everyone: it's for people who can't log in
+    return <ResetPassword token={route.token} />;
+  }
   if (route.name === "invite") {
     // Open to everyone: creating the account signs it in
     return (
