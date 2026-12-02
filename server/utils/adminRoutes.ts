@@ -30,6 +30,7 @@ import {
   setUserDisabled,
 } from "./users.ts";
 import { createPasswordReset, deletePasswordResets } from "./passwordResets.ts";
+import { deleteTasteSwipes } from "../taste.ts";
 
 export type AdminRouterOptions = {
   db: DatabaseSync;
@@ -245,6 +246,7 @@ function registerAdminManagement(
       );
       deletePasswordResets(db, id);
       db.prepare("DELETE FROM account_rooms WHERE userId = ?").run(id);
+      deleteTasteSwipes(db, id);
       db.prepare("DELETE FROM users WHERE id = ?").run(id);
       db.exec("COMMIT");
     } catch (e) {

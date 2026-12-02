@@ -16,7 +16,12 @@ import {
   type SubtitleTiming,
 } from "./utils/subtitleOffset.ts";
 import { fetchYoutubeVideo, getYoutubeVideoID } from "./utils/youtube.ts";
-import { HistoryRecorder, type PlaybackSnapshot } from "./utils/history.ts";
+import {
+  HistoryRecorder,
+  listRoomHistory,
+  type HistoryEntry,
+  type PlaybackSnapshot,
+} from "./utils/history.ts";
 import { usageFor, type UsageTracker } from "./usage.ts";
 import {
   createIssueLimiter,
@@ -55,6 +60,10 @@ import {
   parseCallModeration,
   parseCallSignal,
 } from "./callState.ts";
+import { PickController } from "./pickController.ts";
+import { buildTasteProfile, recordTasteSwipe } from "./taste.ts";
+import type { Discover } from "./addons/discover.ts";
+import type { Catalog } from "./addons/catalog.ts";
 import {
   GHOST_ALLOWED_EVENTS,
   GHOST_ROOM,
@@ -212,6 +221,43 @@ export class Room {
    */
   public static onAccountJoin:
     ((userId: string, roomId: string) => void) | null = null;
+  /** Pick together's catalogs (set by app.ts; without them a session only has the room's queue and history) */
+  public static pickServices: { discover: Discover; catalog: Catalog } | null =
+    null;
+  /** Pick together (pickController.ts): in memory only */
+  private pick = new PickController({
+    broadcast: (state) => {
+      if (!this.destroyed) {
+        this.io.of(this.roomId).emit("REC:pick", state);
+      }
+    },
+    sendDeck: (clientId, deck) =>
+      this.socketOf(clientId)?.emit("REC:pickDeck", deck),
+    chat: (line) => this.addChatMessage(null, line),
+    roomSize: () => this.roster.length,
+    queue: () => this.playlist,
+    history: () => listRoomHistory(this.db, this.roomId),
+    playQueueItem: (url, by) => this.playQueueItem(url, by),
+    playHistoryItem: (entry, by) =>
+      this.cmdHost(
+        this.socketOf(by) ?? null,
+        entry.url,
+        entry.meta,
+        undefined,
+        {
+          start: entry.position,
+        },
+      ),
+    discover: () => Room.pickServices?.discover ?? null,
+    catalog: () => Room.pickServices?.catalog ?? null,
+    loadTaste: (userId) =>
+      buildTasteProfile(this.db, userId, async (type, id) => {
+        const catalog = Room.pickServices?.catalog;
+        return catalog ? (await catalog.meta(type, id)).genres : [];
+      }),
+    recordSwipe: (userId, swipe) => recordTasteSwipe(this.db, userId, swipe),
+    log: (msg) => console.warn(msg),
+  });
   private nextEpisode = new NextEpisodeController({
     video: () => this.video,
     videoMeta: () => this.videoMeta,
@@ -278,6 +324,7 @@ export class Room {
       this.applyReadyCheck(this.readyCheck.tick(Date.now(), memberIds));
       // Auto-sync claims that never sent a result: announce the end so "X is syncing…" clears everywhere
       this.announceSubtitleSyncEnds(this.subtitleSync.expireStale(Date.now()));
+      this.pick.tick();
     }, 1000);
 
     // clientId identifies a user within rooms (chat, names, signaling). See claimClientId.
@@ -379,10 +426,13 @@ export class Room {
       this.emitRoomHost(socket);
       socket.emit("REC:readyCheck", this.readyCheck.getState());
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
+      socket.emit("REC:pick", this.pick.snapshot());
       if (!ghost) {
         // Ghosts never see the call (and the roster didn't change)
         socket.emit("REC:callState", this.call.snapshot());
         io.of(roomId).emit("roster", this.getRosterForApp());
+        // Back in a Pick together session: their cards again
+        this.pick.connected(clientId);
       }
       // Skips ghosts on its own
       this.usage.join(roomId, socket, this.nameMap[clientId]);
@@ -532,6 +582,22 @@ export class Room {
       );
 
       on("signalSS", (data: unknown) => this.sendSignal(socket, data));
+
+      // Pick together (pickController.ts): open to accounts and guests, never ghosts (on() drops it for them)
+      on("CMD:pick", (data: unknown) =>
+        this.pick.command(
+          {
+            clientId: socket.clientId,
+            userId:
+              typeof socket.data?.userId === "string"
+                ? socket.data.userId
+                : null,
+            name: this.nameMap[socket.clientId],
+            reply: (message) => socket.emit("errorMessage", message),
+          },
+          data,
+        ),
+      );
 
       // Voice call (callState.ts): open to guests; moderation is for the host
       on("CMD:call", (data: unknown) => this.callCommand(socket, data));
@@ -759,6 +825,8 @@ export class Room {
       /** Seconds, when the queue item knows it (YouTube); a too-short video isn't skipped into */
       duration?: number;
     },
+    /** `start`: begin here (seconds) instead of 0 or past the intro */
+    opts: { start?: number } = {},
   ) => {
     if ((data && data.length > 50000) || this.destroyed) {
       return;
@@ -770,13 +838,18 @@ export class Room {
     this.videoMeta = meta;
     // From the beginning, or past the intro when the room skips intros (the room's start time is authoritative:
     // every client seeks to REC:host's videoTS)
-    this.videoTS = introSkipStart({
-      skipIntro: this.roomSettings.skipIntro,
-      video: data,
-      knownDuration: auto?.duration,
-    });
-    this.introSkip.start(data, this.videoTS);
-    this.history.setIntroSkip(data, this.videoTS);
+    // (Pick together's "Continue" cards start where the room left off instead)
+    const skipped =
+      opts.start === undefined
+        ? introSkipStart({
+            skipIntro: this.roomSettings.skipIntro,
+            video: data,
+            knownDuration: auto?.duration,
+          })
+        : 0;
+    this.videoTS = opts.start ?? skipped;
+    this.introSkip.start(data, skipped);
+    this.history.setIntroSkip(data, skipped);
     this.paused = false;
     this.subtitle = "";
     this.loop = false;
@@ -792,8 +865,8 @@ export class Room {
     this.io.of(this.roomId).emit("REC:tsMap", this.tsMap);
     this.io.of(this.roomId).emit("REC:host", this.getHostState());
     this.io.of(this.roomId).emit("REC:videoMeta", this.videoMeta);
-    if (this.videoTS > 0) {
-      const info: IntroSkipInfo = { seconds: this.videoTS };
+    if (skipped > 0) {
+      const info: IntroSkipInfo = { seconds: skipped };
       this.io.of(this.roomId).emit("REC:introSkip", info);
     }
     if (socket && data) {
@@ -810,6 +883,25 @@ export class Room {
     }
     // Resend the roster (updates screenshare state etc)
     this.io.of(this.roomId).emit("roster", this.getRosterForApp());
+    // Playing what Pick together picked ends the session
+    this.pick.hostChanged();
+  };
+
+  /** Pick together's "Play now" for a queue item: takes it out of the queue and plays it (false when it's gone) */
+  private playQueueItem = (url: string, by: string): boolean => {
+    const index = this.playlist.findIndex((v) => v.url === url);
+    if (index === -1) {
+      return false;
+    }
+    const [item] = this.playlist.splice(index, 1);
+    this.io.of(this.roomId).emit("playlist", this.playlist);
+    this.cmdHost(this.socketOf(by) ?? null, item.url, item.meta ?? null, {
+      via: "queue",
+      name: item.name,
+      duration: item.duration,
+    });
+    this.history.setHint(item.url, item);
+    return true;
   };
 
   public addChatMessage = (socket: Socket | null, chatMsg: ChatMessageBase) => {
@@ -1768,6 +1860,7 @@ export class Room {
       delete this.socketIdMap[clientId];
       this.applyReadyCheck(this.readyCheck.leave(clientId, Date.now()));
       this.announceSubtitleSyncEnds(this.subtitleSync.leave(clientId));
+      this.pick.disconnected(clientId);
     }
     // Keep namemap/picturemap so old chat messages still render correctly after disconnect
     // When serializing we only write values with messages in chat

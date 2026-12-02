@@ -343,9 +343,10 @@ export function getHistoryEntry(
 ): HistoryEntry | undefined {
   const row = db.prepare("SELECT * FROM history WHERE id = ?").get(id) as
     HistoryRow | undefined;
-  if (!row) {
-    return undefined;
-  }
+  return row ? toEntry(row) : undefined;
+}
+
+function toEntry(row: HistoryRow): HistoryEntry {
   let meta: VideoMeta | null = null;
   try {
     meta = row.meta ? (JSON.parse(row.meta) as VideoMeta) : null;
@@ -353,6 +354,20 @@ export function getHistoryEntry(
     meta = null;
   }
   return { ...toItem(row), itemKey: row.itemKey, url: row.url, meta };
+}
+
+/** One room's entries, newest first, with URLs and metadata (server-only: Pick together's "Continue" cards) */
+export function listRoomHistory(
+  db: DatabaseSync,
+  roomId: string,
+  limit = 50,
+): HistoryEntry[] {
+  const rows = db
+    .prepare(
+      "SELECT * FROM history WHERE roomId = ? ORDER BY updatedAt DESC, id DESC LIMIT ?",
+    )
+    .all(roomId, limit) as unknown as HistoryRow[];
+  return rows.map(toEntry);
 }
 
 export function deleteHistory(db: DatabaseSync, id: number): boolean {

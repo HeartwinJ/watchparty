@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { AddonError, createRedactor, fetchJson, type FetchFn } from "./http.ts";
+import {
+  AddonError,
+  createRedactor,
+  fetchJson,
+  routeFetch,
+  type FetchFn,
+} from "./http.ts";
 
 const SECRET_URL =
   "https://aio.example.com/stremio/00000000-1111-2222-3333-444444444444/eyFAKEconfigBLOBthatIsLong/manifest.json";
@@ -165,5 +171,21 @@ describe("createRedactor edge cases", () => {
     const raw = createRedactor("not a url at all");
     expect(raw("log: not a url at all!")).toBe("log: [redacted]!");
     expect(createRedactor("")("unchanged")).toBe("unchanged");
+  });
+});
+
+describe("routeFetch", () => {
+  it("sends the owner's catalog mirrors through the plain fetch, everything else through the guard", async () => {
+    const safe = vi.fn(async () => new Response("safe"));
+    const plain = vi.fn(async () => new Response("plain"));
+    const f = routeFetch(["http://127.0.0.1:9/cinemeta/"], safe, plain);
+    await f("http://127.0.0.1:9/cinemeta/catalog/movie/top.json");
+    await f("http://127.0.0.1:9/cinemetaX/catalog.json");
+    await f(new URL("https://v3-cinemeta.strem.io/meta/movie/tt1.json"));
+    expect(plain).toHaveBeenCalledTimes(1);
+    expect(safe).toHaveBeenCalledTimes(2);
+    const none = routeFetch([], safe, plain);
+    await none("http://127.0.0.1:9/cinemeta/x");
+    expect(plain).toHaveBeenCalledTimes(1);
   });
 });

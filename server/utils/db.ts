@@ -124,6 +124,17 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (userId, roomId)
   );
   CREATE INDEX account_rooms_roomId ON account_rooms (roomId);`,
+  // 8: Pick together swipes of signed-in accounts (server/taste.ts): one row per account + title (the latest vote),
+  // at most 500 per account, deleted with the account. Anonymous guests' swipes are never stored.
+  `CREATE TABLE taste_swipes (
+    userId TEXT NOT NULL,
+    itemId TEXT NOT NULL,
+    type TEXT NOT NULL,
+    vote TEXT NOT NULL,
+    genres TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (userId, itemId)
+  );`,
 ];
 
 export function migrate(db: DatabaseSync) {

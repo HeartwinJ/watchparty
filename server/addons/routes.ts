@@ -9,6 +9,7 @@ import express, { type RequestHandler, type Response } from "express";
 import { createAioStreams } from "./aiostreams.ts";
 import { TtlCache } from "./cache.ts";
 import { createCatalog, NotFoundError } from "./catalog.ts";
+import { createDiscover } from "./discover.ts";
 import { AddonError, createRedactor, type FetchFn } from "./http.ts";
 import { isContentId, isContentType, parseContentId } from "./ids.ts";
 import {
@@ -30,6 +31,9 @@ export type AddonRouterOptions = {
   aioFetchFn?: FetchFn;
   timeoutMs?: number;
   aioTimeoutMs?: number;
+  /** CINEMETA_URL / KITSU_URL (default: the public addons) */
+  cinemetaUrl?: string;
+  kitsuUrl?: string;
   log?: (msg: string) => void;
 };
 
@@ -54,6 +58,16 @@ export function createAddonServices(opts: AddonServiceOptions) {
     fetchFn: opts.fetchFn,
     cache: metaCache,
     timeoutMs: opts.timeoutMs,
+    cinemetaUrl: opts.cinemetaUrl,
+    kitsuUrl: opts.kitsuUrl,
+  });
+  // Pick together's popular titles per genre (a few lists per session, cached for hours)
+  const discover = createDiscover({
+    fetchFn: opts.fetchFn,
+    cache: new TtlCache<unknown>({ maxEntries: 200 }),
+    timeoutMs: opts.timeoutMs,
+    cinemetaUrl: opts.cinemetaUrl,
+    kitsuUrl: opts.kitsuUrl,
   });
   const subtitles = createSubtitles({
     fetchFn: opts.fetchFn,
@@ -74,7 +88,7 @@ export function createAddonServices(opts: AddonServiceOptions) {
   const nextEpisode: NextEpisodeResolver | null = aio
     ? createNextEpisodeResolver({ catalog, aio, log })
     : null;
-  return { configured, log, catalog, subtitles, aio, nextEpisode };
+  return { configured, log, catalog, discover, subtitles, aio, nextEpisode };
 }
 
 export type AddonServices = ReturnType<typeof createAddonServices>;

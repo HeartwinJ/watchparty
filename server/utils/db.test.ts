@@ -48,6 +48,7 @@ describe("db", () => {
       "usage_room_days",
       "password_resets",
       "account_rooms",
+      "taste_swipes",
     ]) {
       db.exec(`DROP TABLE ${table}`);
     }
