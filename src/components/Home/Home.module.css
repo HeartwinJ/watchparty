@@ -223,6 +223,30 @@
   color: var(--wp-text-3);
 }
 
+.live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--wp-fs-sm);
+  font-weight: 600;
+  color: var(--wp-success);
+  white-space: nowrap;
+}
+
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-success);
+}
+
+.lockOpen {
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: var(--wp-warning);
+}
+
 .open {
   flex: none;
   display: inline-flex;
@@ -266,6 +290,7 @@
     width: 72px;
   }
   .openLabel,
+  .liveLabel,
   .when {
     display: none;
   }

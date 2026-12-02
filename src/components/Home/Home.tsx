@@ -1,13 +1,6 @@
 import React, { useState } from "react";
-import { ActionIcon, Button, TextInput } from "@mantine/core";
-import {
-  IconChevronRight,
-  IconLink,
-  IconPlus,
-  IconUserPlus,
-  IconX,
-} from "@tabler/icons-react";
-import { navigate } from "../../router";
+import { Button, TextInput } from "@mantine/core";
+import { IconLink, IconPlus, IconUserPlus } from "@tabler/icons-react";
 import { examples } from "../../utils/examples";
 import {
   NotRoomHostError,
@@ -27,11 +20,13 @@ import {
 import { DeleteRoomModal } from "../DeleteRoomModal/DeleteRoomModal";
 import { isHttp } from "../../utils/utils";
 import { AppBar } from "../AppBar/AppBar";
-import { avatarColor } from "../Avatar/avatar";
 import { mediaKindLabel } from "../App/shell/roomInfo";
 import { toast } from "../App/ui/toast";
 import { copyInviteLink } from "../App/shell/invite";
 import { ContinueWatching } from "./ContinueWatching";
+import { MyRooms } from "./MyRooms";
+import { RoomRow } from "./RoomRow";
+import { showYourRooms } from "../../utils/myRooms";
 import styles from "./Home.module.css";
 
 const TRY_LINKS = [
@@ -42,10 +37,12 @@ const TRY_LINKS = [
 ].filter((t): t is { label: string; url: string } => Boolean(t.url));
 
 /**
- * Home: start a room, paste a link to start one playing it, continue watching (server-side history) and this
- * device's recent rooms.
+ * Home: start a room, paste a link to start one playing it, continue watching (server-side history) and rooms:
+ * with accounts, the account's rooms from the server (MyRooms: the same on every device); in open mode, where
+ * everyone is the same account, this device's recent rooms (localStorage).
  */
 export const Home = () => {
+  const { authRequired } = useAuth();
   const [starting, setStarting] = useState(false);
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -87,6 +84,9 @@ export const Home = () => {
       await createRoom({ video });
     } catch (e) {
       console.error(e);
+      if (e instanceof RoomLimitError) {
+        showYourRooms();
+      }
       toast(
         e instanceof RoomLimitError
           ? e.message
@@ -197,89 +197,49 @@ export const Home = () => {
 
         <ContinueWatching />
 
-        <section aria-labelledby="recent-title">
-          <div className={styles.secHead}>
-            <h2 id="recent-title">Recent rooms</h2>
-            <span>On this device</span>
-          </div>
-          {recent.length === 0 ? (
-            <div className={styles.emptyRooms}>
-              Rooms you join show up here, so you can hop back in.
-            </div>
-          ) : (
-            <ul className={styles.rooms}>
-              {recent.map((r) => (
-                <RecentRoomRow
-                  key={r.roomId}
-                  room={r}
-                  onDelete={() => setToDelete(r)}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-        <DeleteRoomModal
-          opened={toDelete !== null}
-          roomName={
-            toDelete ? roomDisplayName(toDelete.roomId, toDelete.roomTitle) : ""
-          }
-          busy={deleting}
-          onCancel={() => setToDelete(null)}
-          onConfirm={confirmDelete}
-        />
+        {authRequired ? (
+          <MyRooms />
+        ) : (
+          <>
+            <section aria-labelledby="recent-title">
+              <div className={styles.secHead}>
+                <h2 id="recent-title">Recent rooms</h2>
+                <span>On this device</span>
+              </div>
+              {recent.length === 0 ? (
+                <div className={styles.emptyRooms}>
+                  Rooms you join show up here, so you can hop back in.
+                </div>
+              ) : (
+                <ul className={styles.rooms}>
+                  {recent.map((r) => (
+                    <RoomRow
+                      key={r.roomId}
+                      roomId={r.roomId}
+                      name={roomDisplayName(r.roomId, r.roomTitle)}
+                      sub={r.lastTitle || "Nothing played yet"}
+                      when={formatVisitedAgo(r.visitedAt)}
+                      onDelete={() => setToDelete(r)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+            <DeleteRoomModal
+              opened={toDelete !== null}
+              roomName={
+                toDelete
+                  ? roomDisplayName(toDelete.roomId, toDelete.roomTitle)
+                  : ""
+              }
+              busy={deleting}
+              onCancel={() => setToDelete(null)}
+              onConfirm={confirmDelete}
+            />
+          </>
+        )}
       </main>
     </div>
-  );
-};
-
-const RecentRoomRow = ({
-  room,
-  onDelete,
-}: {
-  room: RecentRoom;
-  onDelete: () => void;
-}) => {
-  const href = `/watch/${encodeURIComponent(room.roomId)}`;
-  const name = roomDisplayName(room.roomId, room.roomTitle);
-  const open = (e: React.MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
-      return;
-    }
-    e.preventDefault();
-    navigate(href);
-  };
-  return (
-    <li className={styles.roomItem}>
-      <a href={href} onClick={open} className={styles.roomRow}>
-        <span
-          className={styles.still}
-          style={{ "--g": avatarColor(room.roomId) } as React.CSSProperties}
-          aria-hidden="true"
-        />
-        <span className={styles.roomInfo}>
-          <span className={styles.roomName}>{name}</span>
-          <span className={styles.roomSub}>
-            {room.lastTitle || "Nothing played yet"}
-          </span>
-        </span>
-        <span className={styles.when}>{formatVisitedAgo(room.visitedAt)}</span>
-        <span className={styles.open}>
-          <IconChevronRight size={16} aria-hidden="true" />
-          <span className={styles.openLabel}>Open</span>
-        </span>
-      </a>
-      <ActionIcon
-        variant="subtle"
-        color="gray"
-        size={30}
-        className={styles.deleteRoom}
-        aria-label={`Delete ${name}`}
-        title="Delete room"
-        onClick={onDelete}
-      >
-        <IconX size={16} />
-      </ActionIcon>
-    </li>
   );
 };
 

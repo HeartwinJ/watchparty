@@ -234,6 +234,7 @@ function registerAdminManagement(
           .run(PLATFORM_OWNER_ID, id).changes,
       );
       deletePasswordResets(db, id);
+      db.prepare("DELETE FROM account_rooms WHERE userId = ?").run(id);
       db.prepare("DELETE FROM users WHERE id = ?").run(id);
       db.exec("COMMIT");
     } catch (e) {

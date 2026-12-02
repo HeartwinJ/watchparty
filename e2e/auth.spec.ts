@@ -197,3 +197,61 @@ test("an invited member skips the room password and can be made the host", async
     member.page.getByText("made sam the host").first(),
   ).toBeVisible();
 });
+
+/** "brave-otter-sings" → "Brave otter sings" (prettyRoomName) */
+const prettyName = (roomId: string) => {
+  const words = roomId.replace(/^\//, "").split("-").join(" ");
+  return words[0].toUpperCase() + words.slice(1);
+};
+
+test("a member's rooms follow them to another device", async ({ join }) => {
+  const owner = await join(null, "Owner");
+  await login(owner.page);
+  const invite = await owner.page.request.post("/admin/invites");
+  const { token } = (await invite.json()) as { token: string };
+  const username = `robin${Date.now() % 1_000_000}`;
+
+  // Device A: the invite makes an account, which starts a room from Home
+  const laptop = await join(null, "Laptop");
+  await laptop.page.goto(`/invite/${token}`);
+  await laptop.page.getByLabel("Username", { exact: true }).fill(username);
+  await laptop.page
+    .getByLabel("Password", { exact: true })
+    .fill("member-password");
+  await laptop.page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    laptop.page.getByText(/Rooms you start show up here/),
+  ).toBeVisible();
+  await laptop.page.getByRole("button", { name: "Start a room" }).click();
+  await waitForRoom(laptop.page);
+  const roomId = new URL(laptop.page.url()).pathname.split("/").pop()!;
+
+  // ...visits a room the platform owner hosts, then goes back to its own
+  const ownerRoom = await createRoom(owner.page);
+  await laptop.page.goto(`/watch${ownerRoom}`);
+  await waitForRoom(laptop.page);
+  await laptop.page.goto(`/watch/${roomId}`);
+  await waitForRoom(laptop.page);
+
+  // Device B: a fresh browser (phone sized), same account, sees both on Home
+  const phone = await join(null, "Phone", {
+    viewport: { width: 390, height: 844 },
+  });
+  await login(phone.page, username, "member-password");
+  const yours = phone.page.locator("section", {
+    has: phone.page.getByRole("heading", { name: "Your rooms" }),
+  });
+  await expect(yours.getByText("1 of 3 rooms")).toBeVisible();
+  await expect(yours.getByText(prettyName(roomId))).toBeVisible();
+  // Device A is in it right now
+  await expect(yours.getByText("1 watching")).toBeVisible();
+  const joined = phone.page.locator("section", {
+    has: phone.page.getByRole("heading", { name: "Recently joined" }),
+  });
+  await expect(joined.getByText(prettyName(ownerRoom))).toBeVisible();
+
+  // Opening it from there goes into the room
+  await yours.getByText(prettyName(roomId)).click();
+  await waitForRoom(phone.page);
+  expect(new URL(phone.page.url()).pathname).toBe(`/watch/${roomId}`);
+});

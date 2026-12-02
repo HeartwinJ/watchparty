@@ -206,6 +206,12 @@ export class Room {
    * person transferring (disabled account, room limit). Set in app.ts; without it (tests) anyone may.
    */
   public static hostPolicy: ((userId: string) => string | null) | null = null;
+  /**
+   * An account's visible socket joined this room (Home's "Recently joined", utils/accountRooms.ts). Set in app.ts
+   * when accounts are on; never called for ghosts or anonymous guests.
+   */
+  public static onAccountJoin:
+    ((userId: string, roomId: string) => void) | null = null;
   private nextEpisode = new NextEpisodeController({
     video: () => this.video,
     videoMeta: () => this.videoMeta,
@@ -348,6 +354,14 @@ export class Room {
         socket.emit("REC:ghost", info);
       } else {
         this.quiet = false;
+        const userId = socket.data?.userId;
+        if (typeof userId === "string") {
+          try {
+            Room.onAccountJoin?.(userId, roomId);
+          } catch (e) {
+            console.warn("failed to record a join of room %s:", roomId, e);
+          }
+        }
         // Joining mid-play may pause the room first (ready check), so REC:host already says paused
         this.applyReadyCheck(
           this.readyCheck.join(clientId, this.readyCheckContext()),
