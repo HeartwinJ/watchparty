@@ -1,11 +1,10 @@
-// The admin API (adminApi.ts) on the real app (createApp): platform owner only, users, rooms, usage, and the public
-// password-reset routes behind the reset links.
+// The admin page's API (utils/adminRoutes.ts, `manage`) on the real app (createApp), signed in as the seeded platform
+// owner: users, rooms, usage, and the public password-reset routes behind the reset links.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import defaultConfig from "./config.ts";
@@ -13,12 +12,14 @@ import { createApp, type AppConfig } from "./app.ts";
 import { getRoom, openDatabase } from "./utils/db.ts";
 import { getUserById, insertUser } from "./utils/users.ts";
 import { Room } from "./room.ts";
-import { createAdminApiRouter } from "./adminApi.ts";
+import { hashPasswordSync } from "./utils/passwords.ts";
 import { usageFor } from "./usage.ts";
 
 let buildDir: string;
 let ctx: ReturnType<typeof createApp> | undefined;
 let base = "";
+/** The platform owner's session cookie (start() logs in) */
+let owner = "";
 const clients: ClientSocket[] = [];
 
 beforeEach(() => {
@@ -49,11 +50,24 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+async function login(username: string, password: string) {
+  const resp = await fetch(base + "/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  expect(resp.status).toBe(204);
+  return resp.headers.getSetCookie()[0].split(";")[0];
+}
+
 async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
     APP_PASSWORD: "",
-    SESSION_SECRET: "",
+    ADMIN_USERNAME: "admin",
+    ADMIN_PASSWORD: "hunter22",
+    MAX_ROOMS_PER_USER: 3,
+    SESSION_SECRET: "s".repeat(32),
     AIOSTREAMS_MANIFEST_URL: "",
     NODE_ENV: "test",
     BUILD_DIRECTORY: buildDir,
@@ -62,20 +76,23 @@ async function start(overrides: Partial<AppConfig> = {}) {
   ctx = createApp({ config, db: openDatabase(":memory:") });
   await new Promise<void>((r) => ctx!.server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(ctx.server.address() as AddressInfo).port}`;
+  owner = await login("admin", "hunter22");
   return ctx;
 }
 
 async function call(
   method: string,
   p: string,
-  opts: { body?: unknown; cookie?: string } = {},
+  opts: { body?: unknown; cookie?: string | null } = {},
 ) {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  if (opts.cookie) {
-    headers.Cookie = opts.cookie;
+  // The platform owner by default, `cookie: null` for nobody
+  const cookie = opts.cookie === undefined ? owner : opts.cookie;
+  if (cookie) {
+    headers.Cookie = cookie;
   }
   const resp = await fetch(base + p, {
     method,
@@ -92,13 +109,17 @@ async function call(
   return { status: resp.status, json, headers: resp.headers };
 }
 
-/** A member account */
+/** A member account (password: "<username>-password") */
 function addUser(id: string, username: string) {
-  insertUser(ctx!.db, { id, username, passwordHash: "x" }, 1000);
+  insertUser(
+    ctx!.db,
+    { id, username, passwordHash: hashPasswordSync(username + "-password") },
+    1000,
+  );
 }
 
-async function createRoom(cookie?: string) {
-  const r = await call("POST", "/createRoom", { cookie });
+async function createRoom() {
+  const r = await call("POST", "/createRoom");
   return r.json.name as string;
 }
 
@@ -107,6 +128,7 @@ async function joinRoom(roomId: string) {
     transports: ["websocket"],
     query: { clientId: randomUUID(), roomId: roomId.slice(1) },
     auth: { sessionId: randomUUID() + randomUUID() },
+    extraHeaders: { Cookie: owner },
     forceNew: true,
   });
   clients.push(socket);
@@ -121,7 +143,9 @@ const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
 describe("access", () => {
   it("needs the platform owner's session", async () => {
-    await start({ APP_PASSWORD: "hunter22", SESSION_SECRET: "s".repeat(32) });
+    await start();
+    addUser("u1", "alex");
+    const member = await login("alex", "alex-password");
     for (const [method, p] of [
       ["GET", "/admin/users"],
       ["PATCH", "/admin/users/u1"],
@@ -134,42 +158,16 @@ describe("access", () => {
       ["GET", "/admin/usage/room/x"],
       ["GET", "/admin/usage/user/x"],
     ]) {
-      expect((await call(method, p)).status, `${method} ${p}`).toBe(401);
+      expect((await call(method, p, { cookie: null })).status, p).toBe(401);
+      expect((await call(method, p, { cookie: member })).status, p).toBe(403);
     }
-    const login = await fetch(base + "/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "hunter22" }),
-    });
-    const cookie = login.headers.get("set-cookie")!.split(";")[0];
-    const r = await call("GET", "/admin/users", { cookie });
+    const r = await call("GET", "/admin/users");
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("refuses everyone the guard refuses", async () => {
-    const db = openDatabase(":memory:");
-    const app = express();
-    app.use(
-      createAdminApiRouter({
-        db,
-        requirePlatformOwner: (_req, res) => {
-          res.status(403).json({ error: "forbidden" });
-        },
-        loadRoom: () => undefined,
-        rooms: new Map(),
-        sockets: { disconnectUser: () => 0 },
-      }),
-    );
-    const server = app.listen(0, "127.0.0.1");
-    await new Promise((r) => server.once("listening", r));
-    const port = (server.address() as AddressInfo).port;
-    for (const p of ["/admin/users", "/admin/rooms", "/admin/usage"]) {
-      const r = await fetch(`http://127.0.0.1:${port}${p}`);
-      expect(r.status).toBe(403);
-    }
-    server.close();
-    db.close();
+    // The /admin page itself is the SPA for everyone (the client decides what to show)
+    const page = await fetch(base + "/admin");
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("SPA");
   });
 });
 
@@ -342,7 +340,7 @@ describe("rooms", () => {
         roomId: busy.slice(1),
         title: "",
         hostUserId: "owner",
-        hostUsername: "owner",
+        hostUsername: "admin",
         peopleNow: 1,
         people: ["Alex"],
         videosPlayed: 1,
@@ -396,12 +394,19 @@ describe("rooms", () => {
     }
     const host = (roomId: string, body: unknown) =>
       call("POST", `/admin/rooms${roomId}/host`, { body });
+    // People in the room see the new host right away
+    const watcher = await joinRoom(rooms[0]);
+    await settle();
+    const hostInfo = new Promise((r) => watcher.once("REC:roomHost", r));
+    const access = new Promise((r) => watcher.once("REC:roomAccess", r));
     for (const roomId of rooms.slice(0, 3)) {
       expect((await host(roomId, { userId: "u1" })).json).toEqual({
         hostUserId: "u1",
       });
     }
     expect(getRoom(ctx!.db, rooms[0])!.hostUserId).toBe("u1");
+    expect(await hostInfo).toEqual({ isHost: false, canControl: true });
+    expect(await access).toMatchObject({ enabled: true });
     // Same host again is fine
     expect((await host(rooms[0], { userId: "u1" })).status).toBe(200);
     const limit = await host(rooms[3], { userId: "u1" });

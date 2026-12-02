@@ -37,7 +37,6 @@ import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
 import { persistRooms, sweepInactiveRooms } from "./roomLifecycle.ts";
 import { pruneUsage, usageFor } from "./usage.ts";
-import { createAdminApiRouter } from "./adminApi.ts";
 import { createPasswordResetRouter } from "./utils/passwordResets.ts";
 import {
   openSubtitlesError,
@@ -394,23 +393,13 @@ export function createApp(
     return newRoom;
   }
 
-  // The platform owner's /admin/* routes (invites), see utils/adminRoutes.ts
+  // The platform owner's /admin/* routes: invites, users, rooms and usage (utils/adminRoutes.ts)
   app.use(
     createAdminRouter({
       db,
       requirePlatformOwner,
       authRequired: auth.authRequired,
-    }),
-  );
-
-  // Admin page: users, rooms and usage (adminApi.ts), platform owner only
-  app.use(
-    createAdminApiRouter({
-      db,
-      requirePlatformOwner: roomAuth.requirePlatformOwner,
-      loadRoom,
-      rooms,
-      sockets: { disconnectUser },
+      manage: { loadRoom, rooms, disconnectUser, roomLimitReached },
     }),
   );
   // Public: the /reset/:token page's API (single-use links from the admin page)

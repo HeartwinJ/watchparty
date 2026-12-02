@@ -1802,6 +1802,22 @@ export class Room {
       socket.emit("errorMessage", refused);
       return;
     }
+    this.setHost(userId);
+    this.addChatMessage(null, {
+      id: socket.clientId,
+      cmd: "hostTransfer",
+      msg: clientId,
+    });
+  };
+
+  /**
+   * Makes an account the host, after the caller checked it may be (CMD:transferHost, the admin page): saves the room
+   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). No chat line.
+   */
+  public setHost = (userId: string) => {
+    if (this.destroyed) {
+      return;
+    }
     this.hostUserId = userId;
     this.saveRoom();
     const ns = this.io.of(this.roomId);
@@ -1810,11 +1826,6 @@ export class Room {
       this.emitRoomHost(s);
       this.emitRoomAccess(s);
     }
-    this.addChatMessage(null, {
-      id: socket.clientId,
-      cmd: "hostTransfer",
-      msg: clientId,
-    });
   };
 
   // --- Room password (guest access, see roomAccess.ts) ---
