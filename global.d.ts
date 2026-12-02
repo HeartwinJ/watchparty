@@ -319,3 +319,136 @@ interface CallModeratedEvent {
   action: "mute" | "camera" | "remove";
   by: PlaybackActor;
 }
+
+// --- Pick together (server/pickTogether.ts, src/components/App/pick/) ---
+
+/** What a Pick together session can include: Cinemeta movies and series, Kitsu anime */
+type PickContentType = "movie" | "series" | "anime";
+
+/** A swipe: "seen" counts as neither yes nor no (and marks it watched for that person's taste) */
+type PickVote = "yes" | "no" | "seen";
+
+/** One card of a Pick together deck. Never carries a URL. */
+interface PickCard {
+  /**
+   * Unique within the session: the addon id ("tt0111161", "kitsu:11") of a catalog title, or an opaque
+   * "queue:…" / "continue:…" id for the room's own queue and half-watched history
+   */
+  id: string;
+  source: "catalog" | "queue" | "continue";
+  /** null for links and YouTube videos from the room's queue/history (shown whatever types the session has) */
+  type: PickContentType | null;
+  /** A film (runtime) rather than a show (seasons) */
+  movie: boolean;
+  name: string;
+  year: number | null;
+  poster: string | null;
+  description: string | null;
+  genres: string[];
+  /** IMDb-style 0–10 */
+  rating: number | null;
+  /** "120 min" */
+  runtime: string | null;
+  /** "In the queue", "Continue · S02E04" */
+  note: string | null;
+}
+
+/** Progress of one person in the session (REC:pick). Never their votes. */
+interface PickParticipant {
+  clientId: string;
+  /** Cards swiped so far */
+  swiped: number;
+  /** Went through their whole deck */
+  done: boolean;
+  /** Still picking genres */
+  choosing: boolean;
+  /** Disconnected, kept for a few seconds in case they come back */
+  away: boolean;
+}
+
+/** A no-match shortlist entry: counts only, never who */
+interface PickShortlistItem {
+  card: PickCard;
+  yes: number;
+  no: number;
+}
+
+/** How the room plays the picked title */
+type PickPlay =
+  /** From the room's queue or history: CMD:pick {action: "play"} hosts it (the server keeps the URL) */
+  | { kind: "room" }
+  /**
+   * A catalog title: open the source picker on `meta`'s streams (the movie, the series' first episode or the room's
+   * next unwatched one). `resolving` while the episode is looked up; `meta` null = unknown, search by name instead.
+   */
+  | { kind: "streams"; meta: VideoMeta | null; resolving: boolean };
+
+interface PickResult {
+  card: PickCard;
+  /** Everyone said yes, or someone chose it from the shortlist */
+  via: "match" | "shortlist";
+  play: PickPlay;
+  /** Who chose it from the shortlist (null for a match) */
+  by: PlaybackActor | null;
+}
+
+interface PickSessionInfo {
+  id: string;
+  startedBy: PlaybackActor;
+  /** The types the starter allowed */
+  types: PickContentType[];
+  /** ms since epoch: the shortlist shows by then at the latest */
+  deadline: number;
+  participants: PickParticipant[];
+  poolSize: number;
+  /** Catalogs are still being fetched */
+  loading: boolean;
+}
+
+/** REC:pick (to everyone, also on connect): the session's status and progress, never anyone's votes */
+type PickState =
+  | {
+      status: "none";
+      /** Why the last session ended (absent on connect) */
+      ended?: "ended" | "empty" | "played";
+      by?: PlaybackActor | null;
+    }
+  | ({ status: "active" } & PickSessionInfo)
+  | ({
+      status: "shortlist";
+      shortlist: PickShortlistItem[];
+      /** Share of agreeing votes between participants, 0–100; null when too few to say */
+      overlap: number | null;
+    } & PickSessionInfo)
+  | ({
+      status: "matched";
+      result: PickResult;
+      overlap: number | null;
+    } & PickSessionInfo);
+
+/** REC:pickDeck (only to that person): the next cards of their private deck */
+interface PickDeck {
+  /** The session id */
+  id: string;
+  cards: PickCard[];
+  /** Replace the cards we hold (reconnect) instead of appending */
+  replace: boolean;
+  /** No more cards will come */
+  done: boolean;
+}
+
+/** CMD:pick (mirrors parsePickCommand in server/pickTogether.ts) */
+type PickCommand =
+  | { action: "start"; types: PickContentType[] }
+  | { action: "join" }
+  /** `genres` empty = anything; `types` within the session's */
+  | { action: "genres"; genres: string[]; types: PickContentType[] }
+  | { action: "swipe"; id: string; vote: PickVote }
+  | { action: "leave" }
+  | { action: "end" }
+  /** Pick from the shortlist */
+  | { action: "choose"; id: string }
+  /** After a match: keep swiping for another one */
+  | { action: "continue" }
+  /** Play a picked queue/history item for the room */
+  | { action: "play" };

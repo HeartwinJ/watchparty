@@ -15,6 +15,7 @@ import { meetingGridLayout, type Size } from "./tileLayout";
 import { useCallVideo, type VideoSnapshot } from "./videoStreams";
 import { TileVideo, useSize } from "./VideoTiles";
 import styles from "./MeetingView.module.css";
+import { openPickTogether } from "../pick/PickTogether";
 
 /** Gap between the tiles, px (phones get a little less) */
 const gapFor = (phone: boolean) => (phone ? 6 : 8);
@@ -119,6 +120,15 @@ export const MeetingView = ({
               onClick={ui.openPicker}
             >
               Play something
+            </Button>
+          )}
+          {!compact && !state.ghost && (
+            <Button
+              size={phone ? "xs" : "sm"}
+              variant="subtle"
+              onClick={() => openPickTogether(room)}
+            >
+              Pick together
             </Button>
           )}
         </span>

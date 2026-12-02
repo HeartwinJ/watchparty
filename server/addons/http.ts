@@ -31,6 +31,22 @@ export class AddonError extends Error {
 
 export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 
+/**
+ * Sends requests under one of `trustedBases` (catalog mirrors the owner configured, which may be on a private
+ * network, like AIOStreams) through `plain`, and everything else through `safe` (the SSRF guard).
+ */
+export function routeFetch(
+  trustedBases: string[],
+  safe: FetchFn,
+  plain: FetchFn,
+): FetchFn {
+  const bases = trustedBases.map((b) => b.replace(/\/+$/, "") + "/");
+  return (input, init) =>
+    bases.some((b) => String(input).startsWith(b))
+      ? plain(input, init)
+      : safe(input, init);
+}
+
 export async function fetchJson(
   fetchFn: FetchFn,
   url: string,

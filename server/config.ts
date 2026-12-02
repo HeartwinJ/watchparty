@@ -44,6 +44,11 @@ const defaults = {
   // the roster, chat, ready checks or calls; no logs). "Join visibly" (or ?visible=1) joins normally. Ignored in open
   // mode (no ADMIN_PASSWORD), where everyone is the platform owner. "true" to enable.
   GHOST_SPECTATE: false as boolean | string,
+  // Where title search, metadata and Pick together's catalogs come from: the public Cinemeta and Anime Kitsu
+  // addons. Only change them to point at a mirror you run (they're then fetched without the private-network guard;
+  // the e2e tests point them at a local fake).
+  CINEMETA_URL: "https://v3-cinemeta.strem.io",
+  KITSU_URL: "https://anime-kitsu.strem.fun",
   SUBTITLE_LANGS: "en", // Preferred subtitle languages for /addon/subtitles, ISO 639-1, comma-separated, e.g. "en,es"
 };
 

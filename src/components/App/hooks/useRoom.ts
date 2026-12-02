@@ -35,6 +35,7 @@ import { useSubtitles } from "./useSubtitles";
 import { useReadyCheck } from "./useReadyCheck";
 import { useSubtitleSync } from "../subsync/useSubtitleSync";
 import { useCall } from "../call/useCall";
+import { usePickTogether } from "../pick/usePickTogether";
 import { toast } from "../ui/toast";
 import { useAuth } from "../../AuthGate/AuthGate";
 import { navigate } from "../../../router";
@@ -152,6 +153,7 @@ export function useRoom(roomId: string) {
     connected: Boolean(socket),
   });
   const call = useCall({ store, cmd, clientId, roomId, player });
+  const pick = usePickTogether({ store, cmd, clientId });
 
   const actions = useMemo(() => {
     const updateName = (name: string) => {
@@ -476,6 +478,8 @@ export function useRoom(roomId: string) {
       "REC:callState": call.onState,
       "REC:callSignal": call.onSignal,
       "REC:callModerated": call.onModerated,
+      "REC:pick": pick.onState,
+      "REC:pickDeck": pick.onDeck,
       "REC:ghost": (info) => {
         const ghost = info?.active === true;
         store.set({ ghost });
@@ -500,6 +504,7 @@ export function useRoom(roomId: string) {
     subsync,
     readyCheck,
     call,
+    pick,
     shareSession,
     showMessage,
   ]);
@@ -593,6 +598,7 @@ export function useRoom(roomId: string) {
     subsync,
     readyCheck,
     call,
+    pick,
     showError,
     updateName: actions.updateName,
     getMediaDisplayName: actions.displayName,

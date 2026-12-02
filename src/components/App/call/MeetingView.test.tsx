@@ -176,6 +176,8 @@ describe("MeetingView", () => {
     expect(screen.getByTestId("ui").dataset.callPanel).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Play something" }));
     expect(screen.getByTestId("ui").dataset.picker).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Pick together" }));
+    expect(r.pick.open).toHaveBeenCalled();
   });
 
   it("in fullscreen (no top bar) Join call joins right away", () => {

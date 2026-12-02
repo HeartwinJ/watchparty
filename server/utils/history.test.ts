@@ -8,6 +8,7 @@ import {
   describeHistoryItem,
   getAttachedDisplayName,
   getHistoryEntry,
+  listRoomHistory,
   isFinished,
   listHistory,
   parseDuration,
@@ -176,6 +177,13 @@ describe("history table", () => {
     const entry = getHistoryEntry(db, items[1].id)!;
     expect(entry.url).toBe(AIO);
     expect(entry.meta).toEqual(meta);
+    // One room's entries, newest first, with URLs (server-only)
+    upsertHistory(db, write({ roomId: "/other" }), 4000);
+    expect(listRoomHistory(db, "/room").map((e) => e.url)).toEqual([
+      "https://example.com/movie.mp4",
+      AIO,
+    ]);
+    expect(listRoomHistory(db, "/room", 1)).toHaveLength(1);
   });
 
   it("keeps a known duration and derives finished from it", () => {

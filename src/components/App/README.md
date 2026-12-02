@@ -17,6 +17,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
  ├ useSubtitleSync (subsync/)            subtitle auto-sync: the wand + room claims
  ├ useReadyCheck                         ready-state polling/reporting, REC:readyCheck
  ├ useCall (call/)                       voice/video call: membership, mic, camera, peer connections, speaking, ducking
+ ├ usePickTogether (pick/)              Pick together: REC:pick / REC:pickDeck, invitations, CMD:pick
  └ handlers                              maps every server event to the hooks above (REC:host loads media)
 ```
 
@@ -135,6 +136,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows       |
 | `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                       |
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                  |
+| `pick/`                                   | Pick together: `usePickTogether`, the dialog (`PickTogether.tsx`), `Deck.tsx`, `Outcome.tsx`, pure `logic.ts`       |
 | `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)  |
 | `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                            |
 | `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                               |
@@ -572,6 +574,34 @@ Voice, plus an optional camera (see **Camera** below).
   `player/ReadyCheckPill.tsx` ("Waiting for Sam…", avatars, Resume now → `room.readyCheck.skip()`) sits on the
   player, the People tab shows "Buffering…" for whoever is waited for, and toasts come from
   `describeReadyCheckChange`. The pause has no actor, so it doesn't show "Alex paused"; drift sync is off while paused.
+
+## Pick together (`pick/`)
+
+- The server decides everything (`server/pickController.ts`, see CLAUDE.md); the client shows it. `usePickTogether`
+  (`room.pick`) keeps `REC:pick` in `state.pick` and our own cards (`REC:pickDeck`) in `state.pickDeck`
+  (`applyDeck`: appended, or replaced for `replace` / a new session id), and `state.pickOpen` for the dialog. A swipe
+  takes the card off at once (`removeCard`) and sends `CMD:pick {action: "swipe"}`; the server deals more.
+- Toasts while the dialog is closed: "Alex started Pick together · Join" for everyone not in it (also on connect, so
+  late joiners see it), "It's a match: …" / the shortlist with **Show**, and "Alex ended Pick together." Ghosts get
+  none, and every entry point is hidden for them: the ⋯ menu's **Pick together**, the empty stage's button, the meeting view's bar (nothing playing, people in the call), the phone strip's cards button and the
+  top bar pill (`PickPill`: "Picking · 3", "It's a match", "Shortlist"; desktop only). `openPickTogether(room)` joins
+  a running session or opens the dialog.
+- `PickTogether.tsx` is a Mantine modal (full screen on phones) that follows `pickStage()`: start (the starter picks
+  the types), invited (progress + Join), setup (genre chips, "Anything" = none, ≤ 8; types within the session's),
+  loading, deck, waiting (through the deck), matched and shortlist. Progress rows show `progressText` only, never
+  votes; the countdown is the session's `deadline`.
+- `Deck.tsx`: the top card over a hint of the next. Pointer drags move it (`swipeVote`: sideways ≥ max(80 px, ¼ of the
+  card) = yes/no, down ≥ 110 px = seen it; a stamp shows the pending vote), the buttons and ←/→/↓ vote too (only from
+  inside the dialog, never from a text field). The card flies off for `FLY_MS` before the vote is sent. Catalog shows
+  fetch `getMeta` for "2 seasons · 16 episodes"; films only on **More info** (full description and genres).
+- `Outcome.tsx`: the reveal and the shortlist. **Play now**: `{kind: "room"}` sends `CMD:pick {action: "play"}`;
+  `{kind: "streams"}` closes the dialog and opens the source picker on `meta`'s streams
+  (`openPickerAt({kind: "streams"})`, or a search for the title when `meta` is null), or, when `probeAddonsStatus()`
+  says AIOStreams isn't set up, shows a note and **Paste a link** (the picker's start screen). **Keep swiping** only
+  after a real match. The reveal fades in and the deck animates with transitions that `prefers-reduced-motion` turns
+  off.
+- Chat lines: `pickStart` ("Alex started Pick together") and the personless `pickMatch` ("It's a match: Heat" /
+  "Picked together from the shortlist: Heat") in `player/formatChat.ts`.
 
 ## Notes for the redesign
 

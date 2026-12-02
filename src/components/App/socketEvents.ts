@@ -73,6 +73,10 @@ export interface ServerToClientEvents {
   "REC:callModerated": (event: CallModeratedEvent) => void;
   /** Only to a ghost's own socket (GHOST_SPECTATE): we're an invisible, read-only spectator */
   "REC:ghost": (info: GhostInfo) => void;
+  /** Pick together: the session's status and progress (to everyone, also on connect; never anyone's votes) */
+  "REC:pick": (state: PickState) => void;
+  /** Pick together: the next cards of our own deck (only to us) */
+  "REC:pickDeck": (deck: PickDeck) => void;
 }
 
 type ReactionPayload = Omit<Reaction, "user">;
@@ -197,6 +201,8 @@ export interface ClientToServerEvents {
     action: CallModerationAction;
     clientId: string;
   }) => void;
+  /** Pick together: start, join, genres, swipes, leave/end, shortlist choice, keep swiping, play a room item */
+  "CMD:pick": (cmd: PickCommand) => void;
 }
 
 export type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -286,6 +292,7 @@ export function createRoomCommands(
       emit("CMD:callSignal", { to, toSession, ...payload }),
     moderateCall: (clientId: string, action: CallModerationAction) =>
       emit("CMD:callModerate", { action, clientId }),
+    pick: (cmd: PickCommand) => emit("CMD:pick", cmd),
   };
 }
 

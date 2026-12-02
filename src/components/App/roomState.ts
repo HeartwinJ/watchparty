@@ -72,6 +72,12 @@ export interface RoomState {
   readyCheck: ReadyCheckState | null;
   /** The latest REC:nextEpisode, with a receive timestamp (see nextEpisode/) */
   nextEpisode: NextEpisodeState & { at: number };
+  /** Pick together (pick/): the latest REC:pick */
+  pick: PickState;
+  /** Our own Pick together cards (REC:pickDeck), for session `id`; `done` = no more will come */
+  pickDeck: { id: string | null; cards: PickCard[]; done: boolean };
+  /** The Pick together dialog is open on this device */
+  pickOpen: boolean;
   /** The latest REC:introSkip for the current video (skip intro), with a receive timestamp; cleared by REC:host */
   introSkip: (IntroSkipInfo & { at: number }) | null;
   /**
@@ -223,6 +229,9 @@ export function createInitialRoomState(): RoomState {
     playbackIssue: undefined,
     readyCheck: null,
     nextEpisode: { state: "none", at: 0 },
+    pick: { status: "none" },
+    pickDeck: { id: null, cards: [], done: false },
+    pickOpen: false,
     introSkip: null,
     introSkipStart: null,
     convertEnabled: readAutoConvert(),

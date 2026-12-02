@@ -39,6 +39,8 @@ import { getUserById, parseRoomLimit } from "./utils/users.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
+import { CINEMETA_URL, KITSU_URL } from "./addons/catalog.ts";
+import { routeFetch } from "./addons/http.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
 import {
   createMyRoomsRouter,
@@ -386,10 +388,24 @@ export function createApp(
 
   // Title search/meta/subtitles/next episode (/addon/*, keyless public addons) and AIOStreams streams
   // (/addon/streams, 503 when AIOSTREAMS_MANIFEST_URL is unset).
+  const cinemetaUrl =
+    String(config.CINEMETA_URL || "").replace(/\/+$/, "") || CINEMETA_URL;
+  const kitsuUrl =
+    String(config.KITSU_URL || "").replace(/\/+$/, "") || KITSU_URL;
+  // A catalog mirror the owner configured may be on a private network: only the public addons go through the guard
+  const addonFetch = routeFetch(
+    [cinemetaUrl, kitsuUrl].filter(
+      (u) => u !== CINEMETA_URL && u !== KITSU_URL,
+    ),
+    safeFetch,
+    fetch,
+  );
   const addonServices = createAddonServices({
     manifestUrl: config.AIOSTREAMS_MANIFEST_URL,
     subtitleLangs: config.SUBTITLE_LANGS,
-    fetchFn: safeFetch,
+    fetchFn: addonFetch,
+    cinemetaUrl,
+    kitsuUrl,
   });
   app.use(
     createAddonRouter(
@@ -397,13 +413,18 @@ export function createApp(
         manifestUrl: config.AIOSTREAMS_MANIFEST_URL,
         subtitleLangs: config.SUBTITLE_LANGS,
         requireAuth: requireMember,
-        fetchFn: safeFetch,
+        fetchFn: addonFetch,
       },
       addonServices,
     ),
   );
   // Rooms resolve the next episode with the same clients/caches (null without AIOStreams)
   Room.nextEpisodeResolver = addonServices.nextEpisode;
+  // Pick together's catalogs and episode lookups (keyless public addons)
+  Room.pickServices = {
+    discover: addonServices.discover,
+    catalog: addonServices.catalog,
+  };
 
   /**
    * Allocates a room name and loads a new Room hosted by `hostUserId`, or returns undefined if no free name was

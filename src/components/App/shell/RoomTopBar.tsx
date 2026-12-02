@@ -9,6 +9,7 @@ import {
 } from "@mantine/core";
 import {
   IconArrowLeft,
+  IconCards,
   IconDots,
   IconKeyboard,
   IconLayoutSidebarRight,
@@ -38,6 +39,7 @@ import styles from "./Shell.module.css";
 import { SyncIndicator } from "../PlayerArea";
 import { ConvertStatus } from "../picker/ConvertStatus";
 import { CallControl } from "../call/CallControl";
+import { openPickTogether, PickPill } from "../pick/PickTogether";
 import { isWebRTCShare } from "../logic/media";
 import { GhostIndicator } from "./GhostIndicator";
 
@@ -131,6 +133,7 @@ export const RoomTopBar = ({
             <AvatarStack users={people} speaking={state.call.speaking} />
           </span>
         )}
+        {!isPhone && <PickPill room={room} />}
         {!ghost && <CallControl room={room} isPhone={isPhone} />}
         <InviteButton
           isPhone={isPhone}
@@ -184,6 +187,14 @@ export const RoomTopBar = ({
                 onClick={ui.openPicker}
               >
                 Change video
+              </Menu.Item>
+            )}
+            {!ghost && (
+              <Menu.Item
+                leftSection={<IconCards size={16} />}
+                onClick={() => openPickTogether(room)}
+              >
+                Pick together
               </Menu.Item>
             )}
             {canStopVideo && (

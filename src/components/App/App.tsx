@@ -19,6 +19,7 @@ import { useAuth } from "../AuthGate/AuthGate";
 import { RoomDeleted } from "../StatusPage/RoomDeleted";
 import styles from "./App.module.css";
 import { SourcePicker } from "./picker/SourcePicker";
+import { PickTogether } from "./pick/PickTogether";
 
 const noop = () => {};
 
@@ -121,6 +122,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
       {/* A ghost never names itself (it's never listed) */}
       {!state.ghost && <GuestNamePrompt room={room} />}
       <SourcePicker room={room} />
+      <PickTogether room={room} />
     </div>
   );
 };

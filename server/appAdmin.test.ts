@@ -14,6 +14,7 @@ import { getUserById, insertUser } from "./utils/users.ts";
 import { Room } from "./room.ts";
 import { hashPasswordSync } from "./utils/passwords.ts";
 import { usageFor } from "./usage.ts";
+import { listTasteSwipes, recordTasteSwipe } from "./taste.ts";
 
 let buildDir: string;
 let ctx: ReturnType<typeof createApp> | undefined;
@@ -317,8 +318,16 @@ describe("users", () => {
     ctx!.rooms.get(stored)!.destroy();
     ctx!.rooms.delete(stored);
     await call("POST", "/admin/users/u1/reset");
+    recordTasteSwipe(ctx!.db, "u1", {
+      itemId: "tt1",
+      type: "movie",
+      vote: "yes",
+      genres: ["Drama"],
+    });
     const r = await call("DELETE", "/admin/users/u1");
     expect(r.json).toEqual({ roomsMoved: 2 });
+    // Their Pick together taste goes with them
+    expect(listTasteSwipes(ctx!.db, "u1")).toEqual([]);
     expect(getUserById(ctx!.db, "u1")).toBeUndefined();
     expect(ctx!.rooms.get(loaded)!.hostUserId).toBe("owner");
     expect(getRoom(ctx!.db, stored)!.hostUserId).toBe("owner");
