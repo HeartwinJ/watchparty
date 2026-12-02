@@ -29,6 +29,8 @@ Object.assign(process.env, {
   CF_TURN_KEY_ID: "",
   CF_TURN_API_TOKEN: "",
   ROOM_MAX_IDLE_DAYS: "0",
+  // Ghost spectate on the accounts server (ghost.spec.ts); the platform owner's own rooms are unaffected
+  GHOST_SPECTATE: password ? "true" : "",
 });
 process.chdir(root);
 await import("../server/server.ts");

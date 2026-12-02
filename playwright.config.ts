@@ -31,12 +31,12 @@ export default defineConfig({
   projects: [
     {
       name: "open",
-      testIgnore: /auth\.spec\.ts/,
+      testIgnore: /(auth|ghost)\.spec\.ts/,
       use: { baseURL: `http://127.0.0.1:${PORT}` },
     },
     {
       name: "auth",
-      testMatch: /auth\.spec\.ts/,
+      testMatch: /(auth|ghost)\.spec\.ts/,
       use: { baseURL: `http://127.0.0.1:${AUTH_PORT}` },
     },
   ],
