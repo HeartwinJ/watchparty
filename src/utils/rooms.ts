@@ -6,7 +6,7 @@ export class RoomLimitError extends Error {
   limit: number;
   constructor(limit: number) {
     super(
-      `You already host ${limit} ${limit === 1 ? "room" : "rooms"}, the most you can. Delete one to start another.`,
+      `You already host ${limit} ${limit === 1 ? "room" : "rooms"}, the most you can. Delete one under Your rooms on Home to start another.`,
     );
     this.name = "RoomLimitError";
     this.limit = limit;
@@ -63,7 +63,7 @@ export async function createRoom(
 }
 
 /**
- * The host (or the platform owner): DELETE /rooms/:roomId (Home's recent rooms; the room page uses the
+ * The host (or the platform owner): DELETE /rooms/:roomId (Home's room lists; the room page uses the
  * CMD:deleteRoom socket command). Resolves true when the room is gone (deleted now, or it didn't exist anymore).
  * Throws NotRoomHostError when someone else hosts it.
  */

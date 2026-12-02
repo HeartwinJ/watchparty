@@ -86,7 +86,7 @@ describe("rooms", () => {
     expect(error).toBeInstanceOf(rooms.RoomLimitError);
     expect(error.limit).toBe(3);
     expect(error.message).toBe(
-      "You already host 3 rooms, the most you can. Delete one to start another.",
+      "You already host 3 rooms, the most you can. Delete one under Your rooms on Home to start another.",
     );
   });
 

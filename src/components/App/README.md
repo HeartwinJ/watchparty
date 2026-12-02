@@ -51,7 +51,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Deleting the room** (host): ⋯ menu → "Delete room" → `DeleteRoomModal` (`components/DeleteRoomModal/`) →
   `room.cmd.deleteRoom()`. `REC:roomDeleted {by}` removes the room from this device's recent rooms; the person who
   deleted it goes Home, everyone else gets `state.roomDeleted` and `App` renders `StatusPage/RoomDeleted` instead of
-  the room. Home's recent rooms have the same delete (× → modal → `deleteRoom()` in `utils/rooms.ts`,
+  the room. Home's Your rooms (and open mode's recent rooms) have the same delete (× → modal → `deleteRoom()` in `utils/rooms.ts`,
   `DELETE /rooms/:roomId`; a 403 means someone else hosts it: `NotRoomHostError`).
 - **Chat lines without a person** (`id: ""`, `isPersonlessLine`): the server's `nowPlaying` lines for automatic video
   changes ("Now playing Spring (from the queue)", "… (next episode)"). `Chat` and `ChatOverlay` show them without a

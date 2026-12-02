@@ -40,12 +40,13 @@ const { AuthContext } = await import("../AuthGate/AuthGate");
 const { RECENT_ROOMS_KEY } = await import("../../utils/recentRooms");
 
 const logout = vi.fn(async () => {});
-const renderHome = ({ platformOwner = false } = {}) =>
+/** `open`: open mode (no accounts), where Home lists this device's recent rooms */
+const renderHome = ({ platformOwner = false, open = false } = {}) =>
   render(
     <MantineProvider env="test">
       <AuthContext.Provider
         value={{
-          authRequired: true,
+          authRequired: !open,
           role: "account",
           user: { id: "u1", username: "sam", platformOwner },
           logout,
@@ -59,6 +60,10 @@ const renderHome = ({ platformOwner = false } = {}) =>
 
 const defaultHandler: Handler = (url, init) => {
   if (url.startsWith("/history")) return new Response("[]");
+  if (url === "/rooms/mine")
+    return new Response(
+      JSON.stringify({ hosted: [], hostedTotal: 0, joined: [], limit: 3 }),
+    );
   if (url === "/createRoom")
     return new Response(JSON.stringify({ name: "/new-room" }));
   if (init?.method === "DELETE") return new Response(null, { status: 204 });
@@ -129,7 +134,7 @@ describe("room limit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start a room" }));
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
-        "You already host 3 rooms, the most you can. Delete one to start another.",
+        "You already host 3 rooms, the most you can. Delete one under Your rooms on Home to start another.",
         expect.objectContaining({ id: "wp-create-room" }),
       ),
     );
@@ -219,7 +224,7 @@ describe("recent rooms", () => {
     window.localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms));
 
   it("explains the empty list", () => {
-    renderHome();
+    renderHome({ open: true });
     expect(screen.getByText(/Rooms you join show up here/)).toBeTruthy();
   });
 
@@ -238,7 +243,7 @@ describe("recent rooms", () => {
         visitedAt: Date.now(),
       },
     ]);
-    renderHome();
+    renderHome({ open: true });
     expect(screen.getByText("Nothing played yet")).toBeTruthy();
     expect(screen.getByText("Big Movie")).toBeTruthy();
     const link = screen.getByText("Movie night").closest("a")!;
@@ -256,7 +261,7 @@ describe("recent rooms", () => {
       init?.method === "DELETE"
         ? new Response("", { status: 403 })
         : defaultHandler(url, init);
-    renderHome();
+    renderHome({ open: true });
     fireEvent.click(screen.getByRole("button", { name: "Delete Calm fox" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete room" }));
     await waitFor(() =>
@@ -280,7 +285,7 @@ describe("recent rooms", () => {
       init?.method === "DELETE"
         ? new Response("", { status: 500 })
         : defaultHandler(url, init);
-    renderHome();
+    renderHome({ open: true });
     fireEvent.click(screen.getByRole("button", { name: "Delete Calm fox" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     await waitFor(() =>
