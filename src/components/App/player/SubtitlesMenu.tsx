@@ -62,45 +62,24 @@ async function uploadSubtitleFile(): Promise<string | undefined> {
 }
 
 /**
- * The CC menu: track list (auto tracks from room state first, then the room/embedded tracks; grouped by language with
- * a filter when it's long, see SubtitleChoiceList), search / file / URL, the timing offset (6b) and the subtitle style.
- * The audio track and volume boost live in the Audio menu (AudioMenu.tsx).
+ * The pickable subtitles (shared by the CC menu and the picture-in-picture window): auto tracks (from room state)
+ * first, then the room subtitle (unless it's one of them) and the embedded tracks. A ghost gets no auto tracks (picking
+ * one sets the room subtitle). Not for YouTube.
  */
-export function SubtitlesMenu(props: {
-  room: Room;
-  tracks: ReturnType<typeof useTextTracks>;
-  style: SubtitleStyle;
-  setStyle: (patch: Partial<SubtitleStyle>) => void;
-  onClose: () => void;
-}) {
-  const { room, tracks, style, setStyle } = props;
-  const { state, player, subtitles, cmd } = room;
-  const [urlOpen, setUrlOpen] = useState(false);
-  const [url, setUrl] = useState("");
-  const youtube = player.usingYoutube();
-  const offset = effectiveOffset(
-    state.roomSubtitleOffset,
-    state.localSubtitleOffset,
-  );
+export function subtitleTrackChoices(
+  room: Room,
+  tracks: ReturnType<typeof useTextTracks>,
+): { choices: SubtitleChoice[]; pick: (id: string) => void } {
+  const { state, player, cmd } = room;
   const autoTracks = state.subtitleTracks ?? [];
   const roomTrack = tracks.tracks.find((t) => t.fromRoom);
   const off = tracks.selected < 0;
-  const ytOn = youtube && player.youtube().isSubtitled();
-  // Ghost spectate: picking a subtitle, auto-sync and "Everyone" timing act for the room, so a ghost only gets the
-  // room's subtitle, the embedded tracks and a timing offset for this device
-  const ghost = state.ghost;
-
-  const pickRoomSubtitle = (u: string) => {
-    cmd.setSubtitle(u);
-  };
-
-  // Auto tracks (from room state) first, then the room subtitle (unless it's one of them) and embedded tracks
   const roomIsAuto = autoTracks.some((a) => a.url === state.roomSubtitle);
   const picks = new Map<string, () => void>();
   const choices: SubtitleChoice[] = [];
-  for (const t of ghost ? [] : autoTracks) {
+  for (const t of state.ghost ? [] : autoTracks) {
     const id = `auto:${t.id}`;
-    picks.set(id, () => pickRoomSubtitle(t.url));
+    picks.set(id, () => cmd.setSubtitle(t.url));
     choices.push({
       id,
       label: t.label,
@@ -136,6 +115,41 @@ export function SubtitlesMenu(props: {
         : (name ?? (guessLanguage(t.label) || "Other")),
     });
   }
+  return { choices, pick: (id) => picks.get(id)?.() };
+}
+
+/**
+ * The CC menu: track list (auto tracks from room state first, then the room/embedded tracks; grouped by language with
+ * a filter when it's long, see SubtitleChoiceList), search / file / URL, the timing offset (6b) and the subtitle style.
+ * The audio track and volume boost live in the Audio menu (AudioMenu.tsx).
+ */
+export function SubtitlesMenu(props: {
+  room: Room;
+  tracks: ReturnType<typeof useTextTracks>;
+  style: SubtitleStyle;
+  setStyle: (patch: Partial<SubtitleStyle>) => void;
+  onClose: () => void;
+}) {
+  const { room, tracks, style, setStyle } = props;
+  const { state, player, subtitles, cmd } = room;
+  const [urlOpen, setUrlOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const youtube = player.usingYoutube();
+  const offset = effectiveOffset(
+    state.roomSubtitleOffset,
+    state.localSubtitleOffset,
+  );
+  const off = tracks.selected < 0;
+  const ytOn = youtube && player.youtube().isSubtitled();
+  // Ghost spectate: picking a subtitle, auto-sync and "Everyone" timing act for the room, so a ghost only gets the
+  // room's subtitle, the embedded tracks and a timing offset for this device
+  const ghost = state.ghost;
+
+  const pickRoomSubtitle = (u: string) => {
+    cmd.setSubtitle(u);
+  };
+
+  const { choices, pick } = subtitleTrackChoices(room, tracks);
 
   const offRow = (
     <button
@@ -182,7 +196,7 @@ export function SubtitlesMenu(props: {
         ) : (
           <SubtitleChoiceList
             choices={choices}
-            onPick={(id) => picks.get(id)?.()}
+            onPick={pick}
             leading={offRow}
           />
         )}
