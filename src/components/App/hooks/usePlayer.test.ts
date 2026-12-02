@@ -665,7 +665,7 @@ describe("usePlayer YouTube iframe API", () => {
       getPlaybackRate: () => 1,
       seekTo: vi.fn(),
     };
-    (window as any).YT = {
+    const fakeApi = {
       Player: vi.fn(function (_id: string, c: unknown) {
         config = c;
         return ytPlayer;
@@ -676,11 +676,36 @@ describe("usePlayer YouTube iframe API", () => {
     expect(document.querySelector("script")?.src).toBe(
       "https://www.youtube.com/iframe_api",
     );
+    // The script loads and calls back
+    (window as any).YT = fakeApi;
     (window as any).onYouTubeIframeAPIReady();
-    return { ...ctx, events: () => config.events, ytPlayer };
+    return { ...ctx, events: () => config.events, ytPlayer, fakeApi };
   }
   afterEach(() => {
     delete (window as any).YT;
+    document.querySelectorAll("script").forEach((s) => s.remove());
+  });
+
+  it("creates the player right away when the API already loaded in this page (a second room in the same tab)", () => {
+    const first = loadYT();
+    expect(first.fakeApi.Player).toHaveBeenCalledTimes(1);
+    // The next room page: the API never calls onYouTubeIframeAPIReady again
+    const second = setup();
+    second.api().loadYouTube();
+    expect(first.fakeApi.Player).toHaveBeenCalledTimes(2);
+    expect(document.querySelectorAll("script")).toHaveLength(1);
+  });
+
+  it("waits for a script that is still loading instead of adding another", () => {
+    setup().api().loadYouTube();
+    setup().api().loadYouTube();
+    expect(document.querySelectorAll("script")).toHaveLength(1);
+    const Player = vi.fn(function () {
+      return {};
+    });
+    (window as any).YT = { Player, PlayerState: {} };
+    (window as any).onYouTubeIframeAPIReady();
+    expect(Player).toHaveBeenCalledTimes(1);
   });
 
   it("creates the YouTube player once the API is ready and asks for the video again", () => {
