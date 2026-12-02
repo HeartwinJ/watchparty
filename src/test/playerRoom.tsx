@@ -83,6 +83,8 @@ export function createFakePlayer(media: FakeMedia) {
     selectSubtitleTrack: vi.fn((i: number) => {
       media.selectedTrack = i;
     }),
+    setNativeCues: vi.fn(),
+    boost: { refresh: vi.fn() },
   };
   const youtube = {
     isSubtitled: () => media.ytSubtitled,

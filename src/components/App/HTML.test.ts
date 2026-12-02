@@ -186,6 +186,36 @@ describe("HTML subtitles", () => {
     expect(p.getSubtitleMode()).toBe("hidden");
   });
 
+  it("native cues (picture-in-picture): the selected track is showing while on, hidden again after", () => {
+    tracks = [track("A"), track("B")];
+    const p = new HTML("leftVideo");
+    p.selectSubtitleTrack(1);
+    p.setNativeCues(true);
+    expect(tracks.map((t) => t.mode)).toEqual(["disabled", "showing"]);
+    // Switching tracks while it's on shows the new one
+    p.selectSubtitleTrack(0);
+    expect(tracks.map((t) => t.mode)).toEqual(["showing", "disabled"]);
+    p.selectSubtitleTrack(-1);
+    expect(tracks.every((t) => t.mode === "disabled")).toBe(true);
+    p.selectSubtitleTrack(1);
+    p.setNativeCues(true);
+    p.setNativeCues(false);
+    expect(tracks.map((t) => t.mode)).toEqual(["disabled", "hidden"]);
+    expect(p.getActiveSubtitleTrack()).toBe(tracks[1]);
+  });
+
+  it("finds its element while it's in another document (document picture-in-picture)", () => {
+    const p = new HTML("leftVideo");
+    expect(p.getVideoEl()).toBe(video);
+    const other = document.implementation.createHTMLDocument("pip");
+    other.body.append(video);
+    expect(document.getElementById("leftVideo")).toBeNull();
+    expect(p.getVideoEl()).toBe(video);
+    // Gone for good
+    video.remove();
+    expect(p.getVideoEl()).toBeNull();
+  });
+
   it("isn't showing when the selected track doesn't exist", () => {
     const p = new HTML("leftVideo");
     p.setSubtitleMode("showing");

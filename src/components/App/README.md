@@ -82,64 +82,65 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 
 ## Files
 
-| File                                      | What                                                                                                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `App.tsx`                                 | Layout: CSS grid (top bar / stage / sidebar), phone layout with the bottom sheet                                    |
-| `RoomMessages.tsx`                        | Share/subtitle modals, loading + error overlays, reconnecting banner, error/success toasts                          |
-| `PlayerArea.tsx`                          | Re-exports `PlayerArea` and `SyncIndicator` from `player/`                                                          |
-| `player/PlayerArea.tsx`                   | The player: media, cues, gestures, auto-hide, keys, OSD, chat overlay/panel, quick chat, call tiles/grid, cards     |
-| `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `PlayerMenu.tsx` (portal)       |
-| `player/SyncIndicator.tsx`                | Sync pill + popover (per-person drift, "Resync me"); `variant="mini"` in the control bar                            |
-| `player/SubtitleCues.tsx`                 | Renders the cues at the video's current time (`cuesAt`, not stale-prone `activeCues`) with the device's style       |
-| `player/ChatOverlay.tsx`, `QuickChat.tsx` | Chat bubbles over the video (8 s + 600 ms fade, max 4) and the `c` input (closes after 5 s empty)                   |
-| `player/ChatPanel.tsx`, `chatPanel.ts`    | The full chat over the video (fullscreen / sidebar collapsed), `useChatPanel`; pure: availability, width, unread    |
-| `player/ShortcutsOverlay.tsx`             | The `?` shortcuts overlay (`ReadyCheckPill.tsx`: the ready-check pill)                                              |
-| `player/use*.ts`                          | `usePlaybackState` (control state), `useTextTracks`, `useSubtitleStyle` (per device), `useChatPanel`                |
-| `player/quickChatIdle.ts`                 | Quick chat's 5 s empty auto-close (pure)                                                                            |
-| `player/formatChat.ts`                    | `describeChatCommand(cmd, msg)`: system line text incl. `subtitleOffset`, `roomSettings`, `nowPlaying`              |
-| `ui/RoomUi.tsx`                           | `useRoomUi()`: picker open, sidebar collapsed, chat overlay, settings modal                                         |
-| `ui/toast.tsx`                            | `toast(message, {tone, action})`                                                                                    |
-| `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                 |
-| `shell/SidePanels.tsx`                    | Chat / Queue / People tabs (shared by the sidebar and the bottom sheet), unread badge                               |
-| `shell/QueuePanel.tsx`                    | Now playing + playlist: drag to reorder, play now/next, move, remove, empty state                                   |
-| `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, host: crown, Make host, moderation, removal |
-| `shell/SidebarResize.tsx`                 | Drag/keyboard resize of the desktop sidebar (`sidebarWidth.ts`: clamp + localStorage)                               |
-| `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                               |
-| `shell/NowPlayingStrip.tsx`               | Phone: title + "Change" under the video                                                                             |
-| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, ready check, auto-sync, next-episode, skip intro, room password)      |
-| `shell/GhostIndicator.tsx`                | Ghost spectate: "Ghost mode — you're invisible" + "Join visibly" (only the ghost sees it)                           |
-| `ghost.test.tsx`                          | Ghost spectate: view-only room page, no commands but CMD:askHost, Join visibly / `?visible=1`                       |
-| `shell/shortcuts.ts`                      | `/` opens the picker; `wp:show-shortcuts` event for the shortcuts overlay                                           |
-| `shell/invite.ts`, `roomInfo.ts`          | Invite links (+ `#pw=`), copy + toast; short media titles, per-person playback state                                |
-| `shell/roomSettingsForm.ts`               | Pure helpers for the settings form (title, next-episode seconds, room password, skip intro chips/custom)            |
-| `hooks/`                                  | `useRoom` and the hooks it composes (see Data flow), `useStore`, `useReadyCheck`                                    |
-| `picker/`                                 | Source picker (see below)                                                                                           |
-| `roomState.ts`                            | `RoomState` type and initial values (incl. localStorage-backed prefs)                                               |
-| `socketEvents.ts`                         | Typed socket events and `createRoomCommands`                                                                        |
-| `Player.ts`, `HTML.ts`, `YouTube.ts`      | Player implementations (HTML.ts: subtitle track selection + cue re-timing)                                          |
-| `audioBoost.ts`                           | Volume boost / Night mode through Web Audio (`AudioBoost`, used by HTML.ts); see Player                             |
-| `logic/sync.ts`                           | Leader time, drift controller (`nextDriftAction`), sync status, live-edge offsets, seeks                            |
-| `subtitleSearch/`                         | "Search subtitles…" modal, title/episode guessing from file names, sharing a found subtitle                         |
-| `logic/subtitles.ts`                      | Offset step/format/normalize, `retimeCues`, SRT → WebVTT, subtitle style sizes                                      |
-| `logic/subtitleCarry.ts`                  | Keeping a viewer's subtitles on (same language) or off when the video changes to the next episode                   |
-| `logic/subtitleText.ts`                   | Subtitle file decoding (UTF-8/UTF-16/Windows-1252) and clean-up: mojibake repair (`â™ª` → `♪`), ASS tags stripped   |
-| `logic/autoHide.ts`                       | `IdleTimer`: 2.5 s auto-hide with holds (paused, hover, menu, quick chat, chat panel)                               |
-| `logic/gestures.ts`                       | Tap zones (40/20/40) and `TapDetector` (single vs double tap/click)                                                 |
-| `logic/shortcuts.ts`                      | `resolveShortcut(event)` (ignored while typing / in modals) and the overlay's rows                                  |
-| `logic/media.ts`                          | `classifyMedia(url)`, display names, sharer lookup                                                                  |
-| `logic/chat.ts`                           | Immutable chat updates (append with 100 cap, reactions), chat sound rule                                            |
-| `logic/playlist.ts`                       | What happens when a video ends (loop / playlist next / next fileIndex)                                              |
-| `logic/playback.ts`                       | `decidePlayback()`: direct / convert / fail per device, `chooseAudioTrack` (auto-convert)                           |
-| `logic/durationReport.ts`                 | When to send `CMD:duration` (watch history's finished flag): media change or every 30 s                             |
-| `logic/readyCheck.ts`                     | Ready check: buffered-ahead readiness, stall tracking (`StallTracker`), pill/toast text                             |
-| `nextEpisode/`                            | "Up next" card over the player, `useNextEpisode` (offers + toasts), pure logic                                      |
-| `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows       |
-| `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                       |
-| `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                  |
-| `pick/`                                   | Pick together: `usePickTogether`, the dialog (`PickTogether.tsx`), `Deck.tsx`, `Outcome.tsx`, pure `logic.ts`       |
-| `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)  |
-| `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                            |
-| `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                               |
+| File                                      | What                                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `App.tsx`                                 | Layout: CSS grid (top bar / stage / sidebar), phone layout with the bottom sheet                                     |
+| `RoomMessages.tsx`                        | Share/subtitle modals, loading + error overlays, reconnecting banner, error/success toasts                           |
+| `PlayerArea.tsx`                          | Re-exports `PlayerArea` and `SyncIndicator` from `player/`                                                           |
+| `player/PlayerArea.tsx`                   | The player: media, cues, gestures, auto-hide, keys, OSD, chat overlay/panel, quick chat, call tiles/grid, cards      |
+| `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `PlayerMenu.tsx` (portal)        |
+| `player/SyncIndicator.tsx`                | Sync pill + popover (per-person drift, "Resync me"); `variant="mini"` in the control bar                             |
+| `player/SubtitleCues.tsx`                 | Renders the cues at the video's current time (`cuesAt`, not stale-prone `activeCues`) with the device's style        |
+| `player/PipView.tsx`, `useDocumentPip.ts` | Picture-in-picture window (video, cues, controls) and its lifecycle; `documentPip.ts`: detection, styles, keys, move |
+| `player/ChatOverlay.tsx`, `QuickChat.tsx` | Chat bubbles over the video (8 s + 600 ms fade, max 4) and the `c` input (closes after 5 s empty)                    |
+| `player/ChatPanel.tsx`, `chatPanel.ts`    | The full chat over the video (fullscreen / sidebar collapsed), `useChatPanel`; pure: availability, width, unread     |
+| `player/ShortcutsOverlay.tsx`             | The `?` shortcuts overlay (`ReadyCheckPill.tsx`: the ready-check pill)                                               |
+| `player/use*.ts`                          | `usePlaybackState` (control state), `useTextTracks`, `useSubtitleStyle` (per device), `useChatPanel`                 |
+| `player/quickChatIdle.ts`                 | Quick chat's 5 s empty auto-close (pure)                                                                             |
+| `player/formatChat.ts`                    | `describeChatCommand(cmd, msg)`: system line text incl. `subtitleOffset`, `roomSettings`, `nowPlaying`               |
+| `ui/RoomUi.tsx`                           | `useRoomUi()`: picker open, sidebar collapsed, chat overlay, settings modal                                          |
+| `ui/toast.tsx`                            | `toast(message, {tone, action})`                                                                                     |
+| `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                  |
+| `shell/SidePanels.tsx`                    | Chat / Queue / People tabs (shared by the sidebar and the bottom sheet), unread badge                                |
+| `shell/QueuePanel.tsx`                    | Now playing + playlist: drag to reorder, play now/next, move, remove, empty state                                    |
+| `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, host: crown, Make host, moderation, removal  |
+| `shell/SidebarResize.tsx`                 | Drag/keyboard resize of the desktop sidebar (`sidebarWidth.ts`: clamp + localStorage)                                |
+| `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                                |
+| `shell/NowPlayingStrip.tsx`               | Phone: title + "Change" under the video                                                                              |
+| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, ready check, auto-sync, next-episode, skip intro, room password)       |
+| `shell/GhostIndicator.tsx`                | Ghost spectate: "Ghost mode — you're invisible" + "Join visibly" (only the ghost sees it)                            |
+| `ghost.test.tsx`                          | Ghost spectate: view-only room page, no commands but CMD:askHost, Join visibly / `?visible=1`                        |
+| `shell/shortcuts.ts`                      | `/` opens the picker; `wp:show-shortcuts` event for the shortcuts overlay                                            |
+| `shell/invite.ts`, `roomInfo.ts`          | Invite links (+ `#pw=`), copy + toast; short media titles, per-person playback state                                 |
+| `shell/roomSettingsForm.ts`               | Pure helpers for the settings form (title, next-episode seconds, room password, skip intro chips/custom)             |
+| `hooks/`                                  | `useRoom` and the hooks it composes (see Data flow), `useStore`, `useReadyCheck`                                     |
+| `picker/`                                 | Source picker (see below)                                                                                            |
+| `roomState.ts`                            | `RoomState` type and initial values (incl. localStorage-backed prefs)                                                |
+| `socketEvents.ts`                         | Typed socket events and `createRoomCommands`                                                                         |
+| `Player.ts`, `HTML.ts`, `YouTube.ts`      | Player implementations (HTML.ts: subtitle track selection + cue re-timing)                                           |
+| `audioBoost.ts`                           | Volume boost / Night mode through Web Audio (`AudioBoost`, used by HTML.ts); see Player                              |
+| `logic/sync.ts`                           | Leader time, drift controller (`nextDriftAction`), sync status, live-edge offsets, seeks                             |
+| `subtitleSearch/`                         | "Search subtitles…" modal, title/episode guessing from file names, sharing a found subtitle                          |
+| `logic/subtitles.ts`                      | Offset step/format/normalize, `retimeCues`, SRT → WebVTT, subtitle style sizes                                       |
+| `logic/subtitleCarry.ts`                  | Keeping a viewer's subtitles on (same language) or off when the video changes to the next episode                    |
+| `logic/subtitleText.ts`                   | Subtitle file decoding (UTF-8/UTF-16/Windows-1252) and clean-up: mojibake repair (`â™ª` → `♪`), ASS tags stripped    |
+| `logic/autoHide.ts`                       | `IdleTimer`: 2.5 s auto-hide with holds (paused, hover, menu, quick chat, chat panel)                                |
+| `logic/gestures.ts`                       | Tap zones (40/20/40) and `TapDetector` (single vs double tap/click)                                                  |
+| `logic/shortcuts.ts`                      | `resolveShortcut(event)` (ignored while typing / in modals) and the overlay's rows                                   |
+| `logic/media.ts`                          | `classifyMedia(url)`, display names, sharer lookup                                                                   |
+| `logic/chat.ts`                           | Immutable chat updates (append with 100 cap, reactions), chat sound rule                                             |
+| `logic/playlist.ts`                       | What happens when a video ends (loop / playlist next / next fileIndex)                                               |
+| `logic/playback.ts`                       | `decidePlayback()`: direct / convert / fail per device, `chooseAudioTrack` (auto-convert)                            |
+| `logic/durationReport.ts`                 | When to send `CMD:duration` (watch history's finished flag): media change or every 30 s                              |
+| `logic/readyCheck.ts`                     | Ready check: buffered-ahead readiness, stall tracking (`StallTracker`), pill/toast text                              |
+| `nextEpisode/`                            | "Up next" card over the player, `useNextEpisode` (offers + toasts), pure logic                                       |
+| `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows        |
+| `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                        |
+| `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                   |
+| `pick/`                                   | Pick together: `usePickTogether`, the dialog (`PickTogether.tsx`), `Deck.tsx`, `Outcome.tsx`, pure `logic.ts`        |
+| `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)   |
+| `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                             |
+| `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                                |
 
 ## Room shell
 
@@ -329,6 +330,29 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   (`SubtitleChoiceList.tsx`, grouping in `subtitleChoices.ts`: auto and embedded tracks with the same language name
   share a row, which folds its subtitles and is open while it holds the selected one); Search / File / URL are one
   row of buttons under the list.
+- **Picture-in-picture with subtitles** (`player/documentPip.ts`, `useDocumentPip.ts`, `PipView.tsx`; the control
+  bar's PiP button, hidden for YouTube). Where `window.documentPictureInPicture` exists (Chrome/Edge 116+, recent
+  Firefox) the button opens a **Document PiP** window (`pipWindowSize`: 480 px wide at the video's aspect ratio, 16:9
+  until it's known; leaves fullscreen first) and toggles it (`aria-pressed`). The window gets every stylesheet and the
+  `<html>` attributes of the page (`copyDocumentStyles`, plus stylesheets added later), and `PipView` is a React portal
+  into its body: the real `#leftVideo` element is **moved** into it (`ElementMover`: a comment keeps its place in the
+  page, so it goes back exactly there), with `SubtitleCues` (this device's style; `--wp-sub-vw` makes the text a bit
+  larger in the small window) and a small bar that auto-hides after 2 s: play/pause and ±10 s for everyone (not for a
+  ghost), the sync state (read-only), a subtitle list (`subtitleTrackChoices`, shared with the CC menu: auto, room and
+  embedded tracks, Off) and **Back to tab**; a click on the video is play/pause. The player keys pressed in the window
+  (Space/k incl. holding Space, ←/→, ↑/↓, m, v, `[`/`]`) are re-dispatched on the page's window
+  (`forwardPlayerKeys`); f, c and `?` aren't. Moving the element doesn't reload it: playback, drift sync, hls.js/dash.js
+  (MSE), `srcObject` shares and the volume boost's Web Audio binding carry on (`e2e/pip.spec.ts`). The page shows
+  "Playing in picture-in-picture · Back to tab" meanwhile. The window closes (and the video comes back) on its own
+  close button (`pagehide`), Back to tab (either one), the PiP button, when the page goes fullscreen, when the video
+  stops or switches to YouTube, and when the player unmounts. Elsewhere the button uses the video's **native PiP**
+  (`requestPictureInPicture`): while the video is there (`enterpictureinpicture`/`leavepictureinpicture`, also when
+  started from the browser's own UI; likewise iOS `webkitbeginfullscreen`/`webkitendfullscreen`) the selected track
+  is switched to `showing` (`HTML.setNativeCues`) so the browser draws the captions in its window (cue times already
+  include the offset and scale), and `SubtitleCues` isn't rendered in the page. Firefox's own PiP toggle fires no
+  events, so in Firefox (`cuesAlwaysNative`) the selected track is always `showing` and its in-page rendering is hidden
+  with `::cue` (`#leftVideo[data-native-cues="hidden"]`), leaving our overlay. Chrome's native video PiP draws no
+  captions at all, which is why Document PiP comes first.
 - **Subtitles carry over to the next episode** (`logic/subtitleCarry.ts`, pure; `useSubtitles.captureCarry`/`applyCarry`):
   on every `REC:host`, before the old video is cleared, each device remembers whether it was showing subtitles, which
   kind (the room subtitle or a track in the file) and in which language (the room subtitle's language comes from the

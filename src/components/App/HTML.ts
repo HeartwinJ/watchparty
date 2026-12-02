@@ -15,7 +15,9 @@ export interface SubtitleTrackInfo {
 /**
  * The <video> player. Subtitles: the selected TextTrack is kept in "hidden" mode (cues fire but the browser doesn't
  * draw them) and the player overlay renders the active cues itself, so size/background/position follow the redesign.
- * Offsets re-time the cues in place from their original times (logic/subtitles.ts retimeCues).
+ * Offsets re-time the cues in place from their original times (logic/subtitles.ts retimeCues). While the browser
+ * shows the video somewhere our overlay can't reach (native picture-in-picture, iOS native fullscreen), and always in
+ * Firefox (its own PiP has no events), the selected track is "showing" instead (setNativeCues).
  */
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -43,6 +45,10 @@ export class HTML implements Player {
   onBoostBlocked: (() => void) | null = null;
   /** Bumped by every load, so a slow boost check never applies an outdated source */
   private loadGen = 0;
+  /** The selected track is "showing", so the browser draws its cues (see setNativeCues) */
+  private nativeCues = false;
+  /** The element last found by id: it's still ours while it plays in a document picture-in-picture window */
+  private lastEl: HTMLMediaElement | null = null;
 
   constructor(elId: string) {
     this.elId = elId;
@@ -50,7 +56,13 @@ export class HTML implements Player {
   }
 
   getVideoEl = (): HTMLMediaElement => {
-    return document.getElementById(this.elId) as HTMLMediaElement;
+    const el = document.getElementById(this.elId) as HTMLMediaElement | null;
+    if (el) {
+      this.lastEl = el;
+      return el;
+    }
+    // Moved into a document picture-in-picture window (player/documentPip.ts): not in this document, still connected
+    return (this.lastEl?.isConnected ? this.lastEl : null) as HTMLMediaElement;
   };
 
   getCurrentTime = () => {
@@ -229,12 +241,26 @@ export class HTML implements Player {
     return this.getVideoEl()?.textTracks[this.selectedTrack];
   };
 
+  /**
+   * Whether the browser should draw the selected track's cues itself ("showing") instead of our overlay ("hidden"):
+   * on while the video is in native picture-in-picture or iOS native fullscreen, where only the browser's own
+   * captions are visible. Cue times already include the offset and scale, so the browser shows them in sync.
+   */
+  setNativeCues = (on: boolean) => {
+    if (on !== this.nativeCues) {
+      this.nativeCues = on;
+      this.applyTrackModes();
+    }
+  };
+
   private applyTrackModes = () => {
     const tracks = this.getVideoEl()?.textTracks;
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
       const want: TextTrackMode =
         this.subtitlesEnabled && i === this.selectedTrack
-          ? "hidden"
+          ? this.nativeCues
+            ? "showing"
+            : "hidden"
           : "disabled";
       if (tracks[i].mode !== want) {
         tracks[i].mode = want;
