@@ -1,19 +1,45 @@
 import { expect, type Page } from "@playwright/test";
-import { E2E_PASSWORD } from "./env.ts";
+import { E2E_ADMIN, E2E_PASSWORD } from "./env.ts";
 import { test, waitForRoom } from "./helpers.ts";
 
-// Runs against the server started with APP_PASSWORD set (the "auth" project).
+// Runs against the server started with accounts on (ADMIN_PASSWORD set, the "auth" project).
 
-async function ownerLogin(page: Page) {
+async function login(
+  page: Page,
+  username = E2E_ADMIN,
+  password = E2E_PASSWORD,
+) {
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
-  await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Log in" }).click();
   await expect(
     page.getByRole("heading", { name: "Watch together." }),
   ).toBeVisible();
+}
+
+/** The anonymous guest's one-time name prompt */
+async function pickGuestName(page: Page, name: string) {
+  const dialog = page.getByRole("dialog", { name: "What should we call you?" });
+  await expect(dialog).toBeVisible();
+  // Prefilled with a random name
+  await expect(dialog.getByLabel("Your name")).not.toHaveValue("");
+  await dialog.getByLabel("Your name").fill(name);
+  await dialog.getByRole("button", { name: "Join the room" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+async function createRoom(page: Page) {
+  const res = await page.request.post("/createRoom", { data: {} });
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as { name: string }).name;
+}
+
+async function openPeople(page: Page) {
+  await page.getByRole("tab", { name: /People/ }).click();
 }
 
 async function openPasswordSettings(page: Page) {
@@ -41,10 +67,8 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
   join,
 }) => {
   const owner = await join(null, "Owner");
-  await ownerLogin(owner.page);
-  const res = await owner.page.request.post("/createRoom", { data: {} });
-  expect(res.ok()).toBe(true);
-  const room = ((await res.json()) as { name: string }).name;
+  await login(owner.page);
+  const room = await createRoom(owner.page);
   await owner.page.goto(`/watch${room}`);
   await waitForRoom(owner.page);
   const password = await readRoomPassword(owner.page);
@@ -67,6 +91,16 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
   await expect(
     owner.page.getByRole("tab", { name: /People\s*2/ }),
   ).toBeVisible();
+
+  // ...and asks them for a name once, which everyone sees
+  await pickGuestName(guest.page, "Popcorn Pat");
+  await openPeople(owner.page);
+  await expect(owner.page.getByText("Popcorn Pat")).toBeVisible();
+  await guest.page.reload();
+  await waitForRoom(guest.page);
+  await expect(
+    guest.page.getByRole("dialog", { name: "What should we call you?" }),
+  ).toHaveCount(0);
 
   // Guests can't use Home: it asks for the instance password
   await guest.page.goto("/");
@@ -94,5 +128,72 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
   await guest.page.getByRole("button", { name: "Join room" }).click();
   await expect(
     guest.page.getByText("Wrong password. Try again."),
+  ).toBeVisible();
+});
+
+test("an invited member skips the room password and can be made the host", async ({
+  join,
+}) => {
+  const owner = await join(null, "Owner");
+  await login(owner.page);
+  const invite = await owner.page.request.post("/admin/invites");
+  expect(invite.ok()).toBe(true);
+  const { token } = (await invite.json()) as { token: string };
+
+  // The invite creates an account and signs it in
+  const member = await join(null, "Member");
+  await member.page.goto(`/invite/${token}`);
+  await expect(
+    member.page.getByRole("heading", { name: "You're invited" }),
+  ).toBeVisible();
+  await member.page.getByLabel("Username", { exact: true }).fill("sam");
+  await member.page
+    .getByLabel("Password", { exact: true })
+    .fill("member-password");
+  await member.page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    member.page.getByRole("heading", { name: "Watch together." }),
+  ).toBeVisible();
+  await expect(member.page.getByText("sam", { exact: true })).toBeVisible();
+
+  // It works once
+  const again = await join(null, "Late");
+  await again.page.goto(`/invite/${token}`);
+  await expect(
+    again.page.getByText("This invite was already used"),
+  ).toBeVisible();
+
+  // Members go straight into a room, no password and no name prompt
+  const room = await createRoom(owner.page);
+  await owner.page.goto(`/watch${room}`);
+  await waitForRoom(owner.page);
+  await member.page.goto(`/watch${room}`);
+  await waitForRoom(member.page);
+  await expect(
+    member.page.getByRole("dialog", { name: "What should we call you?" }),
+  ).toHaveCount(0);
+
+  // Only the host has the room controls
+  await openPeople(member.page);
+  await expect(
+    member.page.getByRole("button", { name: /Options for admin/ }),
+  ).toHaveCount(0);
+
+  // The owner hands the room over
+  await openPeople(owner.page);
+  await owner.page.getByRole("button", { name: "Options for sam" }).click();
+  await owner.page.getByRole("menuitem", { name: /Make host/ }).click();
+  await expect(
+    member.page.getByRole("button", { name: "Options for admin" }),
+  ).toBeVisible();
+  await expect(member.page.getByTitle("Room host")).toBeVisible();
+  // The platform owner keeps the controls of every room
+  await expect(
+    owner.page.getByRole("button", { name: "Options for sam" }),
+  ).toBeVisible();
+  // The chat says who handed it over
+  await member.page.getByRole("tab", { name: /Chat/ }).click();
+  await expect(
+    member.page.getByText("made sam the host").first(),
   ).toBeVisible();
 });

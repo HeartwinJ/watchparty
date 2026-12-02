@@ -12,7 +12,8 @@ vi.mock("../ui/toast", () => ({ toast: (...a: unknown[]) => toastMock(...a) }));
 
 const { RoomSettingsModal } = await import("./RoomSettingsModal");
 const { useRoomUi } = await import("../ui/RoomUi");
-const { fakeRoom, renderUi } = await import("../../../test/renderRoom");
+const { fakeRoom, hostState, renderUi } =
+  await import("../../../test/renderRoom");
 type FakeRoom = ReturnType<typeof fakeRoom>;
 
 const Open = ({ room }: { room: FakeRoom }) => {
@@ -25,7 +26,7 @@ function setup(
   role: "owner" | "guest" = "owner",
   over: Parameters<typeof fakeRoom>[0] = {},
 ) {
-  const room = fakeRoom({ socketConnected: true, ...over });
+  const room = fakeRoom({ socketConnected: true, ...hostState(role), ...over });
   const r = renderUi(<Open room={room} />, { role });
   return { room, ...r };
 }
@@ -89,7 +90,7 @@ describe("guests", () => {
         skipIntro: 90,
       },
     });
-    expect(screen.getByText(/Only the room's owner can change/)).toBeTruthy();
+    expect(screen.getByText(/Only the room's host can change/)).toBeTruthy();
     expect(screen.getByText(/videos start at 1:30/)).toBeTruthy();
     expect(screen.queryByLabelText("Room title")).toBeNull();
   });

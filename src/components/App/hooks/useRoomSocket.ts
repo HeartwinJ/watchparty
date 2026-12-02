@@ -10,7 +10,7 @@ import {
 
 export type RoomSocketHandlers = ServerToClientEvents & {
   connect: () => void;
-  /** Connection errors other than "unauthorized", which this hook handles by returning to the login screen */
+  /** Connection errors other than "unauthorized" (back to the login) and "kicked" (handled like the kicked event) */
   connectError: (err: Error) => void;
   disconnect: (reason: string) => void;
 };
@@ -49,6 +49,7 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:roomSettings": true,
   "REC:readyCheck": true,
   "REC:roomAccess": true,
+  "REC:roomHost": true,
   "REC:accessRevoked": true,
   "REC:roomDeleted": true,
   "REC:callState": true,
@@ -96,6 +97,10 @@ export function useRoomSocket(
         // room password screen (guests)
         s.disconnect();
         notifyUnauthorized();
+      } else if (err.message === "kicked") {
+        // A signed-in person the host removed: they can't come back until the password changes
+        s.disconnect();
+        handlers().kicked();
       } else {
         handlers().connectError(err);
       }

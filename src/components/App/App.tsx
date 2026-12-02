@@ -8,6 +8,7 @@ import { RoomTopBar } from "./shell/RoomTopBar";
 import { SidePanels } from "./shell/SidePanels";
 import { NowPlayingStrip } from "./shell/NowPlayingStrip";
 import { RoomSettingsModal } from "./shell/RoomSettingsModal";
+import { GuestNamePrompt } from "./shell/GuestNamePrompt";
 import { BottomSheetHandle, useBottomSheet } from "./shell/BottomSheet";
 import { SidebarResizeHandle, useSidebarWidth } from "./shell/SidebarResize";
 import { useSlashShortcut } from "./shell/shortcuts";
@@ -30,7 +31,7 @@ export const App = ({ urlRoomId }: { urlRoomId: string }) => {
     return (
       <RoomDeleted
         by={room.state.roomDeleted.by}
-        canGoHome={role === "owner"}
+        canGoHome={role === "account"}
       />
     );
   }
@@ -114,6 +115,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
       </aside>
       <RoomMessages room={room} />
       <RoomSettingsModal room={room} roomId={roomId} />
+      <GuestNamePrompt room={room} />
       <SourcePicker room={room} />
     </div>
   );

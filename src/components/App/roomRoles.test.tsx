@@ -61,13 +61,25 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-async function renderRoom(role: "owner" | "guest") {
+/** "owner" = signed in as the room's host, "member" = signed in, not the host, "guest" = anonymous */
+async function renderRoom(
+  role: "owner" | "member" | "guest",
+  { askName = false }: { askName?: boolean } = {},
+) {
+  if (!askName) {
+    // Guests are asked for a name once per device; most tests skip that
+    window.localStorage.setItem("watchparty-name-confirmed", "1");
+  }
   render(
     <MantineProvider env="test">
       <AuthContext.Provider
         value={{
           authRequired: true,
-          role,
+          role: role === "guest" ? "guest" : "account",
+          user:
+            role === "guest"
+              ? null
+              : { id: "u1", username: "sam", platformOwner: false },
           logout: async () => {},
           roomAccessLost: () => {},
         }}
@@ -91,6 +103,10 @@ async function renderRoom(role: "owner" | "guest") {
         ? { enabled: true, password: PASSWORD }
         : { enabled: true },
     );
+    socket.receive("REC:roomHost", {
+      isHost: role === "owner",
+      canControl: role === "owner",
+    });
   });
   return socket;
 }
@@ -203,7 +219,7 @@ describe("room page roles", () => {
 
     await openSettings();
     expect(
-      await screen.findByText(/Only the room's owner can change/),
+      await screen.findByText(/Only the room's host can change/),
     ).toBeTruthy();
     expect(screen.queryByText("Require a password")).toBeNull();
     expect(screen.queryByLabelText("Room title")).toBeNull();
@@ -274,7 +290,7 @@ describe("room page roles", () => {
     sockets.length = 0;
     await renderRoom("guest");
     await openSettings();
-    await screen.findByText(/Only the room's owner can change/);
+    await screen.findByText(/Only the room's host can change/);
     expect(
       screen.queryByRole("switch", { name: /Auto-sync subtitles/ }),
     ).toBeNull();
@@ -322,6 +338,106 @@ describe("room page roles", () => {
     expect(window.localStorage.getItem("wp-recent-rooms")).not.toContain(
       "roles-room",
     );
+  });
+
+  it("signed-in people who aren't the host get Home but no room controls", async () => {
+    await renderRoom("member");
+    await openPeople();
+    expect(
+      screen.queryByRole("button", { name: "Options for Bob" }),
+    ).toBeNull();
+    expect(screen.getByRole("link", { name: "WatchParty home" })).toBeTruthy();
+    await openSettings();
+    expect(
+      await screen.findByText(/Only the room's host can change/),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain(PASSWORD);
+  });
+
+  it("the host sees who's host and can make a signed-in person the host", async () => {
+    const socket = await renderRoom("owner");
+    const me = window.localStorage.getItem("watchparty-clientid")!;
+    await act(async () => {
+      socket.receive("roster", [
+        { id: me, isAccount: true, isHost: true },
+        { id: "bob", isAccount: true },
+        { id: "ann", isAccount: false },
+      ]);
+      socket.receive("REC:nameMap", { [me]: "Sam", bob: "Bob", ann: "Ann" });
+    });
+    await openPeople();
+    expect(screen.getByTitle("Room host")).toBeTruthy();
+    // Anonymous guests can't become the host
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Options for Ann" }));
+    });
+    expect(await screen.findByText("Remove from room")).toBeTruthy();
+    expect(screen.queryByText("Make host")).toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Options for Bob" }));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByText("Make host"));
+    });
+    expect(socket.emitted).toContainEqual([
+      "CMD:transferHost",
+      { clientId: "bob" },
+    ]);
+    // The server moves the controls
+    await act(async () => {
+      socket.receive("REC:roomHost", { isHost: false, canControl: false });
+      socket.receive("REC:chat", {
+        id: me,
+        cmd: "hostTransfer",
+        msg: "bob",
+        timestamp: new Date().toISOString(),
+      });
+    });
+    expect(
+      screen.queryByRole("button", { name: "Options for Bob" }),
+    ).toBeNull();
+  });
+
+  it("asks an anonymous guest for a display name once, prefilled, and sends it", async () => {
+    const socket = await renderRoom("guest", { askName: true });
+    const dialog = await screen.findByRole("dialog", {
+      name: "What should we call you?",
+    });
+    const input = screen.getByLabelText("Your name") as HTMLInputElement;
+    // Prefilled with the random name
+    expect(input.value).toBe("Sam");
+    const join = screen.getByRole("button", { name: "Join the room" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "   " } });
+    });
+    expect((join as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Enter a name")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Random name" }));
+    });
+    expect(input.value).toBe("Sam");
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "  Popcorn Pete " } });
+    });
+    await act(async () => {
+      fireEvent.click(join);
+    });
+    expect(socket.emitted).toContainEqual(["CMD:name", "Popcorn Pete"]);
+    expect(window.localStorage.getItem("watchparty-name-confirmed")).toBe("1");
+    expect(window.localStorage.getItem("watchparty-username")).toBe(
+      "Popcorn Pete",
+    );
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  it("doesn't ask signed-in people for a name", async () => {
+    await renderRoom("member", { askName: true });
+    expect(
+      screen.queryByRole("dialog", { name: "What should we call you?" }),
+    ).toBeNull();
   });
 
   it("takes the owner who deleted it Home", async () => {

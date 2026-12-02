@@ -12,8 +12,14 @@ import {
   loginWithDetails,
   DEFAULT_RETRY_AFTER_SEC,
   logout,
+  acceptInvite,
+  checkInvite,
+  createInviteLink,
   type AuthState,
 } from "./auth";
+
+const SAM = { id: "u1", username: "sam", platformOwner: false };
+const OPEN_USER = { id: "owner", username: "owner", platformOwner: true };
 
 const mockFetch = (status: number, body: unknown = null) => {
   const fn = vi.fn(
@@ -34,8 +40,17 @@ describe("fetchSession", () => {
     expect(await fetchSession()).toEqual({
       authenticated: false,
       authRequired: true,
+      user: null,
       guestRooms: [],
     });
+    mockFetch(200, {
+      authenticated: true,
+      authRequired: true,
+      user: { ...SAM, extra: 1 },
+    });
+    expect((await fetchSession()).user).toEqual(SAM);
+    mockFetch(200, { authenticated: true, user: { id: 5 } });
+    expect((await fetchSession()).user).toBeNull();
     expect(fetch).toHaveBeenCalledWith(serverPath + "/session", {
       credentials: "include",
     });
@@ -49,9 +64,10 @@ describe("fetchSession", () => {
 
   it("treats 404 (server without auth) as auth not required", async () => {
     mockFetch(404);
-    expect(await fetchSession()).toEqual({
-      authenticated: false,
+    expect(await fetchSession()).toMatchObject({
+      authenticated: true,
       authRequired: false,
+      user: OPEN_USER,
     });
   });
 
@@ -60,8 +76,8 @@ describe("fetchSession", () => {
       "fetch",
       vi.fn(async () => new Response("<!doctype html>", { status: 200 })),
     );
-    expect(await fetchSession()).toEqual({
-      authenticated: false,
+    expect(await fetchSession()).toMatchObject({
+      authenticated: true,
       authRequired: false,
     });
   });
@@ -83,41 +99,45 @@ describe("fetchSession", () => {
 });
 
 describe("login", () => {
-  it("posts the password as JSON", async () => {
+  it("posts the username and password as JSON", async () => {
     const fetch = mockFetch(204);
-    expect(await login("hunter2")).toBe("ok");
+    expect(await login("sam", "hunter2")).toBe("ok");
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe(serverPath + "/login");
     expect(init).toMatchObject({ method: "POST", credentials: "include" });
-    expect(JSON.parse(init!.body as string)).toEqual({ password: "hunter2" });
+    expect(JSON.parse(init!.body as string)).toEqual({
+      username: "sam",
+      password: "hunter2",
+    });
   });
 
   it.each([
-    [401, "invalid_password"],
+    [401, "invalid_credentials"],
+    [403, "disabled"],
     [429, "rate_limited"],
     [500, "error"],
   ] as const)("maps %s to %s", async (status, expected) => {
     mockFetch(status, { error: expected });
-    expect(await login("x")).toBe(expected);
+    expect(await login("sam", "x")).toBe(expected);
   });
 
   it("doesn't log the user out on a wrong password", async () => {
-    mockFetch(401, { error: "invalid_password" });
+    mockFetch(401, { error: "invalid_credentials" });
     const listener = vi.fn();
     const unsubscribe = onUnauthorized(listener);
-    await login("wrong");
+    await login("sam", "wrong");
     expect(listener).not.toHaveBeenCalled();
     unsubscribe();
   });
 
   it("reads the retry wait from a 429", async () => {
     mockFetch(429, { error: "rate_limited", retryAfter: 42 });
-    expect(await loginWithDetails("x")).toEqual({
+    expect(await loginWithDetails("sam", "x")).toEqual({
       result: "rate_limited",
       retryAfterSec: 42,
     });
     mockFetch(429, { error: "rate_limited" });
-    expect((await loginWithDetails("x")).retryAfterSec).toBe(
+    expect((await loginWithDetails("sam", "x")).retryAfterSec).toBe(
       DEFAULT_RETRY_AFTER_SEC,
     );
   });
@@ -129,7 +149,7 @@ describe("login", () => {
         throw new TypeError("Failed to fetch");
       }),
     );
-    expect(await login("x")).toBe("error");
+    expect(await login("sam", "x")).toBe("error");
   });
 });
 
@@ -155,24 +175,24 @@ describe("authReducer", () => {
   const owner: AuthState = {
     status: "ready",
     authRequired: true,
-    owner: true,
+    user: SAM,
     guestRooms: [],
     forceLogin: false,
     lost: null,
   };
-  const open: AuthState = { ...owner, authRequired: false };
-  const stranger: AuthState = { ...owner, owner: false };
+  const open: AuthState = { ...owner, authRequired: false, user: OPEN_USER };
+  const stranger: AuthState = { ...owner, user: null };
   const guest: AuthState = { ...stranger, guestRooms: ["brave-otter-sings"] };
 
   it("starts loading", () => {
     expect(initialAuthState).toEqual({ status: "loading" });
   });
 
-  it("reads the session: owner, nobody, or a guest of some rooms", () => {
+  it("reads the session: an account, nobody, or a guest of some rooms", () => {
     expect(
       authReducer(initialAuthState, {
         type: "session",
-        session: { authRequired: true, authenticated: true },
+        session: { authRequired: true, authenticated: true, user: SAM },
       }),
     ).toEqual(owner);
     expect(
@@ -191,7 +211,7 @@ describe("authReducer", () => {
         },
       }),
     ).toEqual(guest);
-    // Auth off: everyone is an owner
+    // Auth off: everyone is the platform owner
     expect(
       authReducer(initialAuthState, {
         type: "session",
@@ -200,14 +220,14 @@ describe("authReducer", () => {
     ).toEqual(open);
   });
 
-  it("becomes an owner after logging in", () => {
+  it("fetches the session again after logging in", () => {
     expect(
       authReducer({ ...stranger, forceLogin: true }, { type: "loginSuccess" }),
-    ).toEqual(owner);
+    ).toEqual({ status: "loading" });
   });
 
-  it("sends owners back to the instance login on 401 or logout, even on a room page", () => {
-    const loggedOut = { ...owner, owner: false, forceLogin: true };
+  it("sends accounts back to the login on 401 or logout, even on a room page", () => {
+    const loggedOut = { ...owner, user: null, forceLogin: true };
     expect(
       authReducer(owner, { type: "unauthorized", roomId: "brave-otter-sings" }),
     ).toEqual(loggedOut);
@@ -249,7 +269,7 @@ describe("authReducer", () => {
     expect(
       authReducer(kicked, { type: "roomJoined", roomId: "brave-otter-sings" }),
     ).toEqual(guest);
-    // Owners never lose access to a room
+    // Accounts aren't sent to the room password screen (kicks take them Home, see useRoom)
     expect(
       authReducer(owner, {
         type: "roomAccessLost",
@@ -281,16 +301,19 @@ describe("authView", () => {
   const base: AuthState = {
     status: "ready",
     authRequired: true,
-    owner: false,
+    user: null,
     guestRooms: ["brave-otter-sings"],
     forceLogin: false,
     lost: null,
   };
 
-  it("owners see everything", () => {
-    const owner = { ...base, owner: true };
-    expect(authView(owner, null)).toEqual({ kind: "app", role: "owner" });
-    expect(authView(owner, "any-room")).toEqual({ kind: "app", role: "owner" });
+  it("accounts see everything", () => {
+    const owner = { ...base, user: SAM };
+    expect(authView(owner, null)).toEqual({ kind: "app", role: "account" });
+    expect(authView(owner, "any-room")).toEqual({
+      kind: "app",
+      role: "account",
+    });
   });
 
   it("guests see only their rooms; other rooms ask for the room password", () => {
@@ -427,10 +450,81 @@ describe("room guests API", () => {
   });
 });
 
+describe("invites", () => {
+  it("checkInvite maps the server's answers", async () => {
+    const fetch = mockFetch(200, { valid: true, expiresAt: 5 });
+    expect(await checkInvite("tok_en-1")).toBe("valid");
+    expect(fetch.mock.calls[0][0]).toBe(serverPath + "/invites/tok_en-1");
+    for (const [status, body, result] of [
+      [410, { error: "invite_used" }, "used"],
+      [410, { error: "invite_expired" }, "expired"],
+      [404, { error: "invite_not_found" }, "not_found"],
+      [429, { error: "rate_limited" }, "error"],
+    ] as const) {
+      mockFetch(status, body);
+      expect(await checkInvite("t")).toBe(result);
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    expect(await checkInvite("t")).toBe("error");
+  });
+
+  it("acceptInvite posts the username and password and maps errors", async () => {
+    const fetch = mockFetch(200, { user: SAM });
+    expect(await acceptInvite("tok", "sam", "long-enough")).toBe("ok");
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe(serverPath + "/invites/tok/accept");
+    expect(JSON.parse(init!.body as string)).toEqual({
+      username: "sam",
+      password: "long-enough",
+    });
+    for (const [status, error, result] of [
+      [400, "invalid_username", "invalid_username"],
+      [400, "invalid_password", "invalid_password"],
+      [409, "username_taken", "username_taken"],
+      [410, "invite_used", "used"],
+      [410, "invite_expired", "expired"],
+      [404, "invite_not_found", "not_found"],
+      [429, "rate_limited", "rate_limited"],
+      [500, "boom", "error"],
+    ] as const) {
+      mockFetch(status, { error });
+      expect(await acceptInvite("t", "sam", "x")).toBe(result);
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    expect(await acceptInvite("t", "sam", "x")).toBe("error");
+  });
+
+  it("createInviteLink builds the link for this origin", async () => {
+    const fetch = mockFetch(200, {
+      id: 1,
+      token: "abc",
+      url: "http://elsewhere/invite/abc",
+      expiresAt: 99,
+    });
+    expect(await createInviteLink("https://watch.example.com")).toEqual({
+      url: "https://watch.example.com/invite/abc",
+      expiresAt: 99,
+    });
+    expect(fetch.mock.calls[0][0]).toBe(serverPath + "/admin/invites");
+    mockFetch(403, { error: "forbidden" });
+    await expect(createInviteLink()).rejects.toThrow();
+  });
+});
+
 describe("auth edge cases", () => {
   it("ignores app events until the session is known", () => {
     const loading: AuthState = { status: "loading" };
-    expect(authReducer(loading, { type: "loginSuccess" })).toBe(loading);
+    expect(authReducer(loading, { type: "logout" })).toBe(loading);
     expect(authReducer(loading, { type: "unauthorized", roomId: "r" })).toBe(
       loading,
     );

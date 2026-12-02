@@ -69,6 +69,18 @@ describe("describeChatCommand roomSettings", () => {
   });
 });
 
+describe("describeChatCommand hostTransfer", () => {
+  it("names the new host", () => {
+    const names: Record<string, string> = { c2: "Alex" };
+    expect(
+      describeChatCommand("hostTransfer", "c2", undefined, (id) => names[id]),
+    ).toBe("made Alex the host");
+    expect(describeChatCommand("hostTransfer", "gone")).toBe(
+      "made someone the host",
+    );
+  });
+});
+
 describe("describeChatCommand roomPassword", () => {
   it("never shows the password, only what changed", () => {
     expect(describeChatCommand("roomPassword", "changed")).toBe(

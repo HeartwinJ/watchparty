@@ -44,15 +44,27 @@ const mockedSession = vi.mocked(fetchSession);
 const wrap = (ui: React.ReactNode) =>
   render(<MantineProvider>{ui}</MantineProvider>);
 
-const typePassword = (value: string) =>
+const typePassword = (value: string, username = "sam") => {
+  fireEvent.change(screen.getByLabelText("Username", { selector: "input" }), {
+    target: { value: username },
+  });
   fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), {
     target: { value },
   });
+};
 
 const submit = async () => {
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
   });
+};
+
+const SAM = { id: "u1", username: "sam", platformOwner: false };
+const signedIn = {
+  authenticated: true,
+  authRequired: true,
+  user: SAM,
+  guestRooms: [],
 };
 
 beforeEach(() => {
@@ -66,9 +78,11 @@ afterEach(() => {
 });
 
 describe("LoginScreen", () => {
-  it("disables Continue until a password is typed", () => {
+  it("disables Log in until a username and password are typed", () => {
     wrap(<LoginScreen onSuccess={vi.fn()} />);
-    const button = screen.getByRole("button", { name: "Continue" });
+    const button = screen.getByRole("button", { name: "Log in" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    typePassword("x", "  ");
     expect(button.hasAttribute("disabled")).toBe(true);
     typePassword("x");
     expect(button.hasAttribute("disabled")).toBe(false);
@@ -78,20 +92,29 @@ describe("LoginScreen", () => {
     mockedLogin.mockResolvedValue({ result: "ok" });
     const onSuccess = vi.fn();
     wrap(<LoginScreen onSuccess={onSuccess} />);
-    typePassword("hunter2");
+    typePassword("hunter2", " sam ");
     await submit();
-    expect(mockedLogin).toHaveBeenCalledWith("hunter2");
+    expect(mockedLogin).toHaveBeenCalledWith("sam", "hunter2");
     expect(onSuccess).toHaveBeenCalled();
   });
 
   it("shows an inline error for a wrong password, cleared when typing", async () => {
-    mockedLogin.mockResolvedValue({ result: "invalid_password" });
+    mockedLogin.mockResolvedValue({ result: "invalid_credentials" });
     wrap(<LoginScreen onSuccess={vi.fn()} />);
     typePassword("nope");
     await submit();
-    expect(screen.getByText("Wrong password. Try again.")).toBeTruthy();
+    const message = "Wrong username or password. Try again.";
+    expect(screen.getByText(message)).toBeTruthy();
     typePassword("nope2");
-    expect(screen.queryByText("Wrong password. Try again.")).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("says when the account is disabled", async () => {
+    mockedLogin.mockResolvedValue({ result: "disabled" });
+    wrap(<LoginScreen onSuccess={vi.fn()} />);
+    typePassword("pw");
+    await submit();
+    expect(screen.getByText(/This account is disabled/)).toBeTruthy();
   });
 
   it("locks the form with a countdown when rate limited", async () => {
@@ -105,7 +128,7 @@ describe("LoginScreen", () => {
     );
     expect(screen.getByRole("alert").textContent).toContain("0:03");
     expect(
-      screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Log in" }).hasAttribute("disabled"),
     ).toBe(true);
     expect(
       (
@@ -123,7 +146,7 @@ describe("LoginScreen", () => {
     });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Log in" }).hasAttribute("disabled"),
     ).toBe(false);
   });
 
@@ -154,10 +177,11 @@ describe("AuthGate", () => {
   });
 
   it("shows the login form, then the app after logging in", async () => {
-    mockedSession.mockResolvedValue({
+    mockedSession.mockResolvedValueOnce({
       authenticated: false,
       authRequired: true,
     });
+    mockedSession.mockResolvedValueOnce(signedIn);
     mockedLogin.mockResolvedValue({ result: "ok" });
     wrap(
       <AuthGate>
@@ -172,10 +196,7 @@ describe("AuthGate", () => {
 
   it("offers a retry when the server can't be reached", async () => {
     mockedSession.mockRejectedValueOnce(new Error("offline"));
-    mockedSession.mockResolvedValueOnce({
-      authenticated: true,
-      authRequired: true,
-    });
+    mockedSession.mockResolvedValueOnce(signedIn);
     vi.spyOn(console, "error").mockImplementation(() => {});
     wrap(
       <AuthGate>
@@ -336,13 +357,10 @@ describe("AuthGate on a room page (guests)", () => {
     expect(await screen.findByText("Welcome back")).toBeTruthy();
   });
 
-  it("an owner whose session ends on a room page gets the instance login", async () => {
-    mockedSession.mockResolvedValue({
-      authenticated: true,
-      authRequired: true,
-    });
+  it("an account whose session ends on a room page gets the login", async () => {
+    mockedSession.mockResolvedValue(signedIn);
     renderRoom();
-    expect(await screen.findByText("room as owner")).toBeTruthy();
+    expect(await screen.findByText("room as account")).toBeTruthy();
     await act(async () => notifyUnauthorized());
     expect(await screen.findByText("Welcome back")).toBeTruthy();
     // ...with a way back to the room password screen
@@ -357,19 +375,20 @@ describe("AuthGate on a room page (guests)", () => {
     expect(await screen.findByText("Join Brave otter sings")).toBeTruthy();
   });
 
-  it("'Owner? Log in' switches to the instance login", async () => {
-    mockedSession.mockResolvedValue(stranger);
+  it("'Have an account? Log in' switches to the login", async () => {
+    mockedSession.mockResolvedValueOnce(stranger);
+    mockedSession.mockResolvedValueOnce(signedIn);
     mockedInfo.mockResolvedValue({ title: "", passwordRequired: true });
     mockedLogin.mockResolvedValue({ result: "ok" });
     renderRoom();
-    const ownerLogin = await screen.findByRole("button", {
-      name: "Owner? Log in",
+    const accountLogin = await screen.findByRole("button", {
+      name: "Have an account? Log in",
     });
     await act(async () => {
-      fireEvent.click(ownerLogin);
+      fireEvent.click(accountLogin);
     });
     typePassword("pw");
     await submit();
-    expect(await screen.findByText("room as owner")).toBeTruthy();
+    expect(await screen.findByText("room as account")).toBeTruthy();
   });
 });

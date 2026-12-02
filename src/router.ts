@@ -5,6 +5,8 @@ export type Route =
   | { name: "home" }
   | { name: "create" }
   | { name: "watch"; roomId: string }
+  /** /invite/:token: create an account from an invite link (shown without signing in) */
+  | { name: "invite"; token: string }
   | { name: "notFound" };
 
 /** Maps a pathname to a route. Trailing slashes are ignored. */
@@ -15,6 +17,10 @@ export function matchRoute(pathname: string): Route {
   }
   if (path === "/create") {
     return { name: "create" };
+  }
+  const invite = /^\/invite\/([A-Za-z0-9_-]{1,100})$/.exec(path);
+  if (invite) {
+    return { name: "invite", token: invite[1] };
   }
   const watch = /^\/watch\/([^/]+)$/.exec(path);
   if (watch) {

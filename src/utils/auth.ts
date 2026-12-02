@@ -1,12 +1,33 @@
 import { apiFetch } from "./api";
 
 export interface SessionInfo {
-  /** Owner: logged in with the instance password (or auth is off) */
+  /** Signed in with an account (always true while auth is off) */
   authenticated: boolean;
   authRequired: boolean;
-  /** Rooms (ids without the slash) this browser is a guest of; only for non-owners */
+  /** The signed-in account (in open mode, a synthetic platform owner); null for anonymous visitors */
+  user?: SessionUser | null;
+  /** Rooms (ids without the slash) this browser is a guest of; only without an account */
   guestRooms?: string[];
 }
+
+function parseUser(raw: any): SessionUser | null {
+  if (!raw || typeof raw.id !== "string" || typeof raw.username !== "string") {
+    return null;
+  }
+  return {
+    id: raw.id,
+    username: raw.username,
+    platformOwner: raw.platformOwner === true,
+  };
+}
+
+/** An older server, or a 404: no auth, everyone may do everything */
+const OPEN_SESSION: SessionInfo = {
+  authenticated: true,
+  authRequired: false,
+  user: { id: "owner", username: "owner", platformOwner: true },
+  guestRooms: [],
+};
 
 /**
  * GET /session. A 404 (or a non-JSON page) means the server predates password auth, so treat auth as not required.
@@ -17,7 +38,7 @@ export async function fetchSession(): Promise<SessionInfo> {
     ignoreUnauthorized: true,
   });
   if (response.status === 404) {
-    return { authenticated: false, authRequired: false };
+    return OPEN_SESSION;
   }
   if (!response.ok) {
     throw new Error(`Unexpected /session response: ${response.status}`);
@@ -27,18 +48,20 @@ export async function fetchSession(): Promise<SessionInfo> {
     data = await response.json();
   } catch {
     // e.g. an older server's SPA fallback answering with index.html: it has no auth
-    return { authenticated: false, authRequired: false };
+    return OPEN_SESSION;
   }
   return {
     authenticated: Boolean(data?.authenticated),
     authRequired: Boolean(data?.authRequired),
+    user: parseUser(data?.user),
     guestRooms: Array.isArray(data?.guestRooms)
       ? data.guestRooms.filter((r: unknown) => typeof r === "string")
       : [],
   };
 }
 
-export type LoginResult = "ok" | "invalid_password" | "rate_limited" | "error";
+export type LoginResult =
+  "ok" | "invalid_credentials" | "disabled" | "rate_limited" | "error";
 
 export interface LoginOutcome {
   result: LoginResult;
@@ -69,6 +92,7 @@ async function readRetryAfter(response: Response): Promise<number> {
 
 /** POST /login with details (the rate-limit wait). On success the server sets an httpOnly session cookie. */
 export async function loginWithDetails(
+  username: string,
   password: string,
 ): Promise<LoginOutcome> {
   let response: Response;
@@ -78,7 +102,7 @@ export async function loginWithDetails(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ username, password }),
       },
       { ignoreUnauthorized: true },
     );
@@ -89,7 +113,10 @@ export async function loginWithDetails(
     return { result: "ok" };
   }
   if (response.status === 401) {
-    return { result: "invalid_password" };
+    return { result: "invalid_credentials" };
+  }
+  if (response.status === 403) {
+    return { result: "disabled" };
   }
   if (response.status === 429) {
     return {
@@ -101,8 +128,11 @@ export async function loginWithDetails(
 }
 
 /** POST /login. On success the server sets an httpOnly session cookie. */
-export async function login(password: string): Promise<LoginResult> {
-  return (await loginWithDetails(password)).result;
+export async function login(
+  username: string,
+  password: string,
+): Promise<LoginResult> {
+  return (await loginWithDetails(username, password)).result;
 }
 
 /** POST /logout. Errors are ignored: the caller shows the login screen either way. */
@@ -123,11 +153,11 @@ export type AuthState =
   | {
       status: "ready";
       authRequired: boolean;
-      /** Logged in with the instance password (always true while auth is off) */
-      owner: boolean;
+      /** The signed-in account (always set while auth is off) */
+      user: SessionUser | null;
       /** Rooms this browser is a guest of (ids without the slash) */
       guestRooms: string[];
-      /** Show the instance login even on a room page (an owner's session ended, or "I'm the owner") */
+      /** Show the login even on a room page (a session ended, or "I have an account") */
       forceLogin: boolean;
       /** The last room this guest lost access to, and why (shown on the room password screen) */
       lost: { roomId: string; reason: RoomAccessLossReason } | null;
@@ -137,6 +167,7 @@ export type AuthState =
 export type AuthEvent =
   | { type: "session"; session: SessionInfo }
   | { type: "sessionError" }
+  /** Logged in (or an invite created the account): GET /session again for the account */
   | { type: "loginSuccess" }
   /** A 401 or a refused socket. `roomId` is the room page we're on, if any. */
   | { type: "unauthorized"; roomId: string | null }
@@ -154,16 +185,20 @@ const without = (list: string[], item: string) =>
 export function authReducer(state: AuthState, event: AuthEvent): AuthState {
   switch (event.type) {
     case "session": {
-      const { authRequired, authenticated, guestRooms } = event.session;
+      const { authRequired, authenticated, guestRooms, user } = event.session;
       return {
         status: "ready",
         authRequired,
-        owner: !authRequired || authenticated,
+        user:
+          authenticated || !authRequired ? (user ?? OPEN_SESSION.user!) : null,
         guestRooms: guestRooms ?? [],
         forceLogin: false,
         lost: null,
       };
     }
+    case "loginSuccess":
+      // Fetch the session again, which brings the account
+      return { status: "loading" };
     case "sessionError":
       return { status: "error" };
     case "retry":
@@ -173,15 +208,13 @@ export function authReducer(state: AuthState, event: AuthEvent): AuthState {
     return state;
   }
   switch (event.type) {
-    case "loginSuccess":
-      return { ...state, authRequired: true, owner: true, forceLogin: false };
     case "unauthorized":
-      if (state.owner) {
-        // An owner's session ended (or the server now requires a password): back to the instance login
+      if (state.user) {
+        // The session ended (or the server now requires accounts): back to the login
         return {
           ...state,
           authRequired: true,
-          owner: false,
+          user: null,
           forceLogin: true,
         };
       }
@@ -200,7 +233,7 @@ export function authReducer(state: AuthState, event: AuthEvent): AuthState {
         lost: state.lost?.roomId === event.roomId ? null : state.lost,
       };
     case "roomAccessLost":
-      if (state.owner) {
+      if (state.user) {
         return state;
       }
       return {
@@ -213,15 +246,15 @@ export function authReducer(state: AuthState, event: AuthEvent): AuthState {
         ? state
         : { ...state, forceLogin: event.show };
     case "logout":
-      return { ...state, owner: false, forceLogin: true };
+      return { ...state, user: null, forceLogin: true };
   }
 }
 
-/** What to render for the current route: the app (as owner or guest), the instance login, or a room's password screen */
+/** What to render for the current route: the app (with an account or as a guest), the login, or a room's password screen */
 export type AuthView =
   | { kind: "loading" }
   | { kind: "error" }
-  | { kind: "app"; role: "owner" | "guest" }
+  | { kind: "app"; role: "account" | "guest" }
   | { kind: "login"; roomId: string | null }
   | { kind: "roomJoin"; roomId: string; lost: RoomAccessLossReason | null };
 
@@ -230,8 +263,8 @@ export function authView(state: AuthState, roomId: string | null): AuthView {
   if (state.status !== "ready") {
     return { kind: state.status };
   }
-  if (state.owner) {
-    return { kind: "app", role: "owner" };
+  if (state.user) {
+    return { kind: "app", role: "account" };
   }
   if (roomId && !state.forceLogin) {
     if (state.guestRooms.includes(roomId)) {
@@ -243,7 +276,7 @@ export function authView(state: AuthState, roomId: string | null): AuthView {
       lost: state.lost?.roomId === roomId ? state.lost.reason : null,
     };
   }
-  // Home, /create etc. are for owners only
+  // Home, /create etc. need an account
   return { kind: "login", roomId };
 }
 
@@ -314,6 +347,103 @@ export async function joinRoom(
   }
   return { result: "error" };
 }
+
+// --- Invites (accounts are created only through invite links) ---
+
+export type InviteCheck = "valid" | "used" | "expired" | "not_found" | "error";
+
+/** GET /invites/:token: whether the invite link still works */
+export async function checkInvite(token: string): Promise<InviteCheck> {
+  try {
+    const response = await apiFetch(
+      `/invites/${encodeURIComponent(token)}`,
+      undefined,
+      { ignoreUnauthorized: true },
+    );
+    if (response.ok) {
+      return "valid";
+    }
+    const error = (await response.json().catch(() => null))?.error;
+    if (error === "invite_used") {
+      return "used";
+    }
+    if (error === "invite_expired") {
+      return "expired";
+    }
+    return response.status === 404 ? "not_found" : "error";
+  } catch {
+    return "error";
+  }
+}
+
+export type InviteAcceptResult =
+  | "ok"
+  | "invalid_username"
+  | "invalid_password"
+  | "username_taken"
+  | "used"
+  | "expired"
+  | "not_found"
+  | "rate_limited"
+  | "error";
+
+/** POST /invites/:token/accept: creates the account and signs it in (httpOnly session cookie) */
+export async function acceptInvite(
+  token: string,
+  username: string,
+  password: string,
+): Promise<InviteAcceptResult> {
+  let response: Response;
+  try {
+    response = await apiFetch(
+      `/invites/${encodeURIComponent(token)}/accept`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      },
+      { ignoreUnauthorized: true },
+    );
+  } catch {
+    return "error";
+  }
+  if (response.ok) {
+    return "ok";
+  }
+  if (response.status === 429) {
+    return "rate_limited";
+  }
+  const error = (await response.json().catch(() => null))?.error;
+  switch (error) {
+    case "invalid_username":
+    case "invalid_password":
+    case "username_taken":
+      return error;
+    case "invite_used":
+      return "used";
+    case "invite_expired":
+      return "expired";
+    case "invite_not_found":
+      return "not_found";
+  }
+  return "error";
+}
+
+/** Platform owner: POST /admin/invites. Returns the link to share (built for this page's origin). */
+export async function createInviteLink(
+  origin: string = window.location.origin,
+): Promise<{ url: string; expiresAt: number }> {
+  const response = await apiFetch("/admin/invites", { method: "POST" });
+  if (!response.ok) {
+    throw new Error(`Couldn't create an invite (${response.status})`);
+  }
+  const data = (await response.json()) as { token: string; expiresAt: number };
+  return { url: `${origin}/invite/${data.token}`, expiresAt: data.expiresAt };
+}
+
+/** Usernames: 3–32 of letters, digits, _ . - (mirrors server/utils/users.ts) */
+export const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+export const PASSWORD_MIN = 8;
 
 /**
  * Reads a room password from a "#pw=..." link fragment (the fragment never reaches the server) and removes it from

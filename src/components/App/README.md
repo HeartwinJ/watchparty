@@ -29,27 +29,38 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   match `server/room.ts` exactly. Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
   never emit raw strings. Child components get `cmd` (or one function from it), not the socket.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
-  sends owners to the instance login and guests to the room password screen. `useAuth().role` is `"owner"` or
-  `"guest"` (a guest has access to this room only). Guests can do everything in the room except manage it: no
-  room-wide settings, room password or "Remove from room" (the server refuses those commands too), no Home link,
-  "Leave room" or "Log out". `kicked` and `REC:accessRevoked` call `useAuth().roomAccessLost(roomId, reason)` for
-  guests (owners who are kicked go to `/`).
+  sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
+  or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.
+  Guests get no Home link, "Leave room" or "Log out". `kicked` (also `connect_error: "kicked"`) and
+  `REC:accessRevoked` call `useAuth().roomAccessLost(roomId, reason)` for guests; a kicked account gets a toast and
+  goes to `/`.
+- **Host and room controls**: `state.roomHost` is the latest `REC:roomHost {isHost, canControl}` (sent on connect and
+  after every host change; null until it arrives). `canControlRoom(state)` (`roomState.ts`) gates the room controls:
+  room-wide settings, room password, "Remove from room", call moderation, rename and Delete room. Only the room's
+  host and the platform owner have them; the server refuses those commands from anyone else too. Roster entries
+  carry `isAccount` and `isHost`: People shows a crown badge on the host (only when `authRequired`), and the person
+  menu of a signed-in person has "Make host" (`room.cmd.transferHost(clientId)`), which posts a `hostTransfer` chat
+  line ("made Alex the host").
+- **Guest name prompt** (`shell/GuestNamePrompt.tsx`): an anonymous guest is asked once per device for a display
+  name (a modal that can't be dismissed, prefilled with the current random name, with a shuffle button). The answer is
+  sent with `CMD:name` and stored like any rename; `localStorage["watchparty-name-confirmed"]` stops it showing
+  again. Signed-in people start with their username.
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
   `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
   the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop sharing").
-- **Deleting the room** (owners): ⋯ menu → "Delete room" → `DeleteRoomModal` (`components/DeleteRoomModal/`) →
-  `room.cmd.deleteRoom()`. `REC:roomDeleted {by}` removes the room from this device's recent rooms; the owner who
+- **Deleting the room** (host): ⋯ menu → "Delete room" → `DeleteRoomModal` (`components/DeleteRoomModal/`) →
+  `room.cmd.deleteRoom()`. `REC:roomDeleted {by}` removes the room from this device's recent rooms; the person who
   deleted it goes Home, everyone else gets `state.roomDeleted` and `App` renders `StatusPage/RoomDeleted` instead of
   the room. Home's recent rooms have the same delete (× → modal → `deleteRoom()` in `utils/rooms.ts`,
-  `DELETE /rooms/:roomId`).
+  `DELETE /rooms/:roomId`; a 403 means someone else hosts it: `NotRoomHostError`).
 - **Chat lines without a person** (`id: ""`, `isPersonlessLine`): the server's `nowPlaying` lines for automatic video
   changes ("Now playing Spring (from the queue)", "… (next episode)"). `Chat` and `ChatOverlay` show them without a
   name, avatar or reaction button.
-- **Room password**: `state.roomAccess` is the latest `REC:roomAccess` (`{enabled, password?}`; only owners ever get
-  `password`, null until it arrives). Owners change it with `room.cmd.setRoomPassword({action: "regenerate"} |
+- **Room password**: `state.roomAccess` is the latest `REC:roomAccess` (`{enabled, password?}`; only the host and the
+  platform owner ever get `password`, null until it arrives). They change it with `room.cmd.setRoomPassword({action: "regenerate"} |
 {action: "set", password} | {action: "enable", enabled})` and remove people with `room.cmd.kickUser(clientId)`.
   The invite UI (`shell/invite.ts`: `inviteLink()`, `inviteLinkWithPassword(pw)` → `/watch/<room>#pw=<pw>`,
-  `roomPassword(access)`) offers "Copy invite link" and, for owners while a password is required, "Copy link with
+  `roomPassword(access)`) offers "Copy invite link" and, for the host while a password is required, "Copy link with
   password" (top bar Invite menu and the People panel).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
@@ -78,11 +89,11 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                 |
 | `shell/SidePanels.tsx`                    | Chat / Queue / People tabs (shared by the sidebar and the bottom sheet), unread badge                               |
 | `shell/QueuePanel.tsx`                    | Now playing + playlist: drag to reorder, play now/next, move, remove, empty state                                   |
-| `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, owners: call moderation, "Remove from room" |
+| `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, host: crown, Make host, moderation, removal |
 | `shell/SidebarResize.tsx`                 | Drag/keyboard resize of the desktop sidebar (`sidebarWidth.ts`: clamp + localStorage)                               |
 | `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                               |
 | `shell/NowPlayingStrip.tsx`               | Phone: title + "Change" under the video                                                                             |
-| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (owners: title, ready check, auto-sync, next-episode, skip intro, room password)    |
+| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, ready check, auto-sync, next-episode, skip intro, room password)      |
 | `shell/shortcuts.ts`                      | `/` opens the picker; `wp:show-shortcuts` event for the shortcuts overlay                                           |
 | `shell/invite.ts`, `roomInfo.ts`          | Invite links (+ `#pw=`), copy + toast; short media titles, per-person playback state                                |
 | `shell/roomSettingsForm.ts`               | Pure helpers for the settings form (title, next-episode seconds, room password, skip intro chips/custom)            |
@@ -112,7 +123,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                  |
 | `call/`                                   | Voice/video call: `useCall`, `CallControl` (top bar), `CallPanel`, `VideoTiles`, transport, pure logic (see below)  |
 | `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                            |
-| `roomRoles.test.tsx`                      | Owner vs guest room page: settings, room password, remove person, invite links                                      |
+| `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                               |
 
 ## Room shell
 
@@ -136,7 +147,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   `roomSettingsForm.ts` has `skipIntroToSend`/`skipIntroChip`. `roomDisplayName(roomId, title)` names the room in the top bar,
   the tab title and recent rooms. Ready check and the next-episode card read `state.roomSettings` directly.
   The "Everyone in this room" section (and its `RoomPasswordSettings`: masked password with show/copy, Regenerate,
-  Set your own, "Require a password" switch) is only rendered for owners; guests see a note (plus the current skip
+  Set your own, "Require a password" switch) is only rendered for the room's host (`canControlRoom`); everyone else sees a note (plus the current skip
   intro, read-only).
 
 ## Source picker (`picker/`)
@@ -400,7 +411,7 @@ ffsubsync-style: line the selected subtitle track up with the speech in the audi
   closes (reopening shows the progress again); Cancel or a new video stops it. The outcome ("Subtitles synced: +2.35 s", "Couldn't find a confident match, offset unchanged" or the
   error) is a toast and also stays under "Auto-sync" in the menu for 15 s (`state.subtitleSyncOutcome`), because toasts
   don't show in element fullscreen; room auto-sync results land there too.
-- **Room auto-sync** (`roomSettings.autoSyncSubtitles`, owners, default off): whenever a subtitle with cues is
+- **Room auto-sync** (`roomSettings.autoSyncSubtitles`, host, default off): whenever a subtitle with cues is
   selected (a room subtitle via `REC:subtitle`/`REC:host`, picking a track in the menu, or the setting turning on),
   `useSubtitleSync.evaluate()` waits for the cues (up to 20 s) and, if this device can compute it, sends a claim
   after a random 0–1.5 s. **The server picks the first claim** (`server/subtitleAutoSync.ts`), so exactly one device
@@ -423,7 +434,7 @@ Voice, plus an optional camera (see **Camera** below).
   per-device prefs (`pushToTalk`, `ducking`). We're `joined` once the server lists us with our session; a state
   without us while `joined` means we're out (timed out, removed, another tab).
 - **`useCall`** (`room.call`): `join()`, `leave()`, `toggleMute()`/`setMuted()`, `pttDown()`/`pttUp()`,
-  `setDevice(id)`, `setDucking()`/`setPushToTalk()`, `moderate(clientId, "mute"|"camera"|"remove")` (owners),
+  `setDevice(id)`, `setDucking()`/`setPushToTalk()`, `moderate(clientId, "mute"|"camera"|"remove")` (host),
   `startPreview()`/`stopPreview()` (the pre-join panel opens the mic for the level meter; joining reuses that track),
   `getLevel()`, plus the camera API (see **Camera**) and device lists/checks. Socket handlers `onState`/`onSignal`/`onModerated`/`onConnect`/`onDisconnect` are wired in `useRoom`.
   Media lives in a mutable session, not in React state.
@@ -459,9 +470,9 @@ Voice, plus an optional camera (see **Camera** below).
   room change sends `leave` (layout effect, before the socket closes).
 - **UI**: `CallControl` in the top bar ("Voice" + call avatars with speaking rings; when joined a mic button, a camera
   button on desktop, and a warning dot while reconnecting) opens `CallPanel` (popover; bottom drawer on phones): members (speaking ring, muted
-  icon, "Reconnecting…", owners' ⋯ Mute in call / Turn off camera / Remove from call), mic picker + live level, "Headphones
+  icon, "Reconnecting…", the host's ⋯ Mute in call / Turn off camera / Remove from call), mic picker + live level, "Headphones
   recommended", Join (joining times out after 8 s), and in the call: ducking and push-to-talk switches, Mute, Leave call. The People panel shows a
-  headset / muted-mic icon per call member and the speaking ring; owners' person menu has "Mute in call", "Turn off
+  headset / muted-mic icon per call member and the speaking ring; the host's person menu has "Mute in call", "Turn off
   camera" and "Remove from call". `REC:callModerated` toasts "Alex muted you…" (you mute yourself) or "…removed you from the voice call".
 - **Camera** (`video.ts`, `videoStreams.ts`): off by default. `room.call.setCamera(on)` / `toggleCamera()` (V, the
   desktop top-bar camera button, the call panel) open `openCamera()` (720p ideal, the remembered `wp-call-camera` or the
@@ -471,7 +482,7 @@ Voice, plus an optional camera (see **Camera** below).
   device switches (`setCameraDevice`) are `replaceTrack` on the video sender every connection has from the start, so
   the camera never renegotiates. Errors (`cameraError`, `CAMERA_ERROR_TEXT`) show in the
   panel and as a toast and never block joining with audio. `devicechange`/`ended` turn the camera off with a toast. A
-  socket reconnect keeps the camera; a reload rejoins with it off. An owner's "Turn off camera"
+  socket reconnect keeps the camera; a reload rejoins with it off. The host's "Turn off camera"
   (`REC:callModerated {action: "camera"}`) turns it off with a toast.
 - **Video only to viewers showing the tiles** (`wantsVideo`): a viewer wants video while the tiles show: not hidden
   (`tilesHidden`), the strip not collapsed (`tilesCollapsed`, in `state.call` so the call knows; saved with the strip

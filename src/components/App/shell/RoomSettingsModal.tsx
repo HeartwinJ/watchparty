@@ -19,7 +19,7 @@ import {
   IconPencil,
   IconRefresh,
 } from "@tabler/icons-react";
-import { useAuth } from "../../AuthGate/AuthGate";
+import { canControlRoom } from "../roomState";
 import { copyText } from "./invite";
 import { isClientTranscodeSupported } from "../../../utils/clientTranscode";
 import {
@@ -53,8 +53,8 @@ import styles from "./Shell.module.css";
 
 /**
  * Room settings. "On this device" settings apply immediately and are stored per device. "Everyone in this room"
- * (title, ready check, next-episode offset, room password) is for owners only: it's sent with CMD:roomSettings /
- * CMD:roomPassword and applies for everyone right away. Guests only see a note.
+ * (title, ready check, next-episode offset, room password) is for the host only: it's sent with CMD:roomSettings /
+ * CMD:roomPassword and applies for everyone right away. Everyone else only sees a note.
  */
 export const RoomSettingsModal = ({
   room,
@@ -64,7 +64,6 @@ export const RoomSettingsModal = ({
   roomId: string;
 }) => {
   const ui = useRoomUi();
-  const { role } = useAuth();
   const { state } = room;
   // On phones the modal is a bottom sheet
   const isPhone = useMediaQuery("(max-width: 768px)", false, {
@@ -129,13 +128,13 @@ export const RoomSettingsModal = ({
         )}
       </div>
 
-      {role === "owner" ? (
+      {canControlRoom(state) ? (
         <RoomWideSettings room={room} roomId={roomId} />
       ) : (
         <div className={styles.settingsSection}>
           <div className={styles.sectionLabelFlat}>Everyone in this room</div>
           <p className={styles.settingsNote}>
-            Only the room's owner can change the title, the ready check, the
+            Only the room's host can change the title, the ready check, the
             next-episode card, skip intro and the room password.
           </p>
           <p className={styles.settingsNote}>
@@ -375,7 +374,7 @@ export const SkipIntroSetting = ({
 };
 
 /**
- * The room password (owners only): masked with a reveal toggle, copy, regenerate, set your own, and on/off. A new
+ * The room password (host only): masked with a reveal toggle, copy, regenerate, set your own, and on/off. A new
  * password or turning it on signs every guest out (the server revokes their access).
  */
 export const RoomPasswordSettings = ({ room }: { room: Room }) => {
@@ -413,7 +412,7 @@ export const RoomPasswordSettings = ({ room }: { room: Room }) => {
         label="Require a password"
         description={
           access.enabled
-            ? "Guests with the link type this password once. You never need it."
+            ? "Guests without an account type this password once. Signed-in people never need it."
             : "Anyone with the link can join. Turning this on signs out guests who joined without it."
         }
         checked={access.enabled}

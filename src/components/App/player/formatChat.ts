@@ -34,6 +34,8 @@ export function describeChatCommand(
   cmd: string,
   msg: string | undefined,
   mediaName: (url?: string) => string = (u) => u ?? "",
+  /** A person's display name by clientId (hostTransfer names the new host) */
+  nameOf: (clientId: string) => string | undefined = () => undefined,
 ): string | undefined {
   switch (cmd) {
     case "host": {
@@ -79,6 +81,9 @@ export function describeChatCommand(
       return describeRoomSettingsChange(msg);
     case "nowPlaying":
       return describeNowPlaying(msg, mediaName);
+    case "hostTransfer":
+      // msg is the new host's clientId
+      return msg ? `made ${nameOf(msg) || "someone"} the host` : undefined;
     case "roomPassword":
       // msg is what changed, never the password itself
       return msg === "changed"

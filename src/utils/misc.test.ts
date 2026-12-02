@@ -68,8 +68,26 @@ describe("rooms", () => {
     ]);
     apiFetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
     expect(await rooms.deleteRoom("x")).toBe(true);
-    apiFetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    apiFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
     expect(await rooms.deleteRoom("x")).toBe(false);
+    apiFetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(rooms.deleteRoom("x")).rejects.toBeInstanceOf(
+      rooms.NotRoomHostError,
+    );
+  });
+
+  it("createRoom throws RoomLimitError when the account hosts too many rooms", async () => {
+    apiFetch.mockResolvedValue(
+      new Response(JSON.stringify({ error: "room_limit", limit: 3 }), {
+        status: 403,
+      }),
+    );
+    const error = await rooms.createRoom().catch((e) => e);
+    expect(error).toBeInstanceOf(rooms.RoomLimitError);
+    expect(error.limit).toBe(3);
+    expect(error.message).toBe(
+      "You already host 3 rooms, the most you can. Delete one to start another.",
+    );
   });
 
   it("names rooms by title, else readably", () => {

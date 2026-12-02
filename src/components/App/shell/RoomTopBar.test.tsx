@@ -18,7 +18,8 @@ vi.mock("../../../router", async (importOriginal) => ({
 }));
 
 const { RoomTopBar } = await import("./RoomTopBar");
-const { fakeRoom, renderUi } = await import("../../../test/renderRoom");
+const { fakeRoom, hostState, renderUi } =
+  await import("../../../test/renderRoom");
 const { useRoomUi } = await import("../ui/RoomUi");
 
 const writeText = vi.fn(async (_t: string) => {});
@@ -50,6 +51,7 @@ function setup(
   const room = fakeRoom({
     participants: [{ id: "me" }, { id: "bob" }],
     nameMap: { me: "Sam", bob: "Bob" },
+    ...hostState(opts.role),
     ...over,
   });
   const logout = vi.fn(async () => {});

@@ -14,7 +14,8 @@ vi.mock("../../../utils/generateName", () => ({
 }));
 
 const { PeoplePanel } = await import("./PeoplePanel");
-const { fakeRoom, renderUi } = await import("../../../test/renderRoom");
+const { fakeRoom, hostState, renderUi } =
+  await import("../../../test/renderRoom");
 const { initialCallState } = await import("../call/callReducer");
 
 const writeText = vi.fn(async (_t: string) => {});
@@ -48,6 +49,7 @@ function setup(
     participants: [{ id: "bob" }, { id: "me" }],
     nameMap: { me: "Sam", bob: "Bob" },
     myName: "Sam",
+    ...hostState(role),
     ...over,
   });
   room.player.hasDuration.mockReturnValue(player.hasDuration ?? false);

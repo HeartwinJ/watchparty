@@ -49,7 +49,7 @@ export const RoomJoinScreen = ({
   /** From a "#pw=" link (already removed from the address bar) */
   linkPassword?: string;
   onJoined: () => void;
-  /** "Owner? Log in": switch to the instance login */
+  /** "Have an account? Log in": switch to the login */
   onOwnerLogin: () => void;
 }) => {
   const [phase, setPhase] = useState<Phase>(
@@ -154,7 +154,7 @@ export const RoomJoinScreen = ({
 
   const ownerLink = (
     <button type="button" className={styles.linkButton} onClick={onOwnerLogin}>
-      Owner? Log in
+      Have an account? Log in
     </button>
   );
 
@@ -176,7 +176,7 @@ export const RoomJoinScreen = ({
         actions={ownerLink}
       >
         <p className={statusStyles.text}>
-          Ask the owner if you think this was a mistake.
+          Ask the host if you think this was a mistake.
         </p>
       </StatusPage>
     );

@@ -54,12 +54,14 @@ const typeAndJoin = (pw: string) => {
 };
 
 describe("RoomJoinScreen", () => {
-  it("says the room doesn't exist (and offers the owner login)", async () => {
+  it("says the room doesn't exist (and offers the account login)", async () => {
     fetchRoomInfo.mockResolvedValue(null);
     renderScreen();
     expect(screen.getByText("Opening the room…")).toBeTruthy();
     await screen.findByText("Room not found");
-    fireEvent.click(screen.getByRole("button", { name: "Owner? Log in" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Have an account? Log in" }),
+    );
     expect(onOwnerLogin).toHaveBeenCalled();
   });
 

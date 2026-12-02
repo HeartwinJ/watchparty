@@ -53,7 +53,12 @@ export function ChatOverlay(props: {
           ? "You"
           : props.nameMap[m.id] || "Someone";
       const text = m.cmd
-        ? describeChatCommand(m.cmd, m.msg, props.mediaName)
+        ? describeChatCommand(
+            m.cmd,
+            m.msg,
+            props.mediaName,
+            (id) => props.nameMap[id],
+          )
         : m.msg;
       if (!text) {
         continue;

@@ -11,6 +11,7 @@ import {
 import {
   IconArrowsShuffle,
   IconCopy,
+  IconCrown,
   IconDots,
   IconFile,
   IconHeadset,
@@ -23,6 +24,7 @@ import {
   IconUserX,
 } from "@tabler/icons-react";
 import { useAuth } from "../../AuthGate/AuthGate";
+import { canControlRoom } from "../roomState";
 import { generateName } from "../../../utils/generateName";
 import { isFileShare } from "../../../utils/utils";
 import { UserAvatar } from "../../Avatar/Avatar";
@@ -39,13 +41,15 @@ import styles from "./Shell.module.css";
 const NAME_MAX = 50;
 
 /**
- * Invite box, then everyone in the room with their sharing and playback state. You can rename yourself here, and
- * owners can remove people (a removed guest loses access to the room).
+ * Invite box, then everyone in the room with their sharing and playback state. You can rename yourself here; the
+ * host (and the platform owner) can remove people (they lose access to the room) and make a signed-in person the
+ * host.
  */
 export const PeoplePanel = ({ room }: { room: Room }) => {
   const { state, clientId, player } = room;
-  const isOwner = useAuth().role === "owner";
-  const password = isOwner ? roomPassword(state.roomAccess) : undefined;
+  const { authRequired } = useAuth();
+  const canControl = canControlRoom(state);
+  const password = canControl ? roomPassword(state.roomAccess) : undefined;
   const hasMedia = Boolean(state.roomMedia);
   const hasDuration = player.hasDuration();
   const referenceTs = hasDuration ? player.getLeaderTime() : undefined;
@@ -148,6 +152,13 @@ export const PeoplePanel = ({ room }: { room: Room }) => {
                   <div className={styles.personName}>
                     <span className={styles.ellipsis}>{name}</span>
                     {isMe && <small> (you)</small>}
+                    {/* In open mode everyone is the same account, so nobody stands out as the host */}
+                    {authRequired && p.isHost && (
+                      <span className={styles.hostBadge} title="Room host">
+                        <IconCrown size={12} aria-hidden="true" />
+                        Host
+                      </span>
+                    )}
                   </div>
                   <div className={styles.personState}>
                     <span
@@ -197,10 +208,15 @@ export const PeoplePanel = ({ room }: { room: Room }) => {
                   </Tooltip>
                 )}
                 {isMe && <EditName room={room} />}
-                {!isMe && isOwner && (
+                {!isMe && canControl && (
                   <PersonMenu
                     name={name}
                     onKick={() => room.cmd.kickUser(p.id)}
+                    onMakeHost={
+                      p.isAccount && !p.isHost
+                        ? () => room.cmd.transferHost(p.id)
+                        : undefined
+                    }
                     call={
                       member
                         ? {
@@ -224,14 +240,17 @@ export const PeoplePanel = ({ room }: { room: Room }) => {
   );
 };
 
-/** Owners: actions on someone else (mute in / remove from the voice call, remove from the room) */
+/** The host: actions on someone else (make host, mute in / remove from the voice call, remove from the room) */
 const PersonMenu = ({
   name,
   onKick,
+  onMakeHost,
   call,
 }: {
   name: string;
   onKick: () => void;
+  /** Set for signed-in people who aren't the host */
+  onMakeHost?: () => void;
   /** Set while they're in the voice call */
   call?: {
     muted: boolean;
@@ -253,6 +272,17 @@ const PersonMenu = ({
       </ActionIcon>
     </Menu.Target>
     <Menu.Dropdown>
+      {onMakeHost && (
+        <>
+          <Menu.Item leftSection={<IconCrown size={16} />} onClick={onMakeHost}>
+            Make host
+            <div className={styles.menuHint}>
+              They get the room controls instead of you
+            </div>
+          </Menu.Item>
+          <Menu.Divider />
+        </>
+      )}
       {call && (
         <>
           <Menu.Item
@@ -288,7 +318,7 @@ const PersonMenu = ({
       >
         Remove from room
         <div className={styles.menuHint}>
-          Guests can't come back until you change the password
+          They can't come back until you change the password
         </div>
       </Menu.Item>
     </Menu.Dropdown>

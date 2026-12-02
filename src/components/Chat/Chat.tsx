@@ -243,7 +243,14 @@ export class Chat extends React.Component<ChatProps> {
       return `set the playback rate to ${msg === "0" ? "auto" : `${msg}x`}`;
     }
     // Newer commands (e.g. subtitleOffset) are described by the player's helper
-    return describeChatCommand(cmd, msg, this.props.getMediaDisplayName) ?? cmd;
+    return (
+      describeChatCommand(
+        cmd,
+        msg,
+        this.props.getMediaDisplayName,
+        (id) => this.props.nameMap[id],
+      ) ?? cmd
+    );
   };
 
   addEmoji = (emoji: any) => {

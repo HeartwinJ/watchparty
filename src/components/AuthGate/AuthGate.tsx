@@ -7,8 +7,13 @@ import React, {
   useReducer,
   useState,
 } from "react";
-import { Button, Loader, PasswordInput } from "@mantine/core";
-import { IconAlertTriangle, IconClock, IconLock } from "@tabler/icons-react";
+import { Button, Loader, PasswordInput, TextInput } from "@mantine/core";
+import {
+  IconAlertTriangle,
+  IconClock,
+  IconLock,
+  IconUser,
+} from "@tabler/icons-react";
 import { onUnauthorized } from "../../utils/api";
 import {
   authReducer,
@@ -21,19 +26,25 @@ import {
   type LoginResult,
   type RoomAccessLossReason,
 } from "../../utils/auth";
-import { matchRoute, useRoute } from "../../router";
+import { matchRoute, navigate, useRoute } from "../../router";
 import { StatusPage, statusStyles } from "../StatusPage/StatusPage";
 import { formatCountdown, useCountdown } from "./countdown";
 import { RoomJoinScreen } from "./RoomJoinScreen";
+import { InvitePage } from "./InvitePage";
 import styles from "./AuthGate.module.css";
 
 export { formatCountdown };
 
 interface AuthContextValue {
-  // Whether this server requires the instance password (controls whether "Log out" is shown)
+  // Whether this server requires accounts (controls whether "Log out" is shown)
   authRequired: boolean;
-  /** Owner: instance session (or auth off), can do everything. Guest: has access to this one room only. */
-  role: "owner" | "guest";
+  /**
+   * Account: signed in (or auth off), can use Home, history and create rooms. Guest: anonymous, has access to this
+   * one room only. Room controls depend on the room's host (REC:roomHost), not on this.
+   */
+  role: "account" | "guest";
+  /** The signed-in account (in open mode, a synthetic platform owner); null for guests */
+  user: SessionUser | null;
   logout: () => Promise<void>;
   /** The server took this guest's access to the room away (kicked, password changed) */
   roomAccessLost: (roomId: string, reason: RoomAccessLossReason) => void;
@@ -41,7 +52,8 @@ interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue>({
   authRequired: false,
-  role: "owner",
+  role: "account",
+  user: null,
   logout: async () => {},
   roomAccessLost: () => {},
 });
@@ -69,8 +81,8 @@ export function resetLinkPassword() {
 }
 
 /**
- * Checks GET /session on load. Owners see the app; on a room page, guests of that room see the room and anyone else
- * sees the room password screen; every other page needs the instance login.
+ * Checks GET /session on load. Accounts see the app; on a room page, guests of that room see the room and anyone else
+ * sees the room password screen; /invite/:token is open to everyone; every other page needs the login.
  */
 export const AuthGate = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(authReducer, initialAuthState);
@@ -119,11 +131,25 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
 
   const view = authView(state, roomId);
   const authRequired = state.status === "ready" && state.authRequired;
-  const role = view.kind === "app" ? view.role : "owner";
+  const role = view.kind === "app" ? view.role : "account";
+  const user = state.status === "ready" ? state.user : null;
   const context = useMemo(
-    () => ({ authRequired, role, logout: doLogout, roomAccessLost }),
-    [authRequired, role, doLogout, roomAccessLost],
+    () => ({ authRequired, role, user, logout: doLogout, roomAccessLost }),
+    [authRequired, role, user, doLogout, roomAccessLost],
   );
+
+  if (route.name === "invite") {
+    // Open to everyone: creating the account signs it in
+    return (
+      <InvitePage
+        token={route.token}
+        onDone={() => {
+          navigate("/", { replace: true });
+          dispatch({ type: "loginSuccess" });
+        }}
+      />
+    );
+  }
 
   switch (view.kind) {
     case "loading":
@@ -184,11 +210,12 @@ const errorMessages: Record<
   Exclude<LoginResult, "ok" | "rate_limited">,
   string
 > = {
-  invalid_password: "Wrong password. Try again.",
+  invalid_credentials: "Wrong username or password. Try again.",
+  disabled: "This account is disabled. Ask the owner of this instance.",
   error: "Couldn't log in. Check your connection and try again.",
 };
 
-/** The instance password form: inline errors with a shake, and a countdown after too many attempts (429). */
+/** The account login form: inline errors with a shake, and a countdown after too many attempts (429). */
 export const LoginScreen = ({
   onSuccess,
   onUseRoomPassword,
@@ -197,6 +224,7 @@ export const LoginScreen = ({
   /** On a room page: go back to the room password screen */
   onUseRoomPassword?: () => void;
 }) => {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,15 +232,19 @@ export const LoginScreen = ({
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const secondsLeft = useCountdown(lockedUntil);
   const locked = secondsLeft > 0;
+  const ready = Boolean(username.trim() && password);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!password || submitting || locked) {
+    if (!ready || submitting || locked) {
       return;
     }
     setSubmitting(true);
     setError(null);
-    const { result, retryAfterSec } = await loginWithDetails(password);
+    const { result, retryAfterSec } = await loginWithDetails(
+      username.trim(),
+      password,
+    );
     setSubmitting(false);
     if (result === "ok") {
       onSuccess();
@@ -228,13 +260,30 @@ export const LoginScreen = ({
     <StatusPage glow brand>
       <h1 className={statusStyles.title}>Welcome back</h1>
       <p className={statusStyles.text}>
-        This is a private instance. Enter the password to continue.
+        This is a private instance. Log in with your account.
       </p>
       <form className={styles.form} onSubmit={onSubmit} noValidate>
         <div
           key={shakeKey}
           className={shakeKey ? statusStyles.shake : undefined}
         >
+          <TextInput
+            label="Username"
+            placeholder="Username"
+            size="md"
+            mb="sm"
+            leftSection={<IconUser size={16} />}
+            value={username}
+            onChange={(e) => {
+              setUsername(e.currentTarget.value);
+              setError(null);
+            }}
+            disabled={locked}
+            autoFocus
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
           <PasswordInput
             label="Password"
             placeholder="Password"
@@ -247,7 +296,6 @@ export const LoginScreen = ({
             }}
             error={error}
             disabled={locked}
-            autoFocus
             autoComplete="current-password"
             visibilityToggleButtonProps={{
               "aria-label": "Show or hide password",
@@ -277,9 +325,9 @@ export const LoginScreen = ({
           size="md"
           fullWidth
           loading={submitting}
-          disabled={!password || locked}
+          disabled={!ready || locked}
         >
-          Continue
+          Log in
         </Button>
         {onUseRoomPassword && (
           <div className={styles.switchRow}>
