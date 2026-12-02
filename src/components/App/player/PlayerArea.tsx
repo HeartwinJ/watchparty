@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, Loader } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import {
@@ -35,6 +36,9 @@ import { SubtitleCues } from "./SubtitleCues";
 import { usePlaybackState } from "./usePlaybackState";
 import { useSubtitleStyle } from "./useSubtitleStyle";
 import { useTextTracks } from "./useTextTracks";
+import { useDocumentPip } from "./useDocumentPip";
+import { PipView } from "./PipView";
+import { cuesAlwaysNative } from "./documentPip";
 import styles from "./Player.module.css";
 import { inCall } from "../call/callReducer";
 import { VideoTiles } from "../call/VideoTiles";
@@ -91,6 +95,48 @@ export const PlayerArea = ({ room }: { room: Room }) => {
     state.loading,
   ]);
 
+  // Picture-in-picture with subtitles (documentPip.ts): Document PiP moves the <video> and our cues into a small
+  // window; the native PiP (and iOS native fullscreen) only shows the browser's own captions, so the selected track is
+  // "showing" while the video is there, and always in Firefox, whose PiP has no events (its in-page cues are hidden
+  // with ::cue)
+  const docPip = useDocumentPip({
+    getVideo: getVideoEl,
+    exitFullscreen: async () => {
+      if (player.isFullscreen()) {
+        await player.toggleFullscreen();
+      }
+    },
+    onMediaEvent: () => player.html().boost?.refresh(),
+  });
+  const [nativePresenting, setNativePresenting] = useState(false);
+  const [alwaysNativeCues] = useState(() => cuesAlwaysNative());
+  useEffect(() => {
+    const video = getVideoEl() as
+      (HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }) | null;
+    if (!video) {
+      return;
+    }
+    const update = () =>
+      setNativePresenting(
+        (document as { pictureInPictureElement?: Element | null })
+          .pictureInPictureElement === video ||
+          Boolean(video.webkitDisplayingFullscreen),
+      );
+    const events = [
+      "enterpictureinpicture",
+      "leavepictureinpicture",
+      "webkitbeginfullscreen",
+      "webkitendfullscreen",
+    ];
+    update();
+    events.forEach((e) => video.addEventListener(e, update));
+    return () => events.forEach((e) => video.removeEventListener(e, update));
+  }, [getVideoEl]);
+  const nativeCues = nativePresenting || alwaysNativeCues;
+  useEffect(() => {
+    player.html().setNativeCues(nativeCues);
+  }, [player, nativeCues]);
+
   const idleRef = useRef<IdleTimer | null>(null);
   if (!idleRef.current) {
     idleRef.current = new IdleTimer(setIdle);
@@ -116,6 +162,16 @@ export const PlayerArea = ({ room }: { room: Room }) => {
     [idleTimer, hovering],
   );
   const playerWidth = useElementWidth(container);
+
+  // The PiP window goes away with the video (YouTube can't be in it) and when the page goes fullscreen
+  const pipWindow = docPip.window;
+  const closePip = docPip.close;
+  const nativeMedia = player.usingNative();
+  useEffect(() => {
+    if (pipWindow && (!hasMedia || !nativeMedia || fullscreen)) {
+      closePip();
+    }
+  }, [pipWindow, closePip, hasMedia, nativeMedia, fullscreen]);
 
   // Register the container as the fullscreen target and track fullscreen changes
   useEffect(() => {
@@ -523,9 +579,11 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         onCanPlay={() => player.setWaiting(false)}
         onEmptied={() => player.setWaiting(false)}
         playsInline
+        data-native-cues={alwaysNativeCues ? "hidden" : undefined}
       />
 
-      {native && (
+      {/* Not while the browser draws them (native PiP) or they're in the PiP window */}
+      {native && !nativePresenting && !pipWindow && (
         <SubtitleCues
           track={tracks.active}
           getMedia={getVideoEl}
@@ -636,6 +694,31 @@ export const PlayerArea = ({ room }: { room: Room }) => {
               </div>
             )}
           </div>
+        )}
+
+      {pipWindow && hasMedia && (
+        <div className={styles.center}>
+          <div className={styles.emptyCard}>
+            <h3>Playing in picture-in-picture</h3>
+            <Button variant="light" onClick={closePip}>
+              Back to tab
+            </Button>
+          </div>
+        </div>
+      )}
+      {pipWindow &&
+        createPortal(
+          <PipView
+            room={room}
+            attach={docPip.attach}
+            tracks={tracks}
+            subtitleStyle={subtitleStyle}
+            playback={playback}
+            osd={osd}
+            onTogglePlay={togglePlay}
+            onBackToTab={closePip}
+          />,
+          pipWindow.document.body,
         )}
 
       {buffering && (
@@ -755,6 +838,14 @@ export const PlayerArea = ({ room }: { room: Room }) => {
           setSubtitleStyle={setSubtitleStyle}
           onTogglePlay={togglePlay}
           onHoverChange={setHovering}
+          pip={
+            docPip.supported
+              ? {
+                  open: Boolean(pipWindow),
+                  toggle: () => (pipWindow ? closePip() : docPip.open()),
+                }
+              : undefined
+          }
           chatPanel={
             panelAllowed
               ? {

@@ -1,0 +1,77 @@
+/*
+ * The Document Picture-in-Picture window (PipView.tsx). The root also has Player.module.css's .player (stage
+ * background, container queries for the subtitle size, data-idle hiding the controls).
+ */
+
+.root {
+  position: fixed;
+  /* Subtitles take a larger share of the small window's width than in the page */
+  --wp-sub-vw: 4.2cqw;
+}
+
+/* The <video> is moved in here (it keeps Player.module.css's .media: absolute, fills the window) */
+.slot {
+  position: absolute;
+  inset: 0;
+}
+
+.bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--wp-sp-5) var(--wp-sp-2) var(--wp-sp-2);
+  background: var(--wp-video-scrim);
+  z-index: var(--wp-z-controls);
+  transition: opacity var(--wp-dur-slow) var(--wp-ease);
+}
+
+.root[data-idle="true"] .bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.root[data-idle="true"] {
+  cursor: none;
+}
+
+/* The sync state, read-only (the page's pill has the popover) */
+.sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--wp-sp-2);
+  font-size: var(--wp-fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wp-success);
+}
+
+.dot[data-tone="warning"] {
+  background: var(--wp-warning);
+}
+
+.dot[data-tone="danger"] {
+  background: var(--wp-danger);
+}
+
+/* The subtitle list: Player.module.css's .menu, anchored above the bar and fitted to the small window */
+.root .menu {
+  right: var(--wp-sp-2);
+  bottom: 52px;
+  width: min(300px, calc(100% - 16px));
+  max-height: calc(100% - 64px);
+}

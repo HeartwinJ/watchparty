@@ -50,6 +50,8 @@ export function ControlBar(props: {
   setSubtitleStyle: (patch: Partial<SubtitleStyle>) => void;
   onTogglePlay: () => void;
   onHoverChange: (hovering: boolean) => void;
+  /** Document Picture-in-Picture (useDocumentPip), where the browser has it; otherwise the video's own PiP */
+  pip?: { open: boolean; toggle: () => void };
   /** The chat panel's button (only while the panel is available: fullscreen / sidebar collapsed) */
   chatPanel?: { open: boolean; unread: number; onToggle: () => void };
 }) {
@@ -70,8 +72,9 @@ export function ControlBar(props: {
   const volume = playback.muted ? 0 : playback.volume;
   const canPip =
     !youtube &&
-    typeof document !== "undefined" &&
-    Boolean((document as any).pictureInPictureEnabled);
+    (Boolean(props.pip) ||
+      (typeof document !== "undefined" &&
+        Boolean((document as any).pictureInPictureEnabled)));
   const sheet = phone && !fullscreen;
   // Ghost spectate: no controls that act for everyone (play/pause, seek, speed, loop)
   const ghost = state.ghost;
@@ -278,7 +281,12 @@ export function ControlBar(props: {
             className={`${styles.btn} ${styles.desktopOnly}`}
             aria-label="Picture in picture"
             title="Picture in picture"
+            aria-pressed={props.pip ? props.pip.open : undefined}
             onClick={async () => {
+              if (props.pip) {
+                props.pip.toggle();
+                return;
+              }
               try {
                 if ((document as any).pictureInPictureElement) {
                   await (document as any).exitPictureInPicture();
