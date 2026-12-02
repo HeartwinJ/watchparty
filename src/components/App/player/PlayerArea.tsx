@@ -40,6 +40,7 @@ import { inCall } from "../call/callReducer";
 import { VideoTiles } from "../call/VideoTiles";
 import { MeetingView } from "../call/MeetingView";
 import { showMeeting } from "../call/meeting";
+import { openPickTogether } from "../pick/PickTogether";
 
 /** Fired by the overflow menu to open the shortcuts overlay (shell/shortcuts.ts requestShortcutsOverlay) */
 const SHOW_SHORTCUTS_EVENT = "wp:show-shortcuts";
@@ -611,9 +612,17 @@ export const PlayerArea = ({ room }: { room: Room }) => {
                     <span>
                       Pick a video, paste a link, or share your screen.
                     </span>
-                    <Button variant="light" onClick={ui.openPicker}>
-                      Play something
-                    </Button>
+                    <div className={styles.emptyActions}>
+                      <Button variant="light" onClick={ui.openPicker}>
+                        Play something
+                      </Button>
+                      <Button
+                        variant="subtle"
+                        onClick={() => openPickTogether(room)}
+                      >
+                        Pick together
+                      </Button>
+                    </div>
                   </>
                 )}
               </div>

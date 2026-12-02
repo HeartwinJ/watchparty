@@ -4,6 +4,8 @@
 // rest is held back until `GET /__release?token=<token>`, so one browser can be made
 // to stall while the others keep playing. `?nocors` serves a file without CORS headers
 // (a video host that doesn't allow other sites to read its files).
+// It also fakes the Cinemeta and Kitsu catalogs under /cinemeta and /kitsu for Pick together
+// (e2e/serve.ts points CINEMETA_URL / KITSU_URL here), so no test reaches the real addons.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +13,37 @@ import path from "node:path";
 const port = Number(process.env.E2E_MEDIA_PORT ?? 18573);
 const dir = path.join(import.meta.dirname, "fixtures");
 const released = new Set<string>();
+
+/** A small fixed catalog: every movie list (any genre) has the same few films, so two people's decks overlap */
+const FAKE_MOVIES = [
+  ["tt9000001", "Harbor Lights", 2019, ["Drama", "Romance"]],
+  ["tt9000002", "The Long Orbit", 2021, ["Sci-Fi", "Adventure"]],
+  ["tt9000003", "Pocket Thieves", 2017, ["Comedy", "Crime"]],
+  ["tt9000004", "Night Garden", 2022, ["Mystery", "Thriller"]],
+] as const;
+
+function fakeCatalog(pathname: string): unknown {
+  if (
+    /^\/cinemeta\/catalog\/movie\/top(\/genre=[^/]+)?\.json$/.test(pathname)
+  ) {
+    return {
+      metas: FAKE_MOVIES.map(([id, name, year, genres]) => ({
+        id,
+        type: "movie",
+        name,
+        releaseInfo: String(year),
+        genres,
+        imdbRating: "7.4",
+        runtime: "104 min",
+        description: `${name}: a film made up for the e2e tests.`,
+      })),
+    };
+  }
+  if (/^\/(cinemeta|kitsu)\/catalog\//.test(pathname)) {
+    return { metas: [] };
+  }
+  return null;
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -27,6 +60,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/__release") {
     released.add(url.searchParams.get("token") ?? "");
     res.end("ok");
+    return;
+  }
+  const catalog = fakeCatalog(url.pathname);
+  if (catalog) {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(catalog));
     return;
   }
   if (url.pathname === "/ping") {

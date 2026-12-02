@@ -1357,6 +1357,13 @@
   font-size: var(--wp-fs-lg);
 }
 
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--wp-sp-2);
+}
+
 .emptyCard[data-tone="danger"] h3 {
   color: var(--wp-danger);
 }

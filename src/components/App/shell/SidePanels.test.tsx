@@ -71,9 +71,10 @@ const PickerProbe = () => (
 
 describe("NowPlayingStrip", () => {
   it("asks to pick something when nothing plays", () => {
+    const room = fakeRoom();
     renderUi(
       <>
-        <NowPlayingStrip room={fakeRoom()} />
+        <NowPlayingStrip room={room} />
         <PickerProbe />
       </>,
     );
@@ -81,6 +82,8 @@ describe("NowPlayingStrip", () => {
     expect(screen.getByText("Pick a video for everyone")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pick" }));
     expect(screen.getByTestId("picker").textContent).toBe("open");
+    fireEvent.click(screen.getByRole("button", { name: "Pick together" }));
+    expect(room.pick.open).toHaveBeenCalled();
   });
 
   it("shows the title and Change while something plays", () => {

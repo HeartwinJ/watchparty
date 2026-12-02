@@ -1,0 +1,381 @@
+/* Pick together dialog (PickTogether.tsx). Tokens only; copper is the one accent. */
+
+.title {
+  font-size: var(--wp-fs-lg);
+  font-weight: 600;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-4);
+}
+
+.lead {
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  margin: 0;
+}
+
+.sectionLabel {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: var(--wp-sp-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wp-sp-2);
+}
+
+.actions {
+  display: flex;
+  gap: var(--wp-sp-2);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--wp-sp-3);
+  padding: var(--wp-sp-5) 0;
+}
+
+/* Header over the deck: people's progress and the time left */
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wp-sp-3);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.timer {
+  font-family: var(--wp-font-mono);
+  color: var(--wp-text-3);
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.personName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personProgress {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+.personProgress[data-done] {
+  color: var(--wp-success);
+}
+
+/* The deck: the top card over a hint of the next one */
+.deck {
+  position: relative;
+  display: grid;
+  min-height: 420px;
+  touch-action: none;
+  user-select: none;
+}
+
+.card {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-xl);
+  background: var(--wp-surface-2);
+  box-shadow: var(--wp-sh-2);
+  overflow: hidden;
+  transition:
+    transform var(--wp-dur-base) var(--wp-ease),
+    opacity var(--wp-dur-base) var(--wp-ease);
+  will-change: transform;
+}
+
+.card[data-dragging] {
+  transition: none;
+  cursor: grabbing;
+}
+
+.card[data-under] {
+  transform: scale(0.96) translateY(10px);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.cardTop {
+  display: flex;
+  gap: var(--wp-sp-4);
+  padding: var(--wp-sp-4);
+}
+
+.poster {
+  flex: none;
+  width: 140px;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--wp-r-md);
+  background: var(--wp-surface-3);
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.posterEmpty {
+  display: grid;
+  place-items: center;
+  color: var(--wp-text-3);
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-2);
+  min-width: 0;
+}
+
+.cardName {
+  font-size: var(--wp-fs-xl);
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.facts {
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.note {
+  align-self: flex-start;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+  font-size: var(--wp-fs-xs);
+  padding: 2px var(--wp-sp-2);
+}
+
+.genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wp-sp-1);
+}
+
+.genre {
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-full);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-xs);
+  padding: 1px var(--wp-sp-2);
+}
+
+.description {
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  line-height: 1.5;
+  margin: 0;
+  padding: 0 var(--wp-sp-4) var(--wp-sp-4);
+}
+
+.description[data-clamp] {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.moreInfo {
+  margin: auto var(--wp-sp-4) var(--wp-sp-3);
+  align-self: flex-start;
+}
+
+/* "Yes" / "No" / "Seen it" stamp while dragging */
+.stamp {
+  position: absolute;
+  top: var(--wp-sp-4);
+  padding: var(--wp-sp-1) var(--wp-sp-3);
+  border: 2px solid currentColor;
+  border-radius: var(--wp-r-md);
+  font-weight: 700;
+  font-size: var(--wp-fs-lg);
+  text-transform: uppercase;
+  pointer-events: none;
+  background: var(--wp-scrim);
+}
+
+.stamp[data-vote="yes"] {
+  left: var(--wp-sp-4);
+  color: var(--wp-success);
+}
+
+.stamp[data-vote="no"] {
+  right: var(--wp-sp-4);
+  color: var(--wp-danger);
+}
+
+.stamp[data-vote="seen"] {
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--wp-text);
+}
+
+.voteButtons {
+  display: flex;
+  justify-content: center;
+  gap: var(--wp-sp-3);
+}
+
+.hint {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+  text-align: center;
+}
+
+/* Match reveal: calm, a slow fade and lift */
+.reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--wp-sp-3);
+  animation: reveal var(--wp-dur-slow) var(--wp-ease) both;
+}
+
+.revealPoster {
+  width: 180px;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--wp-r-lg);
+  object-fit: cover;
+  background: var(--wp-surface-3);
+  box-shadow: var(--wp-sh-3);
+}
+
+.revealKicker {
+  color: var(--wp-accent-text);
+  font-size: var(--wp-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.overlap {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+.notice {
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-md);
+  background: var(--wp-surface-2);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  padding: var(--wp-sp-3);
+  text-align: left;
+}
+
+.shortlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortItem {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-3);
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-lg);
+  background: var(--wp-surface-2);
+  padding: var(--wp-sp-2);
+}
+
+.shortPoster {
+  flex: none;
+  width: 56px;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--wp-r-sm);
+  background: var(--wp-surface-3);
+  object-fit: cover;
+}
+
+.shortText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shortName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counts {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+/* Phone: a full-screen sheet */
+.phoneContent {
+  border-radius: 0;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .poster {
+    width: 108px;
+  }
+  .deck {
+    min-height: 380px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .reveal {
+    transition: none;
+    animation: none;
+  }
+}

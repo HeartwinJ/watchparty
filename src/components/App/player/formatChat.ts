@@ -3,6 +3,7 @@ import { formatTimestamp } from "../../../utils/utils";
 import { parseShareUrl } from "../logic/media";
 import { formatTiming, normalizeScale } from "../logic/subtitles";
 import { formatSkipIntro } from "../logic/introSkip";
+import { describePickMatch } from "../pick/logic";
 
 /** A subtitle timing chat msg: the offset ("2.35"), or JSON {offset, scale} with a time scale */
 function parseTimingMsg(
@@ -84,6 +85,11 @@ export function describeChatCommand(
     case "hostTransfer":
       // msg is the new host's clientId
       return msg ? `made ${nameOf(msg) || "someone"} the host` : undefined;
+    case "pickStart":
+      return "started Pick together";
+    case "pickMatch":
+      // Personless: msg is JSON {title, via}, never anyone's votes
+      return describePickMatch(msg);
     case "roomPassword":
       // msg is what changed, never the password itself
       return msg === "changed"

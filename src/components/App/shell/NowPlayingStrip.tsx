@@ -1,9 +1,10 @@
 import type React from "react";
-import { Button } from "@mantine/core";
-import { IconSearch } from "@tabler/icons-react";
+import { ActionIcon, Button } from "@mantine/core";
+import { IconCards, IconSearch } from "@tabler/icons-react";
 import type { Room } from "../hooks/useRoom";
 import { useRoomUi } from "../ui/RoomUi";
 import { mediaKindLabel, shortMediaTitle } from "./roomInfo";
+import { openPickTogether } from "../pick/PickTogether";
 import styles from "./Shell.module.css";
 
 /** Phone only: what's playing under the video, with "Change" to open the source picker. */
@@ -30,6 +31,17 @@ export const NowPlayingStrip = ({
             : "Pick a video for everyone"}
         </div>
       </div>
+      {!state.ghost && !title && (
+        <ActionIcon
+          variant="subtle"
+          size={36}
+          aria-label="Pick together"
+          title="Pick together"
+          onClick={() => openPickTogether(room)}
+        >
+          <IconCards size={18} />
+        </ActionIcon>
+      )}
       {!state.ghost && (
         <Button
           variant="light"

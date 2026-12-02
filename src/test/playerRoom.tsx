@@ -144,6 +144,7 @@ export interface PlayerRoomMocks {
     any
   >;
   readyCheck: { skip: Mock };
+  pick: { open: Mock; join: Mock };
   convert: { setAudioTrack: Mock; status: null };
   chatRef: { current: any };
 }
@@ -179,6 +180,7 @@ export function createPlayerRoomMocks(
       video: new CallVideo(),
     },
     readyCheck: { skip: vi.fn() },
+    pick: { open: vi.fn(), join: vi.fn() },
     convert: { setAudioTrack: vi.fn(), status: null },
     chatRef: { current: null },
   };
@@ -216,6 +218,7 @@ function useFakeRoom(
     subsync: mocks.subsync,
     readyCheck: mocks.readyCheck,
     call: mocks.call,
+    pick: mocks.pick,
     showError: vi.fn(),
     updateName: vi.fn(),
     getMediaDisplayName: (u?: string) => (u ? (u.split("/").pop() ?? u) : ""),

@@ -56,6 +56,8 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:callSignal": true,
   "REC:callModerated": true,
   "REC:ghost": true,
+  "REC:pick": true,
+  "REC:pickDeck": true,
 };
 export const SERVER_EVENTS = Object.keys(
   SERVER_EVENT_SET,

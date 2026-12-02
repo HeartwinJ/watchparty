@@ -40,6 +40,7 @@ export type FakeRoom = Room & {
   subtitles: Mocked<Room["subtitles"]>;
   convert: Mocked<Room["convert"]>;
   call: Mocked<Room["call"]>;
+  pick: Mocked<Room["pick"]>;
   store: { get: () => RoomState; set: Mock };
   updateName: Room["updateName"] & Mock<Room["updateName"]>;
   getMediaDisplayName: Room["getMediaDisplayName"] &
@@ -74,6 +75,7 @@ export function fakeRoom(
     subsync: mockRecord(),
     readyCheck: mockRecord(),
     call: mockRecord(),
+    pick: mockRecord(),
     showError: vi.fn(),
     updateName: vi.fn(),
     getMediaDisplayName: vi.fn((url: string) => url),
