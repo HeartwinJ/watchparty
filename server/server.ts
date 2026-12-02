@@ -2,6 +2,7 @@ import config from "./config.ts";
 import { createApp } from "./app.ts";
 import { parseMaxIdleDays } from "./roomLifecycle.ts";
 import { authConfigProblems } from "./utils/auth.ts";
+import { parseRetentionDays } from "./usage.ts";
 
 // Last-resort safety net: a stray rejected promise shouldn't take down every room.
 // Socket handlers are individually guarded in room.ts, this catches anything we missed.
@@ -11,6 +12,7 @@ process.on("unhandledRejection", (reason) => {
 
 const ROOM_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const ROOM_MAX_IDLE_DAYS = parseMaxIdleDays(config.ROOM_MAX_IDLE_DAYS);
+const USAGE_RETENTION_DAYS = parseRetentionDays(config.USAGE_RETENTION_DAYS);
 
 // Accounts: ADMIN_USERNAME/ADMIN_PASSWORD (utils/auth.ts). A leftover APP_PASSWORD alone stops the server, so an
 // upgrade never turns a private instance into an open one.
@@ -21,23 +23,34 @@ if (authProblems.errors.length) {
   process.exit(1);
 }
 // Routes, Socket.IO and the in-memory rooms live in app.ts
-const { server, rooms, persist, prune, sweepRooms, saveAndClose } = createApp();
+const {
+  server,
+  rooms,
+  persist,
+  prune,
+  sweepRooms,
+  pruneUsageData,
+  saveAndClose,
+} = createApp();
 
 // Persist active rooms every second, and unload rooms that are empty and idle (roomLifecycle.ts).
 // Unloaded rooms are reloaded from SQLite when someone connects (see io.engine.use in app.ts).
 const saveInterval = setInterval(persist, 1000);
 const pruneInterval = setInterval(prune, 60 * 60 * 1000);
 
-// Delete rooms nobody has been in for ROOM_MAX_IDLE_DAYS: at startup, then daily
-let sweepInterval: NodeJS.Timeout | undefined;
-if (ROOM_MAX_IDLE_DAYS > 0) {
-  sweepRooms(ROOM_MAX_IDLE_DAYS);
-  sweepInterval = setInterval(
-    () => sweepRooms(ROOM_MAX_IDLE_DAYS),
-    ROOM_SWEEP_INTERVAL_MS,
-  );
-  sweepInterval.unref();
+// Delete rooms nobody has been in for ROOM_MAX_IDLE_DAYS and usage older than USAGE_RETENTION_DAYS: at startup, then
+// daily
+function dailySweep() {
+  if (ROOM_MAX_IDLE_DAYS > 0) {
+    sweepRooms(ROOM_MAX_IDLE_DAYS);
+  }
+  if (USAGE_RETENTION_DAYS > 0) {
+    pruneUsageData(USAGE_RETENTION_DAYS);
+  }
 }
+dailySweep();
+const sweepInterval = setInterval(dailySweep, ROOM_SWEEP_INTERVAL_MS);
+sweepInterval.unref();
 
 let shuttingDown = false;
 function shutdown(signal: string) {
