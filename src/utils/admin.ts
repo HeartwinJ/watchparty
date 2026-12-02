@@ -77,6 +77,23 @@ export interface AdminRoom {
   lastUpdateTime: number;
   createdAt: number;
   videosPlayed: number;
+  /** A loaded room's current video as a readable title (never a URL) */
+  nowPlaying: { title: string; episode: string | null } | null;
+  playing: boolean;
+}
+
+/** GET /admin/overview: the admin page's headline numbers */
+export interface AdminOverview {
+  accounts: number;
+  accountsOnline: number;
+  peopleNow: number;
+  rooms: number;
+  liveRooms: number;
+  watchHours7d: number;
+  pendingInvites: number;
+  /** MAX_ROOMS_PER_USER, null = no limit */
+  roomLimit: number | null;
+  ghostSpectate: boolean;
 }
 
 export type UsageRange = "7d" | "30d" | "all";
@@ -119,6 +136,8 @@ export interface UsageDetail {
   topTitles: { title: string; plays: number }[];
   deleted: boolean;
 }
+
+export const fetchOverview = () => request<AdminOverview>("/admin/overview");
 
 export const fetchUsers = () => request<AdminUser[]>("/admin/users");
 
@@ -258,7 +277,7 @@ export async function redeemResetLink(
 
 // --- Formatting ---
 
-/** "just now", "5 min ago", "3 h ago", "2 days ago", or a date */
+/** "Just now", "5 min ago", "3 h ago", "Yesterday", "2 days ago", or a date ("Dec 3") after a month */
 export function formatAgo(ms: number | null, now = Date.now()): string {
   if (ms == null) {
     return "Never";
@@ -277,13 +296,51 @@ export function formatAgo(ms: number | null, now = Date.now()): string {
   if (days < 30) {
     return days === 1 ? "Yesterday" : `${days} days ago`;
   }
-  return new Date(ms).toLocaleDateString();
+  return formatDate(ms, now);
 }
 
-/** Watch hours: "0", "0.5 h", "12 h" */
-export function formatHours(hours: number): string {
-  if (!hours) {
-    return "0";
+/** Watch time from hours: "0 min", "< 1 min", "45 min", "3 h 20 min", "12 h" */
+export function formatDuration(hours: number): string {
+  if (!(hours > 0)) {
+    return "0 min";
   }
-  return `${hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)} h`;
+  const minutes = Math.round(hours * 60);
+  if (minutes < 1) {
+    return "< 1 min";
+  }
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  // Minutes stop mattering once it's many hours
+  return m && h < 10 ? `${h} h ${m} min` : `${Math.round(minutes / 60)} h`;
+}
+
+/** A short date: "Dec 3", or "Dec 3, 2025" in another year */
+export function formatDate(ms: number, now = Date.now()): string {
+  const date = new Date(ms);
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== new Date(now).getFullYear()
+      ? { year: "numeric" }
+      : {}),
+  });
+}
+
+/** How long until `ms`: "in 5 min", "in 3 h", "tomorrow", "in 6 days" ("now" once it's passed) */
+export function formatUntil(ms: number, now = Date.now()): string {
+  const diff = ms - now;
+  if (diff <= 0) {
+    return "now";
+  }
+  if (diff < 3_600_000) {
+    return `in ${Math.max(1, Math.round(diff / 60_000))} min`;
+  }
+  if (diff < 86_400_000) {
+    return `in ${Math.round(diff / 3_600_000)} h`;
+  }
+  const days = Math.round(diff / 86_400_000);
+  return days === 1 ? "tomorrow" : `in ${days} days`;
 }

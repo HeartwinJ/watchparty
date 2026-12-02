@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Badge, Drawer, SegmentedControl, Table } from "@mantine/core";
+import { Badge, Drawer, SegmentedControl } from "@mantine/core";
+import { IconChevronRight } from "@tabler/icons-react";
 import {
   fetchUsage,
   fetchUsageDetail,
   formatAgo,
-  formatHours,
+  formatDuration,
   type RoomUsageRow,
   type UsageGrouping,
   type UsageRange,
@@ -12,7 +13,7 @@ import {
 } from "../../utils/admin";
 import { roomDisplayName } from "../../utils/rooms";
 import { BarChart } from "./BarChart";
-import { LoadState, useLoad } from "./shared";
+import { Empty, LoadState, useLoad } from "./shared";
 import styles from "./Admin.module.css";
 
 type Target = { roomId: string } | { userId: string | null };
@@ -23,6 +24,12 @@ const rangeLabels: Record<UsageRange, string> = {
   all: "All time",
 };
 
+const rangeEmpty: Record<UsageRange, string> = {
+  "7d": "Nobody watched anything in the last 7 days.",
+  "30d": "Nobody watched anything in the last 30 days.",
+  all: "Nobody has watched anything yet.",
+};
+
 export const roomLabel = (row: RoomUsageRow) =>
   row.deleted ? "Deleted room" : roomDisplayName(row.roomId, row.title ?? "");
 
@@ -30,6 +37,9 @@ export const userLabel = (row: Pick<UserUsageRow, "userId" | "username">) =>
   row.userId === null
     ? "Without an account"
     : (row.username ?? "Deleted account");
+
+const count = (n: number, one: string, many = one + "s") =>
+  `${n} ${n === 1 ? one : many}`;
 
 /** "Dec 2" from "2026-12-02" (UTC days) */
 const dayLabel = (day: string) =>
@@ -39,7 +49,53 @@ const dayLabel = (day: string) =>
     timeZone: "UTC",
   });
 
-/** Totals per room or per person over a range; a row opens its daily chart */
+/** One row of the usage list, normalized from either grouping */
+type Line = {
+  key: string;
+  target: Target;
+  label: string;
+  deleted: boolean;
+  watchHours: number;
+  details: string;
+};
+
+function roomLine(row: RoomUsageRow, now: number): Line {
+  return {
+    key: row.roomId,
+    target: { roomId: row.roomId },
+    label: roomLabel(row),
+    deleted: row.deleted,
+    watchHours: row.watchHours,
+    details: [
+      count(row.uniqueViewers, "viewer"),
+      row.peakViewers > 1 && `up to ${row.peakViewers} at once`,
+      count(row.videosPlayed, "video"),
+      `active ${formatAgo(row.lastActive, now).toLowerCase()}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+function userLine(row: UserUsageRow, now: number): Line {
+  return {
+    key: row.userId ?? "anonymous",
+    target: { userId: row.userId },
+    label: userLabel(row),
+    deleted: row.deleted,
+    watchHours: row.watchHours,
+    details: [
+      count(row.rooms, "room"),
+      // Plays are only counted for accounts (who picked the video)
+      row.userId !== null && `picked ${count(row.videosPlayed, "video")}`,
+      `active ${formatAgo(row.lastActive, now).toLowerCase()}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+/** Watch time per room or per person over a range, biggest first; a row opens its daily chart */
 export const UsageTab = () => {
   const [range, setRange] = useState<UsageRange>("7d");
   const [by, setBy] = useState<UsageGrouping>("room");
@@ -53,17 +109,26 @@ export const UsageTab = () => {
   );
   const now = Date.now();
   // Rows of the other grouping can linger for a moment while the new ones load
-  const roomRows =
+  const lines: Line[] | null =
     by === "room" && usage.data?.every((r) => "roomId" in r)
-      ? (usage.data as RoomUsageRow[])
-      : null;
-  const userRows =
-    by === "user" && usage.data?.every((r) => "rooms" in r)
-      ? (usage.data as UserUsageRow[])
-      : null;
+      ? (usage.data as RoomUsageRow[]).map((r) => roomLine(r, now))
+      : by === "user" && usage.data?.every((r) => "rooms" in r)
+        ? (usage.data as UserUsageRow[]).map((r) => userLine(r, now))
+        : null;
+  const total = lines?.reduce((sum, l) => sum + l.watchHours, 0) ?? 0;
+  const max = Math.max(0, ...(lines ?? []).map((l) => l.watchHours));
 
   return (
-    <section className={styles.section}>
+    <>
+      <div className={styles.sectionHead}>
+        <div>
+          <h2>Usage</h2>
+          <p className={styles.note}>
+            Watch time is how long people were in a room while it played. Days
+            are UTC.
+          </p>
+        </div>
+      </div>
       <div className={styles.controls}>
         <SegmentedControl
           value={range}
@@ -78,138 +143,72 @@ export const UsageTab = () => {
           value={by}
           onChange={(v) => setBy(v as UsageGrouping)}
           data={[
-            { value: "room", label: "Rooms" },
-            { value: "user", label: "People" },
+            { value: "room", label: "Per room" },
+            { value: "user", label: "Per person" },
           ]}
           aria-label="Group by"
         />
       </div>
-      {!usage.data || (!roomRows && !userRows) ? (
+      {!lines ? (
         <LoadState error={usage.error} onRetry={usage.reload} />
-      ) : usage.data.length === 0 ? (
-        <p className={styles.note}>Nobody watched anything in this range.</p>
+      ) : lines.length === 0 ? (
+        <Empty>{rangeEmpty[range]}</Empty>
       ) : (
-        <div className={styles.card}>
-          <Table.ScrollContainer minWidth={360}>
-            <Table verticalSpacing="sm" highlightOnHover>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{by === "room" ? "Room" : "Person"}</Table.Th>
-                  <Table.Th className={styles.num}>Watched</Table.Th>
-                  <Table.Th className={styles.num}>Sessions</Table.Th>
-                  <Table.Th className={`${styles.num} ${styles.hideSm}`}>
-                    {by === "room" ? "Viewers" : "Rooms"}
-                  </Table.Th>
-                  {by === "room" && (
-                    <Table.Th className={`${styles.num} ${styles.hideSm}`}>
-                      Peak
-                    </Table.Th>
-                  )}
-                  <Table.Th className={styles.num}>Videos</Table.Th>
-                  <Table.Th className={styles.hideSm}>Last active</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {roomRows?.map((row) => (
-                  <Table.Tr
-                    key={row.roomId}
-                    className={styles.clickable}
-                    tabIndex={0}
-                    onClick={() =>
-                      setOpen({
-                        target: { roomId: row.roomId },
-                        label: roomLabel(row),
-                      })
-                    }
-                    onKeyDown={(e) =>
-                      e.key === "Enter" &&
-                      setOpen({
-                        target: { roomId: row.roomId },
-                        label: roomLabel(row),
-                      })
-                    }
-                  >
-                    <Table.Td>
-                      <div className={styles.name}>
-                        {roomLabel(row)}
-                        {row.deleted && (
-                          <Badge size="xs" variant="light" color="gray">
-                            Deleted
-                          </Badge>
-                        )}
-                      </div>
-                      <div className={styles.sub}>{row.roomId}</div>
-                    </Table.Td>
-                    <Table.Td className={styles.num}>
-                      {formatHours(row.watchHours)}
-                    </Table.Td>
-                    <Table.Td className={styles.num}>{row.sessions}</Table.Td>
-                    <Table.Td className={`${styles.num} ${styles.hideSm}`}>
-                      {row.uniqueViewers}
-                    </Table.Td>
-                    <Table.Td className={`${styles.num} ${styles.hideSm}`}>
-                      {row.peakViewers}
-                    </Table.Td>
-                    <Table.Td className={styles.num}>
-                      {row.videosPlayed}
-                    </Table.Td>
-                    <Table.Td className={styles.hideSm}>
-                      {formatAgo(row.lastActive, now)}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-                {userRows?.map((row) => (
-                  <Table.Tr
-                    key={row.userId ?? "anonymous"}
-                    className={styles.clickable}
-                    tabIndex={0}
-                    onClick={() =>
-                      setOpen({
-                        target: { userId: row.userId },
-                        label: userLabel(row),
-                      })
-                    }
-                    onKeyDown={(e) =>
-                      e.key === "Enter" &&
-                      setOpen({
-                        target: { userId: row.userId },
-                        label: userLabel(row),
-                      })
-                    }
-                  >
-                    <Table.Td>
-                      <div className={styles.name}>{userLabel(row)}</div>
-                    </Table.Td>
-                    <Table.Td className={styles.num}>
-                      {formatHours(row.watchHours)}
-                    </Table.Td>
-                    <Table.Td className={styles.num}>{row.sessions}</Table.Td>
-                    <Table.Td className={`${styles.num} ${styles.hideSm}`}>
-                      {row.rooms}
-                    </Table.Td>
-                    <Table.Td className={styles.num}>
-                      {row.userId === null ? "–" : row.videosPlayed}
-                    </Table.Td>
-                    <Table.Td className={styles.hideSm}>
-                      {formatAgo(row.lastActive, now)}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </div>
+        <section className={styles.section} aria-label="Watch time">
+          <p className={styles.total}>
+            <strong>{formatDuration(total)}</strong> watched
+            {by === "room" ? ` across ${count(lines.length, "room")}` : ""}
+          </p>
+          <ul className={styles.list}>
+            {lines.map((line) => (
+              <li key={line.key}>
+                <button
+                  type="button"
+                  className={`${styles.row} ${styles.usageRow}`}
+                  data-usage-row
+                  onClick={() =>
+                    setOpen({ target: line.target, label: line.label })
+                  }
+                >
+                  <div className={styles.rowMain}>
+                    <div className={styles.name}>
+                      {line.label}
+                      {line.deleted && (
+                        <Badge size="xs" variant="light" color="gray">
+                          Deleted
+                        </Badge>
+                      )}
+                    </div>
+                    <div className={styles.meta}>{line.details}</div>
+                    <div className={styles.meter} aria-hidden="true">
+                      <span
+                        style={{
+                          width: `${max > 0 ? Math.max(1, (line.watchHours / max) * 100) : 0}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className={styles.rowSide}>
+                    {formatDuration(line.watchHours)}
+                  </div>
+                  <IconChevronRight
+                    size={16}
+                    className={styles.chevron}
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      <p className={styles.note} style={{ marginTop: "var(--wp-sp-3)" }}>
-        Watched = time people were in a room while it played. Days are UTC.
-      </p>
       <UsageDrawer
         target={open?.target ?? null}
         label={open?.label ?? ""}
         range={range}
         onClose={() => setOpen(null)}
       />
-    </section>
+    </>
   );
 };
 
@@ -253,14 +252,12 @@ export const UsageDrawer = ({
         <>
           <div className={styles.stats}>
             <div className={styles.stat}>
-              <strong>
-                {formatHours(Math.round(totals.hours * 100) / 100)}
-              </strong>
+              <strong>{formatDuration(totals.hours)}</strong>
               <span>watched</span>
             </div>
             <div className={styles.stat}>
               <strong>{totals.sessions}</strong>
-              <span>sessions</span>
+              <span>visits</span>
             </div>
             <div className={styles.stat}>
               <strong>{totals.videos}</strong>
@@ -268,14 +265,14 @@ export const UsageDrawer = ({
             </div>
           </div>
           <BarChart
-            label="Watch hours per day"
+            label="Watch time per day"
             bars={data.days.map((d) => ({
               label: dayLabel(d.day),
               value: d.watchHours,
             }))}
-            format={formatHours}
+            format={formatDuration}
           />
-          <h3 className={styles.note}>Most played</h3>
+          <h3 className={styles.subhead}>Most played</h3>
           {data.topTitles.length ? (
             <ul className={styles.titles}>
               {data.topTitles.map((t) => (
