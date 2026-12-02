@@ -118,6 +118,8 @@ The `backup` service uses `sqlite3 .backup` (SQLite's online backup API), which 
 
 Take one now: `docker compose exec backup backup.sh once`
 
+The database also holds the admin page's usage data (who was in which room, for how long, and the titles played; never video links). It's in the backups like everything else and is pruned after `USAGE_RETENTION_DAYS` (default 365, `0` keeps it forever), so it stays small: about one row per visit and one per video.
+
 Copy the backups out of the volume to the host (e.g. from a cron job, then sync them off-site with restic, rclone, ...):
 
 ```bash
