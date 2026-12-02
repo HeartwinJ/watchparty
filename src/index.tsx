@@ -13,6 +13,7 @@ import { Create } from "./components/Create/Create";
 import { AuthGate } from "./components/AuthGate/AuthGate";
 import { MantineProvider } from "@mantine/core";
 import { NotFound } from "./components/StatusPage/NotFound";
+import { AdminRoute } from "./components/Admin/AdminRoute";
 import { ErrorBoundary } from "./components/ErrorBoundary/ErrorBoundary";
 import { useRoute, type Route } from "./router";
 
@@ -31,8 +32,11 @@ const Page = ({ route }: { route: Route }) => {
     case "watch":
       return <App key={route.roomId} urlRoomId={route.roomId} />;
     case "invite":
-      // AuthGate shows the invite page itself (it's open to everyone)
+    case "reset":
+      // AuthGate shows these pages itself (they're open to everyone)
       return null;
+    case "admin":
+      return <AdminRoute />;
     case "notFound":
       return <NotFound />;
   }

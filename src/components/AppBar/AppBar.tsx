@@ -4,6 +4,7 @@ import {
   IconHome,
   IconLogout,
   IconPlus,
+  IconShieldCog,
   IconUserCircle,
 } from "@tabler/icons-react";
 import { navigate } from "../../router";
@@ -49,6 +50,14 @@ export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
                 onClick={() => navigate("/")}
               >
                 Home
+              </Menu.Item>
+            )}
+            {user?.platformOwner && (
+              <Menu.Item
+                leftSection={<IconShieldCog size={16} />}
+                onClick={() => navigate("/admin")}
+              >
+                Admin
               </Menu.Item>
             )}
             {authRequired && (

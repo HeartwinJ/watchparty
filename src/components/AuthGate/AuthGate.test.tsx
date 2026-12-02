@@ -176,6 +176,21 @@ describe("AuthGate", () => {
     expect(await screen.findByText("app content false")).toBeTruthy();
   });
 
+  it("shows the password-reset page without a login", async () => {
+    mockedSession.mockResolvedValue({
+      authenticated: false,
+      authRequired: true,
+    });
+    window.history.replaceState(null, "", "/reset/abc");
+    wrap(
+      <AuthGate>
+        <Child />
+      </AuthGate>,
+    );
+    expect(await screen.findByText("app content false")).toBeTruthy();
+    expect(screen.queryByText("Welcome back")).toBeNull();
+  });
+
   it("shows the login form, then the app after logging in", async () => {
     mockedSession.mockResolvedValueOnce({
       authenticated: false,
