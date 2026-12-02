@@ -38,9 +38,10 @@ A self-hosted site for watching videos in sync with friends. This is a personal 
 
 - Room settings: title, ready check, when the next-episode card appears, subtitle auto-sync and skip intro.
 - Resizable sidebar on desktop, and a bottom sheet on phones.
-- **Accounts by invite only**: the instance owner's account comes from `ADMIN_USERNAME`/`ADMIN_PASSWORD`. They invite people with single-use links (Home → Invite someone, valid 7 days), and the invited person picks a username and password. Signed-in people can start rooms (up to `MAX_ROOMS_PER_USER` each), skip room passwords, and see the watch history of the rooms they host.
+- **Accounts by invite only**: the instance owner's account comes from `ADMIN_USERNAME`/`ADMIN_PASSWORD`. They invite people with single-use links (Home → Invite someone or the admin page, valid 7 days), and the invited person picks a username and password. Signed-in people can start rooms (up to `MAX_ROOMS_PER_USER` each), skip room passwords, and see the watch history of the rooms they host.
 - **Guests without an account** get a room link plus that room's auto-generated password (or a link with the password built in), pick a display name once, and can only use that one room.
 - **Room host**: whoever starts a room hosts it and has its controls (settings, room password, removing people, call moderation, deleting it). They can hand it over to another signed-in person (People → Make host); the instance owner can control every room. Removing someone revokes their access (also while the password is off) until the password is changed or turned on. Someone without an account who clears their browser's cookies can rejoin an open room.
+- **Admin page** (`/admin`, the instance owner only, in the ⋯ menu): accounts (invite links and revoking them, password-reset links, disable, delete; a deleted account's rooms move to you, and disabling or deleting someone signs them out at once), every room with its host and who's in it now (open, transfer the host, delete), and **usage**: per room or per person over 7 days, 30 days or all time, watch hours (time spent in a room while it played), sessions, viewers, peak viewers and videos played, with a daily chart and the most played titles. Usage keeps only readable titles, never video links, stays after a room or account is deleted, and is pruned after a year (`USAGE_RETENTION_DAYS`).
 - Everything is stored in one SQLite file, so rooms survive restarts. A sidecar container takes a nightly backup.
 - The host can delete a room (room menu or Home's recent rooms), and rooms nobody has used for 60 days are deleted automatically (`ROOM_MAX_IDLE_DAYS`, `0` keeps them forever).
 - One `docker compose up -d` with a Cloudflare Tunnel, so the host doesn't need to open any ports.
@@ -80,6 +81,7 @@ All settings are environment variables. See [`.env.example`](.env.example) and `
 | `AIOSTREAMS_MANIFEST_URL`              | Your AIOStreams manifest URL. Turns on movies & shows search. **Secret**: it contains your config |
 | `SUBTITLE_LANGS`                       | Preferred languages for automatic subtitles, e.g. `en,es` (default `en`)                          |
 | `ROOM_MAX_IDLE_DAYS`                   | Delete rooms nobody has used for this many days (default `60`, `0` = never)                       |
+| `USAGE_RETENTION_DAYS`                 | Keep the admin page's usage data this many days (default `365`, `0` = forever)                    |
 | `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles                                                                |
 | `OPENSUBTITLES_KEY`                    | Adds subtitle search by file name (an OpenSubtitles.com API key); title search needs no key       |
 

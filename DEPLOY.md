@@ -87,7 +87,7 @@ Open `https://watch.example.com` and log in with `ADMIN_USERNAME` and `ADMIN_PAS
 
 **Inviting people:** never share `ADMIN_PASSWORD`. There are two ways in:
 
-- **Accounts** for people you watch with often: **Home → Invite someone** copies a single-use link that works for 7 days. They pick a username and password, then can start their own rooms (up to `MAX_ROOMS_PER_USER`), skip room passwords and see the history of the rooms they host. Whoever starts a room is its host and has its controls; they can hand that over (People → Make host). You can control every room.
+- **Accounts** for people you watch with often: **Home → Invite someone** (or the Users tab of the admin page, ⋯ → Admin, which also lists and revokes invites) copies a single-use link that works for 7 days. Forgotten passwords: the Users tab makes a single-use reset link (24 hours). They pick a username and password, then can start their own rooms (up to `MAX_ROOMS_PER_USER`), skip room passwords and see the history of the rooms they host. Whoever starts a room is its host and has its controls; they can hand that over (People → Make host). You can control every room.
 - **Guests** for a single room: each room has its own password (generated automatically; the host can change it or turn it off in the room's settings). Use **Invite** in the room's top bar to copy either the plain link (guests type the room password) or a link that includes it. Guests pick a display name and can only reach that room.
 
 ## Updating
