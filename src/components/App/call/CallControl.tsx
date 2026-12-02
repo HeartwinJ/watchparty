@@ -141,7 +141,7 @@ export const CallControl = ({
   );
 };
 
-/** Camera on/off (V). Desktop only: phones have it in the call panel, to keep the top bar short. */
+/** Camera on/off (V). In the top bar on desktop only (phones have it in the call panel); also in the meeting grid's bar. */
 export const CameraButton = ({ room }: { room: Room }) => {
   const c = room.state.call;
   const on = c.camera;

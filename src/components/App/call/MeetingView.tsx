@@ -46,6 +46,8 @@ export const MeetingView = ({
   const gap = gapFor(phone);
   const layout = meetingGridLayout(c.members.length, area, { gap });
   const count = c.members.length;
+  // The phone layout already says "Nothing playing" with a Pick button right under the player: keep the bar short
+  const compact = phone && !fullscreen;
 
   const joinCall = () => {
     // The call panel (mic picker, camera preview) lives in the top bar, which fullscreen hides: join right away there
@@ -89,7 +91,9 @@ export const MeetingView = ({
       </div>
       <div className={styles.bar}>
         <span className={styles.summary}>
-          <span className={styles.summaryTitle}>Nothing playing</span>
+          {!compact && (
+            <span className={styles.summaryTitle}>Nothing playing</span>
+          )}
           <span className={styles.summaryCount}>{count} in the call</span>
         </span>
         <span className={styles.actions}>
@@ -108,13 +112,15 @@ export const MeetingView = ({
               Join call
             </Button>
           )}
-          <Button
-            size={phone ? "xs" : "sm"}
-            variant="light"
-            onClick={ui.openPicker}
-          >
-            Play something
-          </Button>
+          {!compact && (
+            <Button
+              size={phone ? "xs" : "sm"}
+              variant="light"
+              onClick={ui.openPicker}
+            >
+              Play something
+            </Button>
+          )}
         </span>
       </div>
     </div>
