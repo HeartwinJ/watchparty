@@ -10,7 +10,6 @@ import {
   IconUserPlus,
 } from "@tabler/icons-react";
 import {
-  createInvite,
   createResetLink,
   deleteUser,
   fetchInvites,
@@ -21,6 +20,7 @@ import {
   type AdminInvite,
   type AdminUser,
 } from "../../utils/admin";
+import { createInviteLink } from "../../utils/auth";
 import { useAuth } from "../AuthGate/AuthGate";
 import { copyText } from "../App/shell/invite";
 import { toast } from "../App/ui/toast";
@@ -62,7 +62,7 @@ export const UsersTab = () => {
   const invite = async () => {
     setBusy(true);
     try {
-      const made = await createInvite();
+      const made = await createInviteLink();
       await showLink(
         made.url,
         "Invite link",

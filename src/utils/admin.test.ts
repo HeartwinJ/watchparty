@@ -30,7 +30,6 @@ describe("requests", () => {
     await admin.deleteUser("u1");
     await admin.createResetLink("u1");
     await admin.fetchInvites();
-    await admin.createInvite();
     await admin.fetchRooms();
     await admin.transferHost("r", "u1");
     expect(await admin.fetchUsage("30d", "user")).toEqual([1]);
@@ -50,7 +49,6 @@ describe("requests", () => {
       ["DELETE", "/admin/users/u1", null],
       ["POST", "/admin/users/u1/reset", null],
       ["GET", "/admin/invites", null],
-      ["POST", "/admin/invites", null],
       ["GET", "/admin/rooms", null],
       ["POST", "/admin/rooms/r/host", '{"userId":"u1","force":false}'],
       ["GET", "/admin/usage?range=30d&by=user", null],
@@ -59,6 +57,18 @@ describe("requests", () => {
       ["GET", "/admin/usage/user/anonymous?range=7d", null],
       ["GET", "/admin/usage/user/u1?range=7d", null],
     ]);
+  });
+
+  it("builds reset links for this page's origin", async () => {
+    handler = () =>
+      json({ token: "tok", url: "http://api/reset/tok", expiresAt: 5 });
+    expect(await admin.createResetLink("u1", "https://watch.example")).toEqual({
+      url: "https://watch.example/reset/tok",
+      expiresAt: 5,
+    });
+    expect((await admin.createResetLink("u1")).url).toBe(
+      `${window.location.origin}/reset/tok`,
+    );
   });
 
   it("resolves 204s and throws AdminErrors with the server's code", async () => {

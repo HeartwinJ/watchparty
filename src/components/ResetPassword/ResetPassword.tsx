@@ -10,7 +10,6 @@ import { PASSWORD_MIN } from "../../utils/auth";
 import { navigate } from "../../router";
 import { StatusPage, statusStyles } from "../StatusPage/StatusPage";
 
-
 const brokenLink: Record<
   Exclude<ResetLinkState, "valid"> | "rate_limited" | "error",
   string

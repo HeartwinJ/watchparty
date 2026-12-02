@@ -197,7 +197,7 @@ const renderWith = (
       <AuthContext.Provider
         value={{
           authRequired: ctx.authRequired ?? true,
-          role: "owner",
+          role: "account",
           logout: async () => {},
           roomAccessLost: () => {},
           user: ctx.user === undefined ? owner : ctx.user,
@@ -277,21 +277,21 @@ describe("Users", () => {
 
   it("creates an invite, copies it and shows the link", async () => {
     routes["POST /admin/invites"] = () =>
-      json({ id: 9, url: "https://wp.example/invite/abc", expiresAt: NOW });
+      json({ id: 9, token: "abc", expiresAt: NOW });
     renderWith(<Admin />);
     fireEvent.click(await screen.findByText("Invite someone"));
     expect(
-      await screen.findByDisplayValue("https://wp.example/invite/abc"),
+      await screen.findByDisplayValue(`${window.location.origin}/invite/abc`),
     ).toBeTruthy();
     expect(copyText).toHaveBeenCalledWith(
-      "https://wp.example/invite/abc",
+      `${window.location.origin}/invite/abc`,
       "Link",
     );
     await waitFor(() => expect(calls("GET", "/admin/invites")).toHaveLength(2));
     fireEvent.click(screen.getByText("Done"));
     await waitFor(() =>
       expect(
-        screen.queryByDisplayValue("https://wp.example/invite/abc"),
+        screen.queryByDisplayValue(`${window.location.origin}/invite/abc`),
       ).toBeNull(),
     );
   });
@@ -331,12 +331,12 @@ describe("Users", () => {
 
   it("makes a password reset link", async () => {
     routes["POST /admin/users/u1/reset"] = () =>
-      json({ url: "https://wp.example/reset/tok", expiresAt: NOW });
+      json({ token: "tok", expiresAt: NOW });
     renderWith(<Admin />);
     await openMenu("Manage alex");
     fireEvent.click(await screen.findByText("Password reset link"));
     expect(
-      await screen.findByDisplayValue("https://wp.example/reset/tok"),
+      await screen.findByDisplayValue(`${window.location.origin}/reset/tok`),
     ).toBeTruthy();
     expect(screen.getByText("Password reset for alex")).toBeTruthy();
     routes["POST /admin/users/u1/reset"] = () => json({}, 500);

@@ -12,9 +12,6 @@ vi.mock("./components/Create/Create", () => ({
 vi.mock("./components/Admin/AdminRoute", () => ({
   AdminRoute: () => <div>admin page</div>,
 }));
-vi.mock("./components/ResetPassword/ResetPassword", () => ({
-  ResetPassword: ({ token }: { token: string }) => <div>reset {token}</div>,
-}));
 vi.mock("./components/AuthGate/AuthGate", () => ({
   AuthGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -39,8 +36,9 @@ describe("index", () => {
     expect(screen.getByText("create page")).toBeTruthy();
     act(() => navigate("/admin"));
     expect(screen.getByText("admin page")).toBeTruthy();
+    // The AuthGate shows /reset and /invite itself
     act(() => navigate("/reset/tok"));
-    expect(screen.getByText("reset tok")).toBeTruthy();
+    expect(screen.queryByText("Page not found")).toBeNull();
     act(() => navigate("/nope/nope"));
     expect(screen.getByText("Page not found")).toBeTruthy();
   }, 60_000);

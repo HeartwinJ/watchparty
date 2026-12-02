@@ -1,4 +1,4 @@
-// Client for the admin API (server/adminApi.ts) and the invite routes. Every call throws an AdminError on failure,
+// Client for the admin API (server/utils/adminRoutes.ts); invites are created with createInviteLink (utils/auth.ts). Every call throws an AdminError on failure,
 // carrying the server's `error` code when it sent one.
 import { apiFetch } from "./api";
 
@@ -133,18 +133,19 @@ export const deleteUser = (id: string) =>
     method: "DELETE",
   });
 
-export const createResetLink = (id: string) =>
-  request<{ url: string; expiresAt: number }>(
-    `/admin/users/${encodeURIComponent(id)}/reset`,
-    { method: "POST" },
-  );
+/** The link is built for this page's origin (like invites), not the API's */
+export async function createResetLink(
+  id: string,
+  origin: string = window.location.origin,
+): Promise<{ url: string; expiresAt: number }> {
+  const { token, expiresAt } = await request<{
+    token: string;
+    expiresAt: number;
+  }>(`/admin/users/${encodeURIComponent(id)}/reset`, { method: "POST" });
+  return { url: `${origin}/reset/${token}`, expiresAt };
+}
 
 export const fetchInvites = () => request<AdminInvite[]>("/admin/invites");
-
-export const createInvite = () =>
-  request<{ id: number; url: string; expiresAt: number }>("/admin/invites", {
-    method: "POST",
-  });
 
 export const revokeInvite = (id: number) =>
   request<void>(`/admin/invites/${id}`, { method: "DELETE" });
