@@ -140,9 +140,11 @@ export interface RoomState {
   playerNotice: { text: string; at: number } | null;
   /** Room-wide settings (REC:roomSettings), the default until the server sends them */
   roomSettings: RoomSettings;
-  /** REC:roomAccess: whether the room password is on, and (owners only) the password. Null until it arrives. */
+  /** REC:roomAccess: whether the room password is on, and (host only) the password. Null until it arrives. */
   roomAccess: RoomAccessInfo | null;
-  /** Set when an owner deleted the room while we were in it (REC:roomDeleted): the room page shows RoomDeleted */
+  /** REC:roomHost: whether we're the host / may use the room controls. Null until it arrives (= no controls). */
+  roomHost: RoomHostInfo | null;
+  /** Set when the host deleted the room while we were in it (REC:roomDeleted): the room page shows RoomDeleted */
   roomDeleted: { by: string | null } | null;
   /** The voice call: membership (REC:callState) and this device's status, peers and speaking (call/) */
   call: CallUiState;
@@ -164,6 +166,15 @@ export type PlaybackState =
   | { mode: "direct"; note?: string }
   | { mode: "convert"; heavy: boolean; reason: string }
   | { mode: "fail"; reason: string };
+
+/**
+ * Whether this person may use the room controls (settings, room password, removing people, deleting the room,
+ * call moderation, making someone else the host): the room's host and the platform owner, as the server says
+ * (REC:roomHost). False until it arrives.
+ */
+export function canControlRoom(state: Pick<RoomState, "roomHost">): boolean {
+  return state.roomHost?.canControl === true;
+}
 
 /** localStorage key of the per-device auto-convert setting ("0" = off) */
 export const AUTO_CONVERT_KEY = "wp-auto-convert";
@@ -237,6 +248,7 @@ export function createInitialRoomState(): RoomState {
     subtitleSyncRemote: null,
     subtitleSyncOutcome: null,
     roomAccess: null,
+    roomHost: null,
     roomDeleted: null,
     call: initialCallState(readCallPrefs()),
   };

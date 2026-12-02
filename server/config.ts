@@ -14,7 +14,15 @@ const defaults = {
   SSL_CRT_FILE: "", // Optional, Filename of SSL cert (to use https)
   BUILD_DIRECTORY: "build", // Name of the directory where the built React UI is served from
   DATA_DIR: "./data", // Directory holding the SQLite database (watchparty.db)
-  APP_PASSWORD: "", // Instance password. If blank, auth is disabled and anyone can use the instance
+  // The platform owner account, created on first start. Both are applied on every start: changing ADMIN_PASSWORD
+  // resets the owner's password (and logs it out everywhere), changing ADMIN_USERNAME renames it.
+  // If ADMIN_PASSWORD is blank, auth is disabled ("open mode") and everyone who can reach the server is the owner.
+  ADMIN_USERNAME: "admin", // 3–32 characters: letters, digits, _ . -
+  ADMIN_PASSWORD: "",
+  // Rooms a member can host at the same time (the platform owner has no limit). 0 = no limit.
+  MAX_ROOMS_PER_USER: 3,
+  // Removed: the old instance password. If it's still set without ADMIN_PASSWORD the server refuses to start.
+  APP_PASSWORD: "",
   SESSION_SECRET: "", // Secret used to sign session cookies. If blank, a random one is generated per process (sessions reset on restart)
   TRUST_PROXY: "loopback, linklocal, uniquelocal", // Express "trust proxy" setting, so req.ip/req.secure honor X-Forwarded-* from cloudflared
   CF_TURN_KEY_ID: "", // Optional, Cloudflare Realtime TURN key ID (enables TURN relay for voice calls and screen/file share; strongly recommended for calls)

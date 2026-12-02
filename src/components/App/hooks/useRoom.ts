@@ -328,8 +328,13 @@ export function useRoom(roomId: string) {
         });
         player.setSocketConnected(true);
         call.onConnect();
-        // Use the name in our state, generate one if empty
-        updateName(store.get().myName || (await generateName()));
+        // Use the name in our state; signed-in people start with their username, others with a random name
+        const { authRequired, user } = authRef.current;
+        updateName(
+          store.get().myName ||
+            (authRequired && user ? user.username : "") ||
+            (await generateName()),
+        );
       },
       connectError: (err) => {
         if (err.message === "Invalid namespace") {
@@ -360,10 +365,13 @@ export function useRoom(roomId: string) {
         if (authRef.current.role === "guest") {
           authRef.current.roomAccessLost(roomId, "kicked");
         } else {
-          window.location.assign("/");
+          // Accounts stay out of this room until the host changes the password; everything else still works
+          toast("You were removed from this room.", { tone: "warning" });
+          navigate("/");
         }
       },
       "REC:roomAccess": (roomAccess) => store.set({ roomAccess }),
+      "REC:roomHost": (roomHost) => store.set({ roomHost }),
       "REC:accessRevoked": () =>
         authRef.current.roomAccessLost(roomId, "passwordChanged"),
       "REC:roomDeleted": (info) => {

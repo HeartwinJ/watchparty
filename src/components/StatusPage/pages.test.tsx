@@ -35,7 +35,8 @@ const wrap = (ui: React.ReactElement, authRequired = true) =>
       <AuthContext.Provider
         value={{
           authRequired,
-          role: "owner",
+          role: "account",
+          user: { id: "u1", username: "sam", platformOwner: false },
           logout: async () => {},
           roomAccessLost: () => {},
         }}
@@ -141,6 +142,12 @@ describe("AppBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
     await screen.findByRole("menuitem", { name: "Home" });
     expect(screen.queryByRole("menuitem", { name: "Log out" })).toBeNull();
+    expect(screen.queryByText("sam")).toBeNull();
+  });
+
+  it("shows who is signed in", () => {
+    wrap(<AppBar />);
+    expect(screen.getByText("sam")).toBeTruthy();
   });
 });
 

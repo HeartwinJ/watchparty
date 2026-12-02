@@ -17,16 +17,20 @@ import {
 import { Room } from "./room.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  countHostedRooms,
   getRoom,
   getSubtitle,
   insertRoom,
   openDatabase,
+  PLATFORM_OWNER_ID,
   pruneSubtitles,
   saveSubtitle,
 } from "./utils/db.ts";
 import { makeRoomName, makeUserName } from "./utils/moniker.ts";
 import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
-import { createAuth } from "./utils/auth.ts";
+import { createAuth, type Account } from "./utils/auth.ts";
+import { createAdminRouter } from "./utils/adminRoutes.ts";
+import { getUserById, parseRoomLimit } from "./utils/users.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
@@ -53,10 +57,24 @@ export function createApp(
   const db =
     opts.db ?? openDatabase(path.resolve(config.DATA_DIR, "watchparty.db"));
 
+  // Accounts (platform owner from ADMIN_USERNAME/ADMIN_PASSWORD, members from invites), see utils/auth.ts
   const auth = createAuth({
-    password: config.APP_PASSWORD,
+    db,
+    adminUsername: String(config.ADMIN_USERNAME ?? ""),
+    adminPassword: String(config.ADMIN_PASSWORD ?? ""),
     sessionSecret: config.SESSION_SECRET,
   });
+  const maxRoomsPerUser = parseRoomLimit(config.MAX_ROOMS_PER_USER);
+  /** The room limit `user` has reached, or null while they may host another room (the platform owner: always) */
+  const roomLimitReached = (user: {
+    id: string;
+    platformOwner: boolean;
+  }): number | null =>
+    !user.platformOwner &&
+    maxRoomsPerUser > 0 &&
+    countHostedRooms(db, user.id) >= maxRoomsPerUser
+      ? maxRoomsPerUser
+      : null;
   const iceServers = createIceServerProvider({
     keyId: config.CF_TURN_KEY_ID,
     apiToken: config.CF_TURN_API_TOKEN,
@@ -98,7 +116,7 @@ export function createApp(
     return room;
   }
 
-  // Owners (instance session) vs room guests (per-room password grants), see utils/roomAuth.ts
+  // Accounts (sessions) vs anonymous room guests (per-room password grants), see utils/roomAuth.ts
   const roomAuth = createRoomAuth({
     auth,
     guestKey: auth.guestKey,
@@ -109,10 +127,26 @@ export function createApp(
         : undefined;
     },
   });
-  // Owners only: creating rooms and the watch history (which lists and creates rooms)
-  const requireOwner = roomAuth.requireOwner;
-  // Owners, or guests with a valid grant for a room: everything the room page itself uses
+  // Signed-in accounts: creating rooms, deleting them (host checked in the route) and the watch history
+  const requireAccount = roomAuth.requireAccount;
+  // The platform owner: /admin/*
+  const requirePlatformOwner = roomAuth.requirePlatformOwner;
+  // Accounts, or guests with a valid grant for a room: everything the room page itself uses
   const requireMember = roomAuth.requireMember;
+  // Who may become a room's host (CMD:transferHost): an enabled account under the room limit
+  Room.hostPolicy = (userId) => {
+    const user = getUserById(db, userId);
+    if (auth.authRequired && (!user || user.disabled)) {
+      return "That account can't host rooms.";
+    }
+    const limit = roomLimitReached({
+      id: userId,
+      platformOwner: user?.platformOwner ?? !auth.authRequired,
+    });
+    return limit === null
+      ? null
+      : `They already host ${limit} rooms, the most a member can.`;
+  };
 
   const io = new Server(server, {
     // Production is same-origin. The Vite dev server runs on another port, so reflect it in dev.
@@ -330,13 +364,19 @@ export function createApp(
   // Rooms resolve the next episode with the same clients/caches (null without AIOStreams)
   Room.nextEpisodeResolver = addonServices.nextEpisode;
 
-  /** Allocates a room name and loads a new Room, or returns undefined if no free name was found */
-  function createNewRoom(): Room | undefined {
+  /**
+   * Allocates a room name and loads a new Room hosted by `hostUserId`, or returns undefined if no free name was
+   * found. The row is inserted with its host right away, so the room limit counts it at once.
+   */
+  function createNewRoom(hostUserId = PLATFORM_OWNER_ID): Room | undefined {
     // Pick a name nobody else is using. Collisions just retry.
     let name = "";
     for (let attempt = 0; attempt < 5 && !name; attempt++) {
       const candidate = "/" + makeRoomName();
-      if (!rooms.has(candidate) && insertRoom(db, candidate)) {
+      if (
+        !rooms.has(candidate) &&
+        insertRoom(db, candidate, Date.now(), hostUserId)
+      ) {
         name = candidate;
       }
     }
@@ -346,17 +386,31 @@ export function createApp(
     console.log("createRoom: ", name);
     // Only construct the Room once the name is secured, since it registers a namespace and a timer
     const newRoom = new Room(io, db, name);
+    newRoom.hostUserId = hostUserId;
     rooms.set(name, newRoom);
     return newRoom;
   }
+
+  // The platform owner's /admin/* routes (invites), see utils/adminRoutes.ts
+  app.use(
+    createAdminRouter({
+      db,
+      requirePlatformOwner,
+      authRequired: auth.authRequired,
+    }),
+  );
 
   // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume
   app.use(
     createHistoryRouter({
       db,
-      requireAuth: requireOwner,
-      createRoom: ({ video, meta, position }) => {
-        const room = createNewRoom();
+      requireAuth: requireAccount,
+      createRoom: ({ user, video, meta, position }) => {
+        const limit = roomLimitReached(user);
+        if (limit !== null) {
+          return { limit };
+        }
+        const room = createNewRoom(user.id);
         if (!room) {
           return undefined;
         }
@@ -367,8 +421,14 @@ export function createApp(
     }),
   );
 
-  app.post("/createRoom", requireOwner, async (req, res) => {
-    const newRoom = createNewRoom();
+  app.post("/createRoom", requireAccount, async (req, res) => {
+    const user: Account = res.locals.user;
+    const limit = roomLimitReached(user);
+    if (limit !== null) {
+      res.status(403).json({ error: "room_limit", limit });
+      return;
+    }
+    const newRoom = createNewRoom(user.id);
     if (!newRoom) {
       res.status(503).json({ error: "could not allocate a room name" });
       return;
@@ -406,8 +466,9 @@ export function createApp(
     res.json({ name });
   });
 
-  // Owners: delete a room for good (Home's recent rooms). The room page uses the CMD:deleteRoom socket command.
-  app.delete("/rooms/:roomId", requireOwner, (req, res) => {
+  // The host or the platform owner: delete a room for good (Home's recent rooms). The room page uses the
+  // CMD:deleteRoom socket command.
+  app.delete("/rooms/:roomId", requireAccount, (req, res) => {
     const raw = req.params.roomId;
     if (typeof raw !== "string" || !/^[\w.~-]{1,200}$/.test(raw)) {
       res.status(400).json({ error: "invalid_params" });
@@ -416,6 +477,11 @@ export function createApp(
     const room = loadRoom("/" + raw);
     if (!room) {
       res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const user: Account = res.locals.user;
+    if (!user.platformOwner && room.hostUserId !== user.id) {
+      res.status(403).json({ error: "forbidden" });
       return;
     }
     if (!room.deleteRoom(null)) {
@@ -529,6 +595,23 @@ export function createApp(
     }
   }
 
+  /**
+   * Disconnects every socket of an account (after disabling it or bumping its session epoch, so it can't keep using
+   * rooms it's already in). Returns how many were disconnected.
+   */
+  function disconnectUser(userId: string): number {
+    let count = 0;
+    for (const nsp of io._nsps.values()) {
+      for (const s of nsp.sockets.values()) {
+        if (s.data?.userId === userId) {
+          s.disconnect();
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
   /** Saves every room and closes the database (graceful shutdown) */
   function saveAndClose() {
     for (const room of rooms.values()) {
@@ -547,6 +630,10 @@ export function createApp(
     io,
     db,
     rooms,
+    auth,
+    roomAuth,
+    requirePlatformOwner,
+    disconnectUser,
     loadRoom,
     createNewRoom,
     persist,

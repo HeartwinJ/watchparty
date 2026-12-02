@@ -18,7 +18,7 @@ async function setup() {
   // Sockets connecting with ?owner=1 are owners (app.ts sets this from the session)
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
-      s.data.owner = s.handshake.query.owner === "1";
+      s.data.platformOwner = s.handshake.query.owner === "1";
       next();
     }),
   );
@@ -344,7 +344,7 @@ describe("Room voice call", () => {
       clientId: guest.id,
     });
     await settle();
-    expect(errors).toEqual(["Only the room's owner can do that."]);
+    expect(errors).toEqual(["Only the room's host can do that."]);
     expect(last(owner.states).members).toHaveLength(1);
     expect(moderated).toEqual([]);
 

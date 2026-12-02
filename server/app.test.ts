@@ -77,6 +77,7 @@ afterEach(async () => {
   ctx = undefined;
   Room.onDeleted = null;
   Room.nextEpisodeResolver = null;
+  Room.hostPolicy = null;
   fs.rmSync(buildDir, { recursive: true, force: true });
   outside.mockReset();
   youtube.searchYoutube.mockReset();
@@ -96,6 +97,9 @@ async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
     APP_PASSWORD: "",
+    ADMIN_USERNAME: "admin",
+    ADMIN_PASSWORD: "",
+    MAX_ROOMS_PER_USER: 3,
     SESSION_SECRET: "",
     OPENSUBTITLES_KEY: "",
     AIOSTREAMS_MANIFEST_URL: "",
@@ -193,14 +197,14 @@ describe("auth wiring", () => {
     const resp = await realFetch(base + "/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "hunter22" }),
+      body: JSON.stringify({ username: "admin", password: "hunter22" }),
     });
     expect(resp.status).toBe(204);
     return resp.headers.getSetCookie()[0].split(";")[0];
   }
 
   it("refuses owner and member routes without a session", async () => {
-    await start({ APP_PASSWORD: "hunter22", SESSION_SECRET: "s".repeat(32) });
+    await start({ ADMIN_PASSWORD: "hunter22", SESSION_SECRET: "s".repeat(32) });
     expect((await call("POST", "/createRoom")).status).toBe(401);
     expect((await call("GET", "/history")).status).toBe(401);
     expect((await call("DELETE", "/rooms/abc")).status).toBe(401);
@@ -225,7 +229,7 @@ describe("auth wiring", () => {
   });
 
   it("lets an owner in after logging in", async () => {
-    await start({ APP_PASSWORD: "hunter22", SESSION_SECRET: "s".repeat(32) });
+    await start({ ADMIN_PASSWORD: "hunter22", SESSION_SECRET: "s".repeat(32) });
     const cookie = await login();
     expect((await call("GET", "/session", { cookie })).json).toMatchObject({
       authenticated: true,
@@ -237,7 +241,7 @@ describe("auth wiring", () => {
 
   it("gives a guest the room's member routes but not owner routes", async () => {
     const app = await start({
-      APP_PASSWORD: "hunter22",
+      ADMIN_PASSWORD: "hunter22",
       SESSION_SECRET: "s".repeat(32),
     });
     const room = app.createNewRoom()!;
@@ -261,7 +265,7 @@ describe("auth wiring", () => {
 
   it("loads stored rooms from the database for the join screen", async () => {
     const app = await start({
-      APP_PASSWORD: "hunter22",
+      ADMIN_PASSWORD: "hunter22",
       SESSION_SECRET: "s".repeat(32),
     });
     const room = app.createNewRoom()!;
@@ -276,6 +280,150 @@ describe("auth wiring", () => {
     });
     expect(app.rooms.has(room.roomId)).toBe(true);
     expect((await call("GET", "/rooms/missing-room/info")).status).toBe(404);
+  });
+
+  /** Creates a member through an invite (as the platform owner) and returns their session cookie */
+  async function invite(ownerCookie: string, username: string) {
+    const created = await call("POST", "/admin/invites", {
+      cookie: ownerCookie,
+    });
+    expect(created.status).toBe(200);
+    const accepted = await realFetch(
+      `${base}/invites/${created.json.token}/accept`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password: "member-pw-1" }),
+      },
+    );
+    expect(accepted.status).toBe(200);
+    return {
+      cookie: accepted.headers.getSetCookie()[0].split(";")[0],
+      id: ((await accepted.json()) as { user: { id: string } }).user.id,
+    };
+  }
+
+  it("members create rooms they host, up to MAX_ROOMS_PER_USER; deleting one frees a slot", async () => {
+    const app = await start({
+      ADMIN_PASSWORD: "hunter22",
+      SESSION_SECRET: "s".repeat(32),
+      MAX_ROOMS_PER_USER: 2,
+    });
+    const owner = await login();
+    const sam = await invite(owner, "sam");
+    expect(
+      (await call("GET", "/session", { cookie: sam.cookie })).json,
+    ).toEqual({
+      authenticated: true,
+      authRequired: true,
+      user: { id: sam.id, username: "sam", platformOwner: false },
+      guestRooms: [],
+    });
+    const names: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const r = await call("POST", "/createRoom", { cookie: sam.cookie });
+      expect(r.status).toBe(200);
+      names.push(r.json.name);
+    }
+    expect(app.rooms.get(names[0])!.hostUserId).toBe(sam.id);
+    expect(getRoom(app.db, names[0])!.hostUserId).toBe(sam.id);
+    const full = await call("POST", "/createRoom", { cookie: sam.cookie });
+    expect(full.status).toBe(403);
+    expect(full.json).toEqual({ error: "room_limit", limit: 2 });
+
+    // Only the host (or the platform owner) can delete a room
+    const kim = await invite(owner, "kim");
+    expect(
+      (await call("DELETE", `/rooms${names[0]}`, { cookie: kim.cookie })).json,
+    ).toEqual({ error: "forbidden" });
+    expect(
+      (await call("DELETE", `/rooms${names[0]}`, { cookie: sam.cookie }))
+        .status,
+    ).toBe(204);
+    expect(
+      (await call("POST", "/createRoom", { cookie: sam.cookie })).status,
+    ).toBe(200);
+    expect(
+      (await call("DELETE", `/rooms${names[1]}`, { cookie: owner })).status,
+    ).toBe(204);
+
+    // The platform owner has no limit
+    for (let i = 0; i < 3; i++) {
+      expect(
+        (await call("POST", "/createRoom", { cookie: owner })).status,
+      ).toBe(200);
+    }
+    // Members can't use the admin routes
+    expect(
+      (await call("GET", "/admin/invites", { cookie: sam.cookie })).status,
+    ).toBe(403);
+    // ...and the client's /admin page still gets the SPA
+    expect((await call("GET", "/admin")).text).toContain("SPA");
+  });
+
+  it("resuming history counts against the room limit", async () => {
+    const app = await start({
+      ADMIN_PASSWORD: "hunter22",
+      SESSION_SECRET: "s".repeat(32),
+      MAX_ROOMS_PER_USER: 1,
+    });
+    const sam = await invite(await login(), "sam");
+    const made = await call("POST", "/createRoom", { cookie: sam.cookie });
+    upsertHistory(app.db, {
+      ...describeHistoryItem("https://example.com/a.mp4", null)!,
+      roomId: made.json.name,
+      url: "https://example.com/a.mp4",
+      meta: null,
+      position: 100,
+      duration: 1000,
+      finished: false,
+    });
+    const [item] = (await call("GET", "/history", { cookie: sam.cookie })).json;
+    const r = await call("POST", `/history/${item.id}/resume`, {
+      cookie: sam.cookie,
+    });
+    expect(r.status).toBe(403);
+    expect(r.json).toEqual({ error: "room_limit", limit: 1 });
+    // The platform owner resumes it into a room of their own
+    const owner = await login();
+    const resumed = await call("POST", `/history/${item.id}/resume`, {
+      cookie: owner,
+    });
+    expect(resumed.status).toBe(200);
+    expect(app.rooms.get("/" + resumed.json.roomId)!.hostUserId).toBe("owner");
+  });
+
+  it("decides who may become a host (Room.hostPolicy) and can disconnect an account", async () => {
+    const app = await start({
+      ADMIN_PASSWORD: "hunter22",
+      SESSION_SECRET: "s".repeat(32),
+      MAX_ROOMS_PER_USER: 1,
+    });
+    const sam = await invite(await login(), "sam");
+    expect(Room.hostPolicy!(sam.id)).toBeNull();
+    await call("POST", "/createRoom", { cookie: sam.cookie });
+    expect(Room.hostPolicy!(sam.id)).toBe(
+      "They already host 1 rooms, the most a member can.",
+    );
+    expect(Room.hostPolicy!("owner")).toBeNull();
+    expect(Room.hostPolicy!("nobody")).toBe("That account can't host rooms.");
+    const { setUserDisabled } = await import("./utils/users.ts");
+    setUserDisabled(app.db, sam.id, true);
+    expect(Room.hostPolicy!(sam.id)).toBe("That account can't host rooms.");
+    expect(app.disconnectUser(sam.id)).toBe(0);
+    expect(app.roomAuth.getUser(sam.cookie)).toBeNull();
+  });
+
+  it("open mode: everyone is the platform owner without limits", async () => {
+    const app = await start({ MAX_ROOMS_PER_USER: 1 });
+    for (let i = 0; i < 2; i++) {
+      expect((await call("POST", "/createRoom")).status).toBe(200);
+    }
+    expect(Room.hostPolicy!("owner")).toBeNull();
+    expect(app.roomAuth.getUser(undefined)).toMatchObject({
+      id: "owner",
+      platformOwner: true,
+    });
   });
 
   it("treats a room whose stored data is corrupt as unknown", async () => {
@@ -725,6 +873,10 @@ describe("Socket.IO admission", () => {
       socket.once("connect_error", reject);
     });
     expect(app.rooms.has(room.roomId)).toBe(true);
+    // disconnectUser drops every socket of an account (open mode: everyone is "owner")
+    const gone = new Promise((r) => socket.once("disconnect", r));
+    expect(app.disconnectUser("owner")).toBe(1);
+    await gone;
     socket.disconnect();
   });
 });

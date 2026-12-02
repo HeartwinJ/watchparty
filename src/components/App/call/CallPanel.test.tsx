@@ -93,7 +93,11 @@ function wrap(node: React.ReactNode, role: "owner" | "guest" = "owner") {
       <AuthContext.Provider
         value={{
           authRequired: true,
-          role,
+          role: role === "guest" ? "guest" : "account",
+          user:
+            role === "guest"
+              ? null
+              : { id: "u1", username: "sam", platformOwner: false },
           logout: async () => {},
           roomAccessLost: () => {},
         }}
@@ -104,8 +108,15 @@ function wrap(node: React.ReactNode, role: "owner" | "guest" = "owner") {
   );
 }
 
-const renderPanel = (room: Room, role: "owner" | "guest" = "owner") =>
-  render(wrap(<CallPanel room={room} />, role));
+const renderPanel = (room: Room, role: "owner" | "guest" = "owner") => {
+  // Moderation is a room control: the host (REC:roomHost)
+  const controls = role === "owner";
+  (room as any).state = {
+    ...room.state,
+    roomHost: { isHost: controls, canControl: controls },
+  };
+  return render(wrap(<CallPanel room={room} />, role));
+};
 
 const joinedCall = (
   extra: Partial<CallUiState> = {},

@@ -84,7 +84,7 @@ const host = (patch: Record<string, unknown> = {}) => ({
   ...patch,
 });
 
-async function setup(role: "owner" | "guest" = "owner") {
+async function setup(role: "account" | "guest" = "account") {
   const hook = renderHook(() => useRoom("event-room"), {
     wrapper: ({ children }: { children: React.ReactNode }) =>
       React.createElement(
@@ -93,6 +93,10 @@ async function setup(role: "owner" | "guest" = "owner") {
           value: {
             authRequired: true,
             role,
+            user:
+              role === "account"
+                ? { id: "u1", username: "sam", platformOwner: false }
+                : null,
             logout: async () => {},
             roomAccessLost,
           },
@@ -168,16 +172,28 @@ describe("useRoom connection messages", () => {
     expect(state().successMessage).toBe("");
   });
 
-  it("sends a kicked owner Home", async () => {
-    const assign = vi.fn();
-    vi.spyOn(window, "location", "get").mockReturnValue({
-      ...window.location,
-      assign,
-    } as any);
-    const { socket } = await setup("owner");
+  it("sends a kicked account Home with a toast", async () => {
+    const { socket } = await setup("account");
     act(() => socket.receive("kicked"));
-    expect(assign).toHaveBeenCalledWith("/");
+    expect(toast).toHaveBeenCalledWith("You were removed from this room.", {
+      tone: "warning",
+    });
+    expect(navigate).toHaveBeenCalledWith("/");
     expect(roomAccessLost).not.toHaveBeenCalled();
+  });
+
+  it("treats a 'kicked' connect error like a kick", async () => {
+    const { socket } = await setup("guest");
+    act(() => socket.receive("connect_error", new Error("kicked")));
+    expect(roomAccessLost).toHaveBeenCalledWith("event-room", "kicked");
+  });
+
+  it("stores the host info from REC:roomHost", async () => {
+    const { socket, state } = await setup();
+    act(() =>
+      socket.receive("REC:roomHost", { isHost: true, canControl: true }),
+    );
+    expect(state().roomHost).toEqual({ isHost: true, canControl: true });
   });
 });
 

@@ -18,6 +18,11 @@ const toastMock = vi.fn();
 vi.mock("../App/ui/toast", () => ({
   toast: (...a: unknown[]) => toastMock(...a),
 }));
+const copyInviteLink = vi.fn(async (..._a: unknown[]) => true);
+vi.mock("../App/shell/invite", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../App/shell/invite")>()),
+  copyInviteLink: (...a: unknown[]) => copyInviteLink(...a),
+}));
 
 type Handler = (
   url: string,
@@ -35,13 +40,14 @@ const { AuthContext } = await import("../AuthGate/AuthGate");
 const { RECENT_ROOMS_KEY } = await import("../../utils/recentRooms");
 
 const logout = vi.fn(async () => {});
-const renderHome = () =>
+const renderHome = ({ platformOwner = false } = {}) =>
   render(
     <MantineProvider env="test">
       <AuthContext.Provider
         value={{
           authRequired: true,
-          role: "owner",
+          role: "account",
+          user: { id: "u1", username: "sam", platformOwner },
           logout,
           roomAccessLost: () => {},
         }}
@@ -65,12 +71,69 @@ beforeEach(() => {
   toastMock.mockClear();
   apiFetch.mockClear();
   logout.mockClear();
+  copyInviteLink.mockClear();
   handler = defaultHandler;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("inviting people", () => {
+  it("only the platform owner gets the invite button", () => {
+    renderHome();
+    expect(screen.queryByRole("button", { name: "Invite someone" })).toBeNull();
+  });
+
+  it("creates an invite and copies its link", async () => {
+    handler = (url, init) =>
+      url === "/admin/invites"
+        ? new Response(JSON.stringify({ token: "abc", expiresAt: 1 }))
+        : defaultHandler(url, init);
+    renderHome({ platformOwner: true });
+    fireEvent.click(screen.getByRole("button", { name: "Invite someone" }));
+    await waitFor(() =>
+      expect(copyInviteLink).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/abc`,
+        "Invite link copied. It works once, for 7 days.",
+      ),
+    );
+  });
+
+  it("says so when the invite can't be created", async () => {
+    handler = (url, init) =>
+      url === "/admin/invites"
+        ? new Response("", { status: 500 })
+        : defaultHandler(url, init);
+    renderHome({ platformOwner: true });
+    fireEvent.click(screen.getByRole("button", { name: "Invite someone" }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "Couldn't create an invite. Try again in a moment.",
+        { tone: "danger" },
+      ),
+    );
+  });
+});
+
+describe("room limit", () => {
+  it("explains the limit when starting another room", async () => {
+    handler = (url, init) =>
+      url === "/createRoom"
+        ? new Response(JSON.stringify({ error: "room_limit", limit: 3 }), {
+            status: 403,
+          })
+        : defaultHandler(url, init);
+    renderHome();
+    fireEvent.click(screen.getByRole("button", { name: "Start a room" }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "You already host 3 rooms, the most you can. Delete one to start another.",
+        expect.objectContaining({ id: "wp-create-room" }),
+      ),
+    );
+  });
 });
 
 const pasteInput = () =>
@@ -102,7 +165,7 @@ describe("starting a room", () => {
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
         "Couldn't create a room. Try again in a moment.",
-        { tone: "danger" },
+        { tone: "danger", id: "wp-create-room" },
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: "Start a room" }));
@@ -185,6 +248,23 @@ describe("recent rooms", () => {
     fireEvent.click(link);
     expect(navigate).toHaveBeenCalledWith("/watch/brave-otter");
     expect(screen.getByText("Calm fox")).toBeTruthy();
+  });
+
+  it("says only the host can delete a room someone else hosts", async () => {
+    store([{ roomId: "calm-fox", lastTitle: "", roomTitle: "", visitedAt: 1 }]);
+    handler = (url, init) =>
+      init?.method === "DELETE"
+        ? new Response("", { status: 403 })
+        : defaultHandler(url, init);
+    renderHome();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Calm fox" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete room" }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "Only the room's host can delete it.",
+        { tone: "danger" },
+      ),
+    );
   });
 
   it("keeps the room and toasts when deleting fails; Cancel closes the dialog", async () => {

@@ -26,6 +26,7 @@ import { DeleteRoomModal } from "../../DeleteRoomModal/DeleteRoomModal";
 import { navigate } from "../../../router";
 import { roomDisplayName } from "../../../utils/rooms";
 import { useAuth } from "../../AuthGate/AuthGate";
+import { canControlRoom } from "../roomState";
 import { AvatarStack } from "../../Avatar/Avatar";
 import { Brand } from "../../Brand/Brand";
 import type { Room } from "../hooks/useRoom";
@@ -55,7 +56,9 @@ export const RoomTopBar = ({
   const { state } = room;
   const ui = useRoomUi();
   const { authRequired, logout, role } = useAuth();
-  const isOwner = role === "owner";
+  // Signed in: Home, "Leave room", "Log out". Room controls: the host and the platform owner.
+  const hasAccount = role === "account";
+  const canControl = canControlRoom(state);
   const title = shortMediaTitle(
     state.roomMedia,
     room.getMediaDisplayName(state.roomMedia),
@@ -74,15 +77,15 @@ export const RoomTopBar = ({
   return (
     <header className={styles.topbar}>
       {/* Guests can't go Home, so their logo isn't a link */}
-      {!isPhone && <Brand showWord={false} link={isOwner} />}
+      {!isPhone && <Brand showWord={false} link={hasAccount} />}
       <UnstyledButton
         className={styles.roomName}
         onClick={ui.openSettings}
         title="Room settings"
       >
         <span className={styles.ellipsis}>{roomName}</span>
-        {/* Guests can't rename the room (their settings are only "On this device") */}
-        {isOwner && (
+        {/* Only the host can rename the room (everyone else's settings are only "On this device") */}
+        {canControl && (
           <IconPencil size={14} aria-hidden="true" className={styles.dim} />
         )}
       </UnstyledButton>
@@ -126,7 +129,7 @@ export const RoomTopBar = ({
         <CallControl room={room} isPhone={isPhone} />
         <InviteButton
           isPhone={isPhone}
-          password={isOwner ? roomPassword(state.roomAccess) : undefined}
+          password={canControl ? roomPassword(state.roomAccess) : undefined}
         />
         {!isPhone && (
           <Tooltip
@@ -197,7 +200,7 @@ export const RoomTopBar = ({
             >
               Keyboard shortcuts
             </Menu.Item>
-            {isOwner && (
+            {hasAccount && (
               <>
                 <Menu.Divider />
                 <Menu.Item
@@ -206,16 +209,18 @@ export const RoomTopBar = ({
                 >
                   Leave room
                 </Menu.Item>
-                <Menu.Item
-                  color="var(--wp-danger)"
-                  leftSection={<IconTrash size={16} />}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete room
-                </Menu.Item>
               </>
             )}
-            {authRequired && isOwner && (
+            {canControl && (
+              <Menu.Item
+                color="var(--wp-danger)"
+                leftSection={<IconTrash size={16} />}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete room
+              </Menu.Item>
+            )}
+            {authRequired && hasAccount && (
               <Menu.Item
                 color="var(--wp-danger)"
                 leftSection={<IconLogout size={16} />}
@@ -227,7 +232,7 @@ export const RoomTopBar = ({
           </Menu.Dropdown>
         </Menu>
       </div>
-      {isOwner && (
+      {canControl && (
         <DeleteRoomModal
           opened={confirmDelete}
           roomName={roomName}
@@ -244,7 +249,7 @@ export const RoomTopBar = ({
 };
 
 /**
- * "Invite": copies the room link. With a room password (owners), a menu offers the plain link (guests type the
+ * "Invite": copies the room link. With a room password (the host), a menu offers the plain link (guests type the
  * password) or the link with the password in its fragment.
  */
 const InviteButton = ({

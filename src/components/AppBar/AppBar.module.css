@@ -17,3 +17,28 @@
     padding: 0 var(--wp-sp-4);
   }
 }
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  min-width: 0;
+}
+
+/* The signed-in username */
+.user {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  font-weight: 500;
+}
+
+.username {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

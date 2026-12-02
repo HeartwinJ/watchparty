@@ -30,6 +30,9 @@ const Page = ({ route }: { route: Route }) => {
       return <Create />;
     case "watch":
       return <App key={route.roomId} urlRoomId={route.roomId} />;
+    case "invite":
+      // AuthGate shows the invite page itself (it's open to everyone)
+      return null;
     case "notFound":
       return <NotFound />;
   }

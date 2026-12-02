@@ -566,6 +566,22 @@
   color: var(--wp-text-3);
 }
 
+/* "Host" next to the room's host in People */
+.hostBadge {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+  font-size: var(--wp-fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+}
+
 .personState {
   display: flex;
   align-items: center;

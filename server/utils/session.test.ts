@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   SESSION_TTL_MS,
@@ -10,32 +11,54 @@ import {
 
 describe("session tokens", () => {
   const secret = "test-secret";
+  const claims = { userId: "abc_DEF-1", epoch: 3 };
 
-  it("verifies a freshly signed token", () => {
-    expect(verifySession(secret, signSession(secret))).toBe(true);
+  it("verifies a freshly signed token and returns its account and epoch", () => {
+    expect(verifySession(secret, signSession(secret, claims))).toEqual(claims);
+  });
+
+  it("refuses to sign bad claims", () => {
+    expect(() => signSession(secret, { userId: "a.b", epoch: 0 })).toThrow();
+    expect(() => signSession(secret, { userId: "a", epoch: 1.5 })).toThrow();
   });
 
   it("expires after the TTL", () => {
-    const token = signSession(secret, 1000);
-    expect(verifySession(secret, token, 1000 + SESSION_TTL_MS - 1)).toBe(true);
-    expect(verifySession(secret, token, 1000 + SESSION_TTL_MS)).toBe(false);
+    const token = signSession(secret, claims, 1000);
+    expect(verifySession(secret, token, 1000 + SESSION_TTL_MS - 1)).toEqual(
+      claims,
+    );
+    expect(verifySession(secret, token, 1000 + SESSION_TTL_MS)).toBeNull();
   });
 
-  it("rejects tampered tokens and other secrets", () => {
-    const token = signSession(secret, 0);
-    const [v, exp, nonce, mac] = token.split(".");
-    // Extending the expiry invalidates the signature
-    expect(
-      verifySession(secret, [v, Number(exp) + 1e12, nonce, mac].join("."), 0),
-    ).toBe(false);
+  it("rejects tampered tokens, old v1 tokens and other secrets", () => {
+    const token = signSession(secret, claims, 0);
+    const [v, id, epoch, exp, nonce, mac] = token.split(".");
+    // Extending the expiry, changing the account or the epoch invalidates the signature
+    for (const parts of [
+      [v, id, epoch, Number(exp) + 1e12, nonce, mac],
+      [v, "owner", epoch, exp, nonce, mac],
+      [v, id, Number(epoch) + 1, exp, nonce, mac],
+    ]) {
+      expect(verifySession(secret, parts.join("."), 0)).toBeNull();
+    }
     const flipped = mac.slice(0, -1) + (mac.endsWith("A") ? "B" : "A");
-    expect(verifySession(secret, [v, exp, nonce, flipped].join("."), 0)).toBe(
-      false,
-    );
-    expect(verifySession("other-secret", token, 0)).toBe(false);
-    expect(verifySession(secret, undefined)).toBe(false);
-    expect(verifySession(secret, "")).toBe(false);
-    expect(verifySession(secret, "garbage")).toBe(false);
+    expect(
+      verifySession(secret, [v, id, epoch, exp, nonce, flipped].join("."), 0),
+    ).toBeNull();
+    expect(verifySession("other-secret", token, 0)).toBeNull();
+    expect(verifySession(secret, "v1.99999999999999.nonce.mac")).toBeNull();
+    expect(verifySession(secret, undefined)).toBeNull();
+    expect(verifySession(secret, "")).toBeNull();
+    expect(verifySession(secret, "garbage")).toBeNull();
+    expect(verifySession(secret, "x".repeat(400))).toBeNull();
+  });
+
+  it("rejects validly signed tokens with malformed claims", () => {
+    const sign = (payload: string) =>
+      `${payload}.${crypto.createHmac("sha256", secret).update(payload).digest("base64url")}`;
+    expect(verifySession(secret, sign("v2.a!b.0.9999999999999.n"))).toBeNull();
+    expect(verifySession(secret, sign("v2.ab.x.9999999999999.n"))).toBeNull();
+    expect(verifySession(secret, sign("v2.ab.0.never.n"))).toBeNull();
   });
 });
 

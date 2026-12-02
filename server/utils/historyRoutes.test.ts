@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express, { type RequestHandler } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDatabase } from "./db.ts";
+import { insertRoom, openDatabase } from "./db.ts";
 import { describeHistoryItem, listHistory, upsertHistory } from "./history.ts";
 import { createHistoryRouter, parseLimit } from "./historyRoutes.ts";
 
@@ -21,9 +21,15 @@ const meta: VideoMeta = {
 const SECRET = "eyFAKEBLOBsecret";
 const AIO = `https://aio.example.com/api/v1/debrid/playback/${SECRET}/file.mkv`;
 
-// Stand-in for auth.requireAuth: 401 without the test header
+// Stand-in for auth.requireAccount: 401 without the test header; "ok" is the platform owner, "member:<id>" a member
 const requireAuth: RequestHandler = (req, res, next) => {
-  if (req.headers["x-test-auth"] === "ok") {
+  const who = req.headers["x-test-auth"];
+  if (who === "ok") {
+    res.locals.user = { id: "owner", username: "admin", platformOwner: true };
+    next();
+  } else if (typeof who === "string" && who.startsWith("member:")) {
+    const id = who.slice("member:".length);
+    res.locals.user = { id, username: id, platformOwner: false };
     next();
   } else {
     res.status(401).json({ error: "unauthorized" });
@@ -42,18 +48,31 @@ afterEach(async () => {
 async function setup() {
   const db = openDatabase(":memory:");
   const createRoom = vi.fn(
-    (_opts: { video: string; meta: VideoMeta | null; position: number }) =>
-      "/new-room" as string | undefined,
+    (_opts: {
+      user: { id: string; platformOwner: boolean };
+      video: string;
+      meta: VideoMeta | null;
+      position: number;
+    }) => "/new-room" as string | { limit: number } | undefined,
   );
   const app = express();
   app.use(createHistoryRouter({ db, requireAuth, createRoom }));
   server = app.listen(0);
   await new Promise((r) => server!.once("listening", r));
   const port = (server!.address() as AddressInfo).port;
-  const call = async (method: string, path: string, auth = true) => {
+  const call = async (
+    method: string,
+    path: string,
+    auth: boolean | string = true,
+  ) => {
     const resp = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
-      headers: auth ? { "x-test-auth": "ok" } : {},
+      headers:
+        auth === true
+          ? { "x-test-auth": "ok" }
+          : auth
+            ? { "x-test-auth": auth }
+            : {},
     });
     const text = await resp.text();
     return { status: resp.status, text, body: text ? JSON.parse(text) : null };
@@ -126,6 +145,7 @@ describe("history routes", () => {
     expect(body).toEqual({ roomId: "new-room" });
     expect(text).not.toContain(SECRET);
     expect(createRoom).toHaveBeenCalledWith({
+      user: { id: "owner", username: "admin", platformOwner: true },
       video: AIO,
       meta,
       position: 600,
@@ -149,6 +169,43 @@ describe("history routes", () => {
     createRoom.mockReturnValueOnce(undefined);
     const latest = (await call("GET", "/history")).body[0].id;
     expect((await call("POST", `/history/${latest}/resume`)).status).toBe(503);
+  });
+
+  it("members only see and use the history of rooms they host", async () => {
+    const { call, add, createRoom, db } = await setup();
+    insertRoom(db, "/sams-room", 1, "sam");
+    insertRoom(db, "/old-room", 1, "owner");
+    add({ roomId: "/sams-room" });
+    add({ roomId: "/old-room", itemKey: "other", groupKey: "other" });
+    // The platform owner sees everything
+    expect((await call("GET", "/history")).body).toHaveLength(2);
+    const mine = (await call("GET", "/history", "member:sam")).body;
+    expect(mine.map((i: { roomId: string }) => i.roomId)).toEqual([
+      "/sams-room",
+    ]);
+    expect((await call("GET", "/history", "member:kim")).body).toEqual([]);
+    const othersId = (await call("GET", "/history")).body.find(
+      (i: { roomId: string }) => i.roomId === "/old-room",
+    ).id;
+    expect(
+      (await call("DELETE", `/history/${othersId}`, "member:sam")).status,
+    ).toBe(404);
+    expect(
+      (await call("POST", `/history/${othersId}/resume`, "member:sam")).status,
+    ).toBe(404);
+    // Resuming their own creates a room hosted by them, unless they're at the room limit
+    createRoom.mockReturnValueOnce({ limit: 3 });
+    const full = await call(
+      "POST",
+      `/history/${mine[0].id}/resume`,
+      "member:sam",
+    );
+    expect(full.status).toBe(403);
+    expect(full.body).toEqual({ error: "room_limit", limit: 3 });
+    expect(createRoom.mock.calls.at(-1)![0].user).toMatchObject({ id: "sam" });
+    expect(
+      (await call("DELETE", `/history/${mine[0].id}`, "member:sam")).status,
+    ).toBe(204);
   });
 
   it("parseLimit", () => {

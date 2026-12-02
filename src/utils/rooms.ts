@@ -1,8 +1,43 @@
 import { navigate } from "../router";
 import { apiFetch } from "./api";
 
+/** 403 {error: "room_limit", limit}: this account already hosts as many rooms as it may */
+export class RoomLimitError extends Error {
+  limit: number;
+  constructor(limit: number) {
+    super(
+      `You already host ${limit} ${limit === 1 ? "room" : "rooms"}, the most you can. Delete one to start another.`,
+    );
+    this.name = "RoomLimitError";
+    this.limit = limit;
+  }
+}
+
+/** Throws RoomLimitError for a room-limit 403, else does nothing */
+export async function throwIfRoomLimit(response: Response): Promise<void> {
+  if (response.status !== 403) {
+    return;
+  }
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (body?.error === "room_limit") {
+    throw new RoomLimitError(Number(body.limit) || 0);
+  }
+}
+
+/** DELETE /rooms/:roomId refused: only the room's host (or the platform owner) can delete it */
+export class NotRoomHostError extends Error {
+  constructor() {
+    super("Only the room's host can delete it.");
+    this.name = "NotRoomHostError";
+  }
+}
+
 /**
  * POST /createRoom (optionally preloading a video, which starts paused) and go to the new room.
+ * Throws RoomLimitError when the account hosts as many rooms as it may.
  * Returns the room id (without the leading slash).
  */
 export async function createRoom(
@@ -13,6 +48,7 @@ export async function createRoom(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ video: opts.video ?? "" }),
   });
+  await throwIfRoomLimit(response);
   if (!response.ok) {
     throw new Error(`Couldn't create a room (${response.status})`);
   }
@@ -27,14 +63,18 @@ export async function createRoom(
 }
 
 /**
- * Owners: DELETE /rooms/:roomId (Home's recent rooms; the room page uses the CMD:deleteRoom socket command).
- * Resolves true when the room is gone (deleted now, or it didn't exist anymore).
+ * The host (or the platform owner): DELETE /rooms/:roomId (Home's recent rooms; the room page uses the
+ * CMD:deleteRoom socket command). Resolves true when the room is gone (deleted now, or it didn't exist anymore).
+ * Throws NotRoomHostError when someone else hosts it.
  */
 export async function deleteRoom(roomId: string): Promise<boolean> {
   const response = await apiFetch(
     `/rooms/${encodeURIComponent(roomId.replace(/^\//, ""))}`,
     { method: "DELETE" },
   );
+  if (response.status === 403) {
+    throw new NotRoomHostError();
+  }
   return response.status === 204 || response.status === 404;
 }
 

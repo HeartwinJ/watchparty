@@ -1,6 +1,6 @@
 // Starts the real server (serving build/) for the e2e tests, with a fresh data dir and
 // every optional integration off, so nothing reaches an external service.
-// Usage: node e2e/serve.ts <port> [appPassword]
+// Usage: node e2e/serve.ts <port> [adminPassword] (no password: open mode, everyone is the platform owner)
 import fs from "node:fs";
 import path from "node:path";
 
@@ -19,7 +19,9 @@ Object.assign(process.env, {
   PORT: port,
   HOST: "127.0.0.1",
   DATA_DIR: dataDir,
-  APP_PASSWORD: password,
+  ADMIN_USERNAME: "admin",
+  ADMIN_PASSWORD: password,
+  APP_PASSWORD: "",
   SESSION_SECRET: password ? "e2e-session-secret" : "",
   AIOSTREAMS_MANIFEST_URL: "",
   YOUTUBE_API_KEY: "",

@@ -55,7 +55,8 @@ openssl rand -hex 32
 ```
 
 ```
-APP_PASSWORD=<your owner password: only you need it>
+ADMIN_USERNAME=admin           # your account's username
+ADMIN_PASSWORD=<your password: only you need it>
 SESSION_SECRET=<output of openssl rand -hex 32>
 TUNNEL_TOKEN=eyJ...
 CF_TURN_KEY_ID=...
@@ -66,6 +67,7 @@ OPENSUBTITLES_KEY=...          # optional: adds search by file name; title searc
 AIOSTREAMS_MANIFEST_URL=...   # contains credentials, keep .env private
 SUBTITLE_LANGS=en              # preferred subtitle languages, e.g. en,es
 ROOM_MAX_IDLE_DAYS=60          # delete rooms nobody has used for this many days (0 = never)
+MAX_ROOMS_PER_USER=3           # rooms each member can host (0 = no limit)
 ```
 
 `.env` is read by compose (for `TUNNEL_TOKEN`) and passed to the app. Never commit it.
@@ -81,11 +83,16 @@ docker compose ps        # app should become "healthy", then cloudflared starts
 
 The build needs about **1 GB of free RAM** for a minute or two the first time (the client build alone peaks at ~700 MB; `npm ci` downloads the dependencies once and is cached afterwards). If the VPS is tight on memory, stop the stack's other heavy services or add swap during the first build.
 
-Open `https://watch.example.com` and log in with `APP_PASSWORD`.
+Open `https://watch.example.com` and log in with `ADMIN_USERNAME` and `ADMIN_PASSWORD`. The account is created on the first start and updated from `.env` on every start (a new `ADMIN_PASSWORD` logs your old sessions out).
 
-**Inviting people:** don't share `APP_PASSWORD`. It's the owner password: it lets you create, manage and delete rooms and see Home. Each room has its own password (generated automatically; change it or turn it off in the room's settings). Use **Invite** in the room's top bar to copy either the plain link (guests type the room password) or a link that includes it. Guests can only reach that room.
+**Inviting people:** never share `ADMIN_PASSWORD`. There are two ways in:
+
+- **Accounts** for people you watch with often: **Home → Invite someone** copies a single-use link that works for 7 days. They pick a username and password, then can start their own rooms (up to `MAX_ROOMS_PER_USER`), skip room passwords and see the history of the rooms they host. Whoever starts a room is its host and has its controls; they can hand that over (People → Make host). You can control every room.
+- **Guests** for a single room: each room has its own password (generated automatically; the host can change it or turn it off in the room's settings). Use **Invite** in the room's top bar to copy either the plain link (guests type the room password) or a link that includes it. Guests pick a display name and can only reach that room.
 
 ## Updating
+
+**Upgrading from a version with `APP_PASSWORD`:** replace it in `.env` with `ADMIN_USERNAME` and `ADMIN_PASSWORD` (the app refuses to start while `APP_PASSWORD` is set without `ADMIN_PASSWORD`). Everyone has to log in again once. Existing rooms are hosted by your account; room passwords and guest links keep working.
 
 ```bash
 git pull

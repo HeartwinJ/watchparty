@@ -17,13 +17,18 @@ import {
   type GuestGrant,
 } from "./guestToken.ts";
 import { createRateLimiter, parseCookies } from "./session.ts";
+import type { Account } from "./users.ts";
 
 /**
- * Owners vs guests.
- * - Owner: a valid instance session (wp_session), or anyone while APP_PASSWORD is blank. Can do everything.
+ * Accounts vs anonymous guests.
+ * - Account (platform owner or member): a valid session (wp_session), or anyone while ADMIN_PASSWORD is blank (then
+ *   everyone is the platform owner). Accounts enter any room by its link without the room password, unless they were
+ *   kicked from it (until the room's password changes or is turned on).
  * - Guest: holds a valid grant for one room (POST /rooms/:roomId/join with that room's password, or without one when
  *   the room's password is off). Guests reach that room's socket and the "member" HTTP APIs the room page uses, never
- *   Home, history or room creation, and can't manage the room (enforced in room.ts via socket.data.owner).
+ *   Home, history, room creation or /admin.
+ * Room controls (settings, password, kick, delete, call moderation) are for the room's host and the platform owner,
+ * enforced in room.ts from socket.data.
  */
 
 export interface RoomLookup {
@@ -31,9 +36,23 @@ export interface RoomLookup {
   title: string;
 }
 
-/** What a socket connecting to a room's namespace is: an owner, a guest (with their grant's id), or refused */
+/**
+ * What a socket connecting to a room's namespace is: an account, an anonymous guest (with their grant's id), a
+ * kicked account, or refused. More kinds (e.g. ghost spectators) can be added as union members.
+ */
 export type SocketAdmission =
-  { owner: true } | { owner: false; guestId: string } | null;
+  | { kind: "account"; userId: string; platformOwner: boolean }
+  | { kind: "guest"; guestId: string }
+  | { kind: "kicked" }
+  | null;
+
+/** socket.data on room sockets (userId null = anonymous viewer) */
+export interface RoomSocketData {
+  userId: string | null;
+  platformOwner: boolean;
+  guestId: string | null;
+  ghost?: boolean;
+}
 
 /** Room ids in URLs: the generated names are adjective-noun-verb, older ones may use other word characters */
 const ROOM_ID_RE = /^[\w.~-]{1,200}$/;
@@ -41,8 +60,9 @@ const ROOM_ID_RE = /^[\w.~-]{1,200}$/;
 export function createRoomAuth(opts: {
   auth: {
     authRequired: boolean;
-    isAuthenticated: (cookieHeader: string | undefined) => boolean;
-    requireAuth: RequestHandler;
+    getUser: (cookieHeader: string | undefined) => Account | null;
+    requireAccount: RequestHandler;
+    requirePlatformOwner: RequestHandler;
   };
   guestKey: Buffer;
   /** Finds a room by namespace id ("/name"), loading it from the database if needed */
@@ -66,8 +86,7 @@ export function createRoomAuth(opts: {
   });
   const infoLimiter = createRateLimiter({ max: opts.infoMax ?? 120, windowMs });
 
-  const isOwner = (cookieHeader: string | undefined) =>
-    !auth.authRequired || auth.isAuthenticated(cookieHeader);
+  const getUser = auth.getUser;
 
   const grantsFrom = (cookieHeader: string | undefined): GuestGrant[] =>
     verifyGuestGrants(
@@ -92,14 +111,14 @@ export function createRoomAuth(opts: {
       .filter((g) => validGrant(g))
       .map((g) => g.roomId.slice(1));
 
-  /** Owners, or guests with a valid grant for any room: the APIs the room page needs */
+  /** Accounts, or guests with a valid grant for any room: the APIs the room page needs */
   const requireMember: RequestHandler = (
     req: Request,
     res: Response,
     next: NextFunction,
   ) => {
     const cookie = req.headers.cookie;
-    if (isOwner(cookie) || grantsFrom(cookie).some((g) => validGrant(g))) {
+    if (getUser(cookie) || grantsFrom(cookie).some((g) => validGrant(g))) {
       next();
       return;
     }
@@ -111,16 +130,24 @@ export function createRoomAuth(opts: {
     cookieHeader: string | undefined,
     roomId: string,
   ): SocketAdmission => {
-    if (isOwner(cookieHeader)) {
-      return { owner: true };
-    }
+    const user = getUser(cookieHeader);
     const room = getRoom(roomId);
+    if (user) {
+      if (!user.platformOwner && room?.access.isUserRevoked(user.id)) {
+        return { kind: "kicked" };
+      }
+      return {
+        kind: "account",
+        userId: user.id,
+        platformOwner: user.platformOwner,
+      };
+    }
     if (!room) {
       return null;
     }
     const grant = grantsFrom(cookieHeader).find((g) => g.roomId === roomId);
     if (grant && room.access.isGrantValid(grant)) {
-      return { owner: false, guestId: grant.guestId };
+      return { kind: "guest", guestId: grant.guestId };
     }
     // No grant, or a revoked one (kicked), even while the password is off: the join route hands out grants without a
     // password then, so every guest has an id a kick can revoke
@@ -185,8 +212,13 @@ export function createRoomAuth(opts: {
         return;
       }
       const cookie = req.headers.cookie;
-      if (isOwner(cookie)) {
-        // Owners already have access everywhere
+      const user = getUser(cookie);
+      if (user) {
+        // Accounts don't need the room password, unless they were kicked
+        if (!user.platformOwner && room.access.isUserRevoked(user.id)) {
+          res.status(403).json({ error: "kicked" });
+          return;
+        }
         res.json({ ok: true });
         return;
       }
@@ -197,7 +229,7 @@ export function createRoomAuth(opts: {
         existing.epoch === room.access.epoch &&
         room.access.isRevoked(existing.guestId)
       ) {
-        // Kicked: blocked from this browser until an owner changes the password
+        // Kicked: blocked from this browser until the host changes the password
         res.status(403).json({ error: "kicked" });
         return;
       }
@@ -227,8 +259,9 @@ export function createRoomAuth(opts: {
   };
 
   return {
-    isOwner,
-    requireOwner: auth.requireAuth,
+    getUser,
+    requireAccount: auth.requireAccount,
+    requirePlatformOwner: auth.requirePlatformOwner,
     requireMember,
     guestRooms,
     admitSocket,
@@ -237,18 +270,25 @@ export function createRoomAuth(opts: {
 }
 
 /**
- * Socket.IO admission. The main namespace is for owners only; each room's namespace (created later, so call this
- * before creating any room and its middleware runs first) admits owners and guests with a valid grant for that room
- * (with the password off, the join screen gets one without a password). Sets socket.data.owner / socket.data.guestId, which room.ts uses to
- * decide who may manage the room. Refused sockets get a connect_error with message "unauthorized".
+ * Socket.IO admission. The main namespace is for accounts only; each room's namespace (created later, so call this
+ * before creating any room and its middleware runs first) admits accounts (unless kicked from that room) and guests
+ * with a valid grant for that room (with the password off, the join screen gets one without a password). Sets
+ * socket.data (RoomSocketData), which room.ts uses to decide who may control the room. Refused sockets get a
+ * connect_error with message "unauthorized", kicked accounts "kicked".
  */
 export function admitRoomSockets(
   io: Server,
-  roomAuth: Pick<ReturnType<typeof createRoomAuth>, "isOwner" | "admitSocket">,
+  roomAuth: Pick<ReturnType<typeof createRoomAuth>, "getUser" | "admitSocket">,
 ) {
   io.use((socket, next) => {
-    if (roomAuth.isOwner(socket.request.headers.cookie)) {
-      socket.data.owner = true;
+    const user = roomAuth.getUser(socket.request.headers.cookie);
+    if (user) {
+      const data: RoomSocketData = {
+        userId: user.id,
+        platformOwner: user.platformOwner,
+        guestId: null,
+      };
+      Object.assign(socket.data, data);
       next();
     } else {
       next(new Error("unauthorized"));
@@ -260,12 +300,19 @@ export function admitRoomSockets(
         socket.request.headers.cookie,
         nsp.name,
       );
-      if (!admission) {
-        next(new Error("unauthorized"));
+      if (!admission || admission.kind === "kicked") {
+        next(new Error(admission ? "kicked" : "unauthorized"));
         return;
       }
-      socket.data.owner = admission.owner;
-      socket.data.guestId = admission.owner ? null : admission.guestId;
+      const data: RoomSocketData =
+        admission.kind === "account"
+          ? {
+              userId: admission.userId,
+              platformOwner: admission.platformOwner,
+              guestId: null,
+            }
+          : { userId: null, platformOwner: false, guestId: admission.guestId };
+      Object.assign(socket.data, data);
       next();
     }),
   );

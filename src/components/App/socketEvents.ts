@@ -48,11 +48,13 @@ export interface ServerToClientEvents {
   "REC:roomSettings": (settings: RoomSettings) => void;
   /** Ready check state (sent on connect and whenever it changes) */
   "REC:readyCheck": (state: ReadyCheckState) => void;
-  /** The room password state: owners get the password, guests only whether it's on (sent on connect and on change) */
+  /** The room password state: the host gets the password, everyone else only whether it's on (connect and change) */
   "REC:roomAccess": (info: RoomAccessInfo) => void;
-  /** Guests: an owner changed the room password or turned it on, so this guest's access ended (then disconnected) */
+  /** Whether we're the room's host / may use the room controls (sent on connect and after a host transfer) */
+  "REC:roomHost": (info: RoomHostInfo) => void;
+  /** Guests: the host changed the room password or turned it on, so this guest's access ended (then disconnected) */
   "REC:accessRevoked": () => void;
-  /** An owner deleted the room; the server disconnects everyone right after */
+  /** The host deleted the room; the server disconnects everyone right after */
   "REC:roomDeleted": (info: RoomDeletedInfo) => void;
   /** The room-wide next-episode card (also sent on connect) */
   "REC:nextEpisode": (state: NextEpisodeState) => void;
@@ -67,7 +69,7 @@ export interface ServerToClientEvents {
   "REC:callState": (state: CallState) => void;
   /** A WebRTC signal from another call member (see call/transport.ts) */
   "REC:callSignal": (signal: CallSignalEvent) => void;
-  /** An owner asked us to mute, or removed us from the call */
+  /** The host asked us to mute, or removed us from the call */
   "REC:callModerated": (event: CallModeratedEvent) => void;
 }
 
@@ -115,7 +117,7 @@ export type CallCommand =
       wantsVideo?: boolean;
     };
 
-/** CMD:callModerate actions (owners only) */
+/** CMD:callModerate actions (host only) */
 export type CallModerationAction = "mute" | "camera" | "remove";
 
 export interface ClientToServerEvents {
@@ -159,12 +161,14 @@ export interface ClientToServerEvents {
   "CMD:playbackIssue": (data: { reason: string }) => void;
   /** Partial update; the server validates/normalizes it and answers everyone with REC:roomSettings */
   "CMD:roomSettings": (patch: Partial<RoomSettings>) => void;
-  /** Owners only: change the room password (the server answers with REC:roomAccess and a chat line) */
+  /** Host only: change the room password (the server answers with REC:roomAccess and a chat line) */
   "CMD:roomPassword": (cmd: RoomPasswordCommand) => void;
-  /** Owners only: disconnect someone; a guest also loses access to the room */
+  /** Host only: disconnect someone; they also lose access to the room until the password changes */
   "CMD:kickUser": (data: { userToBeKicked: string }) => void;
-  /** Owners only: delete the room for good (everyone gets REC:roomDeleted and is disconnected) */
+  /** Host only: delete the room for good (everyone gets REC:roomDeleted and is disconnected) */
   "CMD:deleteRoom": () => void;
+  /** Host only: make a signed-in person in the room the host (REC:roomHost, roster and a hostTransfer chat line) */
+  "CMD:transferHost": (data: { clientId: string }) => void;
   /** This device's readiness for the ready check; sent when it changes */
   "CMD:readyState": (data: {
     ready: boolean;
@@ -186,7 +190,7 @@ export interface ClientToServerEvents {
   "CMD:callSignal": (
     data: { to: string; toSession: string } & CallSignalPayload,
   ) => void;
-  /** Owners only: ask a call member to mute or turn their camera off, or remove them from the call */
+  /** Host only: ask a call member to mute or turn their camera off, or remove them from the call */
   "CMD:callModerate": (data: {
     action: CallModerationAction;
     clientId: string;
@@ -252,6 +256,7 @@ export function createRoomCommands(getSocket: () => RoomSocket | undefined) {
     kickUser: (clientId: string) =>
       emit("CMD:kickUser", { userToBeKicked: clientId }),
     deleteRoom: () => emit("CMD:deleteRoom"),
+    transferHost: (clientId: string) => emit("CMD:transferHost", { clientId }),
     reportReadyState: (data: {
       ready: boolean;
       buffering?: boolean;

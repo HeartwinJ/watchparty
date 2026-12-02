@@ -12,7 +12,7 @@ export const MEDIA = `http://127.0.0.1:${MEDIA_PORT}`;
 export const LONG = `${MEDIA}/long.webm`;
 export const SHORT = `${MEDIA}/short.webm`;
 
-/** Creates a room through the API (everyone is an owner when APP_PASSWORD is blank). Returns "/<roomId>". */
+/** Creates a room through the API (open mode: everyone is the platform owner). Returns "/<roomId>". */
 export async function createRoom(baseURL: string, video?: string) {
   const res = await fetch(`${baseURL}/createRoom`, {
     method: "POST",

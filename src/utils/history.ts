@@ -1,5 +1,6 @@
 import { navigate } from "../router";
 import { apiFetch } from "./api";
+import { throwIfRoomLimit } from "./rooms";
 
 /**
  * Server-side watch history: GET /history, DELETE /history/:id,
@@ -44,9 +45,10 @@ export async function deleteHistoryItem(id: number): Promise<void> {
   }
 }
 
-/** Starts a new room on the item, paused at its saved position, and goes there */
+/** Starts a new room on the item, paused at its saved position, and goes there (RoomLimitError when full) */
 export async function resumeHistoryItem(id: number): Promise<string> {
   const response = await apiFetch(`/history/${id}/resume`, { method: "POST" });
+  await throwIfRoomLimit(response);
   if (!response.ok) {
     throw new Error(`history resume ${response.status}`);
   }

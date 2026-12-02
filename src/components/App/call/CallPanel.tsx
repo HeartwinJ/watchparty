@@ -11,7 +11,7 @@ import {
   IconVideoOff,
 } from "@tabler/icons-react";
 import { UserAvatar } from "../../Avatar/Avatar";
-import { useAuth } from "../../AuthGate/AuthGate";
+import { canControlRoom } from "../roomState";
 import type { Room } from "../hooks/useRoom";
 import { inCall, memberConnection } from "./callReducer";
 import {
@@ -34,7 +34,8 @@ export const CallPanel = ({ room }: { room: Room }) => {
   const { state, clientId, call } = room;
   const c = state.call;
   const joined = inCall(c);
-  const isOwner = useAuth().role === "owner";
+  // Call moderation is a room control (the host and the platform owner)
+  const isOwner = canControlRoom(state);
   const mics = useMics(room);
 
   // Pre-join: open the mic while the panel is open, so the level meter works and labels show up

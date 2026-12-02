@@ -1,6 +1,7 @@
 import config from "./config.ts";
 import { createApp } from "./app.ts";
 import { parseMaxIdleDays } from "./roomLifecycle.ts";
+import { authConfigProblems } from "./utils/auth.ts";
 
 // Last-resort safety net: a stray rejected promise shouldn't take down every room.
 // Socket handlers are individually guarded in room.ts, this catches anything we missed.
@@ -11,15 +12,13 @@ process.on("unhandledRejection", (reason) => {
 const ROOM_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const ROOM_MAX_IDLE_DAYS = parseMaxIdleDays(config.ROOM_MAX_IDLE_DAYS);
 
-if (!config.APP_PASSWORD) {
-  console.warn(
-    "[auth] APP_PASSWORD is not set: authentication is DISABLED and anyone who can reach this server can use it",
-  );
-}
-if (config.APP_PASSWORD && !config.SESSION_SECRET) {
-  console.warn(
-    "[auth] SESSION_SECRET is not set: using a random secret, so sessions reset when the server restarts",
-  );
+// Accounts: ADMIN_USERNAME/ADMIN_PASSWORD (utils/auth.ts). A leftover APP_PASSWORD alone stops the server, so an
+// upgrade never turns a private instance into an open one.
+const authProblems = authConfigProblems(config);
+authProblems.warnings.forEach((w) => console.warn(w));
+if (authProblems.errors.length) {
+  authProblems.errors.forEach((e) => console.error(e));
+  process.exit(1);
 }
 // Routes, Socket.IO and the in-memory rooms live in app.ts
 const { server, rooms, persist, prune, sweepRooms, saveAndClose } = createApp();

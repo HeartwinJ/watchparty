@@ -157,7 +157,8 @@ async function setup() {
         {
           value: {
             authRequired: true,
-            role: "owner",
+            role: "account",
+            user: { id: "u1", username: "sam", platformOwner: false },
             logout: async () => {},
             roomAccessLost: () => {},
           },

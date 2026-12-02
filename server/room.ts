@@ -2,6 +2,7 @@ import { Server, Socket } from "socket.io";
 import type { DatabaseSync } from "node:sqlite";
 import {
   deleteRoomData,
+  PLATFORM_OWNER_ID,
   getSubtitleTiming,
   saveRoomData,
   saveSubtitleTiming,
@@ -117,8 +118,13 @@ export class Room {
   public videoMeta: VideoMeta | null = null;
   /** Room-wide settings (see CMD:roomSettings) */
   public roomSettings: RoomSettings = { ...DEFAULT_ROOM_SETTINGS };
-  /** Guest access: room password, on/off, epoch, revoked guests (roomAccess.ts). Never sent to guests. */
+  /** Guest access: room password, on/off, epoch, revoked guests (roomAccess.ts). Only sent to room controllers. */
   public access: RoomAccess = RoomAccess.create();
+  /**
+   * The account that hosts the room (room controls, the room limit). Rooms from before accounts belong to the
+   * platform owner. Null would mean nobody but the platform owner controls the room.
+   */
+  public hostUserId: string | null = PLATFORM_OWNER_ID;
 
   // Non-serialized state
   public roomId: string;
@@ -179,6 +185,11 @@ export class Room {
   );
   /** Next-episode lookups (set by app.ts when AIOStreams is configured) */
   public static nextEpisodeResolver: NextEpisodeResolver | null = null;
+  /**
+   * Whether an account may become a room's host (CMD:transferHost): null when it may, else the message for the
+   * person transferring (disabled account, room limit). Set in app.ts; without it (tests) anyone may.
+   */
+  public static hostPolicy: ((userId: string) => string | null) | null = null;
   private nextEpisode = new NextEpisodeController({
     video: () => this.video,
     videoMeta: () => this.videoMeta,
@@ -309,6 +320,7 @@ export class Room {
       socket.emit("REC:videoMeta", this.videoMeta);
       socket.emit("REC:roomSettings", this.roomSettings);
       this.emitRoomAccess(socket);
+      this.emitRoomHost(socket);
       socket.emit("REC:readyCheck", this.readyCheck.getState());
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
       socket.emit("REC:callState", this.call.snapshot());
@@ -400,31 +412,35 @@ export class Room {
       on("CMD:playlistDelete", (data: unknown) => {
         this.playlistDelete(data);
       });
-      // Managing the room and its people is for owners only (socket.data.owner is set by the
-      // namespace auth middleware, admitRoomSockets in utils/roomAuth.ts; guests and unknown sockets are refused)
-      const ownerOnly =
+      // Room controls are for the room's host and the platform owner only (socket.data is set by the namespace
+      // auth middleware, admitRoomSockets in utils/roomAuth.ts; anyone else, and unknown sockets, are refused)
+      const hostOnly =
         (handler: (data: unknown) => unknown) => (data: unknown) => {
-          if (!this.isOwner(socket)) {
-            socket.emit("errorMessage", "Only the room's owner can do that.");
+          if (!this.canControl(socket)) {
+            socket.emit("errorMessage", "Only the room's host can do that.");
             return;
           }
           return handler(data);
         };
       on(
         "CMD:kickUser",
-        ownerOnly((data) => this.kickUser(data)),
+        hostOnly((data) => this.kickUser(data)),
       );
       on(
         "CMD:deleteChatMessages",
-        ownerOnly((data) => this.deleteChatMessages(data)),
+        hostOnly((data) => this.deleteChatMessages(data)),
       );
       on(
         "CMD:roomPassword",
-        ownerOnly((data) => this.setRoomPassword(socket, data)),
+        hostOnly((data) => this.setRoomPassword(socket, data)),
       );
       on(
         "CMD:deleteRoom",
-        ownerOnly(() => this.deleteRoom(this.getActor(socket))),
+        hostOnly(() => this.deleteRoom(this.getActor(socket))),
+      );
+      on(
+        "CMD:transferHost",
+        hostOnly((data) => this.transferHost(socket, data)),
       );
 
       on("CMD:videoMeta", (data: unknown) => this.setVideoMeta(data));
@@ -433,7 +449,7 @@ export class Room {
       );
       on(
         "CMD:roomSettings",
-        ownerOnly((data) => this.setRoomSettings(socket, data)),
+        hostOnly((data) => this.setRoomSettings(socket, data)),
       );
       on("CMD:nextEpisode", (data: unknown) => {
         const d = data as { action?: unknown; url?: unknown } | null;
@@ -451,14 +467,14 @@ export class Room {
 
       on("signalSS", (data: unknown) => this.sendSignal(socket, data));
 
-      // Voice call (callState.ts): open to guests; moderation is for owners
+      // Voice call (callState.ts): open to guests; moderation is for the host
       on("CMD:call", (data: unknown) => this.callCommand(socket, data));
       on("CMD:callSignal", (data: unknown) =>
         this.relayCallSignal(socket, data),
       );
       on(
         "CMD:callModerate",
-        ownerOnly((data) => this.moderateCall(socket, data)),
+        hostOnly((data) => this.moderateCall(socket, data)),
       );
 
       on("disconnect", () => this.onDisconnect(socket));
@@ -497,6 +513,7 @@ export class Room {
       videoMeta: this.videoMeta,
       roomSettings: this.roomSettings,
       access: this.access.serialize(),
+      hostUserId: this.hostUserId,
     });
   };
 
@@ -537,6 +554,11 @@ export class Room {
     this.roomSettings = normalizeRoomSettings(roomObj.roomSettings);
     this.subtitleSync.reset(this.video, this.hasSubtitleTiming());
     this.access = RoomAccess.from(roomObj.access);
+    // Rooms from before accounts belong to the platform owner
+    this.hostUserId =
+      typeof roomObj.hostUserId === "string" && roomObj.hostUserId
+        ? roomObj.hostUserId
+        : PLATFORM_OWNER_ID;
     return Boolean(roomObj.access);
   };
 
@@ -550,6 +572,7 @@ export class Room {
         this.roomId,
         this.serialize(),
         Number(this.lastUpdateTime ?? new Date()),
+        this.hostUserId ?? PLATFORM_OWNER_ID,
       );
     } catch (e) {
       console.warn("failed to save room %s:", this.roomId, e);
@@ -557,7 +580,7 @@ export class Room {
   };
 
   /**
-   * Deletes the room for good (CMD:deleteRoom from an owner, DELETE /rooms/:roomId, the inactivity sweep): removes
+   * Deletes the room for good (CMD:deleteRoom from the host, DELETE /rooms/:roomId, the inactivity sweep): removes
    * its database rows (room + watch history), tells everyone connected (`REC:roomDeleted {by}`), disconnects them,
    * destroys the Room and calls Room.onDeleted so the server forgets it. The link 404s afterwards.
    */
@@ -604,12 +627,19 @@ export class Room {
 
   protected getRosterForApp = (): User[] => {
     return this.roster.map((p) => {
+      const userId = this.socketOf(p.id)?.data?.userId;
       return {
         ...p,
         isScreenShare: p.id === this.getSharerId(),
+        isAccount: typeof userId === "string",
+        isHost: typeof userId === "string" && userId === this.hostUserId,
       };
     });
   };
+
+  /** The current socket of a person in the room */
+  private socketOf = (clientId: string): Socket | undefined =>
+    this.io.of(this.roomId).sockets.get(this.socketIdMap[clientId]);
 
   private historySnapshot = (): PlaybackSnapshot => ({
     video: this.video,
@@ -1611,7 +1641,7 @@ export class Room {
   };
 
   /**
-   * CMD:callModerate {action: mute|camera|remove, clientId} (owners only). Mute / camera ask their client to mute or to
+   * CMD:callModerate {action: mute|camera|remove, clientId} (host only). Mute / camera ask their client to mute or to
    * turn the camera off (nobody can unmute you or turn your camera on); remove drops them from the call.
    */
   private moderateCall = (socket: Socket, raw: unknown) => {
@@ -1668,7 +1698,10 @@ export class Room {
     // This will keep growing in memory until the room is unloaded
   };
 
-  /** Owners only. Kicking a guest also revokes their grant, so they can't reconnect or rejoin from that browser. */
+  /**
+   * Host only. Kicking a guest revokes their grant and kicking an account revokes it for this room, so they can't
+   * reconnect or rejoin (until the password changes or is turned on). The platform owner is only disconnected.
+   */
   private kickUser = (raw: unknown) => {
     const data = raw as { userToBeKicked?: unknown } | null;
     if (!data || typeof data.userToBeKicked !== "string") {
@@ -1681,13 +1714,21 @@ export class Room {
       return;
     }
     const guestId: unknown = target.data?.guestId;
+    const userId: unknown = target.data?.userId;
     const sockets = [target];
-    if (!this.isOwner(target) && typeof guestId === "string") {
+    let same: ((s: Socket) => boolean) | undefined;
+    if (typeof userId === "string" && target.data?.platformOwner !== true) {
+      this.access.revokeUser(userId);
+      same = (s) => s.data?.userId === userId;
+    } else if (typeof userId !== "string" && typeof guestId === "string") {
       this.access.revoke(guestId);
+      same = (s) => s.data?.guestId === guestId;
+    }
+    if (same) {
       this.saveRoom();
-      // The same guest in other tabs/devices with this browser's grant
+      // The same guest/account in other tabs or devices
       for (const s of this.io.of(this.roomId).sockets.values()) {
-        if (s !== target && s.data?.guestId === guestId) {
+        if (s !== target && same(s)) {
           sockets.push(s);
         }
       }
@@ -1702,22 +1743,83 @@ export class Room {
     }
   };
 
+  // --- Host and room controls ---
+
+  /** The room's host (by account) */
+  private isHost = (socket: Socket) =>
+    typeof socket.data?.userId === "string" &&
+    socket.data.userId === this.hostUserId;
+
+  /** Room controls: the host and the platform owner. Fail-closed: anything else in socket.data is refused. */
+  private canControl = (socket: Socket) =>
+    socket.data?.platformOwner === true || this.isHost(socket);
+
+  /** REC:roomHost: whether this socket is the host / may use the room controls */
+  private emitRoomHost = (socket: Socket) => {
+    const info: RoomHostInfo = {
+      isHost: this.isHost(socket),
+      canControl: this.canControl(socket),
+    };
+    socket.emit("REC:roomHost", info);
+  };
+
+  /**
+   * CMD:transferHost {clientId} (host or platform owner): makes a signed-in person in the room the host. They must
+   * be connected, not disabled and under the room limit (Room.hostPolicy). Everyone gets the new roster,
+   * REC:roomHost and REC:roomAccess (the password follows the host), plus a hostTransfer chat line.
+   */
+  private transferHost = (socket: Socket, raw: unknown) => {
+    const clientId = (raw as { clientId?: unknown } | null)?.clientId;
+    if (typeof clientId !== "string") {
+      return;
+    }
+    const target = this.socketOf(clientId);
+    const userId: unknown = target?.data?.userId;
+    if (!target || typeof userId !== "string") {
+      socket.emit(
+        "errorMessage",
+        "Only someone who is signed in and in the room can become the host.",
+      );
+      return;
+    }
+    if (userId === this.hostUserId) {
+      socket.emit("errorMessage", "They're already the host.");
+      return;
+    }
+    const refused = Room.hostPolicy?.(userId) ?? null;
+    if (refused) {
+      socket.emit("errorMessage", refused);
+      return;
+    }
+    this.hostUserId = userId;
+    this.saveRoom();
+    const ns = this.io.of(this.roomId);
+    ns.emit("roster", this.getRosterForApp());
+    for (const s of ns.sockets.values()) {
+      this.emitRoomHost(s);
+      this.emitRoomAccess(s);
+    }
+    this.addChatMessage(null, {
+      id: socket.clientId,
+      cmd: "hostTransfer",
+      msg: clientId,
+    });
+  };
+
   // --- Room password (guest access, see roomAccess.ts) ---
 
-  private isOwner = (socket: Socket) => socket.data?.owner === true;
-
-  /** REC:roomAccess: owners get the password, guests only whether one is required */
+  /** REC:roomAccess: the host (and platform owner) get the password, everyone else only whether one is required */
   private emitRoomAccess = (socket: Socket) => {
-    const info: RoomAccessInfo = this.isOwner(socket)
+    const info: RoomAccessInfo = this.canControl(socket)
       ? { enabled: this.access.enabled, password: this.access.password }
       : { enabled: this.access.enabled };
     socket.emit("REC:roomAccess", info);
   };
 
   /**
-   * CMD:roomPassword (owners only): regenerate, set or turn the password on/off. A new password or turning it on
-   * revokes every guest grant (the epoch changes), so connected guests are disconnected with REC:accessRevoked and
-   * see the room password screen. The chat line never contains the password.
+   * CMD:roomPassword (host only): regenerate, set or turn the password on/off. A new password or turning it on
+   * revokes every guest grant (the epoch changes), so connected anonymous guests are disconnected with
+   * REC:accessRevoked and see the room password screen (accounts stay). The chat line never contains the password.
    */
   private setRoomPassword = (socket: Socket, raw: unknown) => {
     const cmd = parseRoomPasswordCommand(raw);
@@ -1740,7 +1842,7 @@ export class Room {
     this.saveRoom();
     const ns = this.io.of(this.roomId);
     for (const s of ns.sockets.values()) {
-      if (this.access.epoch !== epoch && !this.isOwner(s)) {
+      if (this.access.epoch !== epoch && typeof s.data?.userId !== "string") {
         s.emit("REC:accessRevoked");
         s.disconnect();
       } else {

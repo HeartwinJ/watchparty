@@ -7,6 +7,25 @@ type PCDict = Record<string, RTCPeerConnection>;
 interface User {
   id: string;
   isScreenShare?: boolean;
+  /** Signed in with an account (only accounts can become the host) */
+  isAccount?: boolean;
+  /** Signed in as the room's host */
+  isHost?: boolean;
+}
+
+/** REC:roomHost (per socket, on connect and after a host transfer) */
+interface RoomHostInfo {
+  /** This socket is signed in as the room's host */
+  isHost: boolean;
+  /** This socket may use the room controls (the host, or the platform owner) */
+  canControl: boolean;
+}
+
+/** GET /session's user: the signed-in account (in open mode, a synthetic platform owner) */
+interface SessionUser {
+  id: string;
+  username: string;
+  platformOwner: boolean;
 }
 
 interface Reaction {
@@ -80,7 +99,7 @@ interface PlaybackActor {
   name?: string;
 }
 
-/** REC:roomDeleted: an owner deleted the room (`by` is null for Home's delete button and the inactivity sweep) */
+/** REC:roomDeleted: the host deleted the room (`by` is null for Home's delete button and the inactivity sweep) */
 interface RoomDeletedInfo {
   by: PlaybackActor | null;
 }
@@ -257,7 +276,7 @@ interface CallSignalEvent extends CallSignalPayload {
 }
 
 /**
- * REC:callModerated: an owner asked you to mute or to turn your camera off (your client does it), or removed you from
+ * REC:callModerated: the host asked you to mute or to turn your camera off (your client does it), or removed you from
  * the call
  */
 interface CallModeratedEvent {

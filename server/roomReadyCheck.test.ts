@@ -17,7 +17,7 @@ async function setup(enabled = true) {
   // Everyone here is an owner (app.ts sets this from the session; guests are tested in roomAccessSocket.test.ts)
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
-      s.data.owner = true;
+      s.data.platformOwner = true;
       next();
     }),
   );

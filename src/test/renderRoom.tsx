@@ -82,8 +82,20 @@ export function fakeRoom(
   return room as FakeRoom;
 }
 
+/**
+ * Test shorthand for who's looking at the room: "owner" = a signed-in host (room controls), "member" = signed in but
+ * not the host, "guest" = anonymous. Spread into fakeRoom()'s state for the room controls (REC:roomHost).
+ */
+export type TestRole = "owner" | "member" | "guest";
+export function hostState(role: TestRole = "owner"): Partial<RoomState> {
+  return role === "owner"
+    ? { roomHost: { isHost: true, canControl: true } }
+    : { roomHost: { isHost: false, canControl: false } };
+}
+
 export interface RenderUiOptions {
-  role?: "owner" | "guest";
+  role?: TestRole;
+  user?: SessionUser | null;
   authRequired?: boolean;
   /** Wrap in RoomUiProvider (default true) */
   roomUi?: boolean;
@@ -94,6 +106,9 @@ export interface RenderUiOptions {
 export function Providers({
   children,
   role = "owner",
+  user = role === "guest"
+    ? null
+    : { id: "u1", username: "sam", platformOwner: false },
   authRequired = true,
   roomUi = true,
   logout = async () => {},
@@ -103,7 +118,15 @@ export function Providers({
     <MantineProvider env="test">
       <Notifications />
       <AuthContext.Provider
-        value={{ authRequired, role, logout, roomAccessLost } as any}
+        value={
+          {
+            authRequired,
+            role: role === "guest" ? "guest" : "account",
+            user,
+            logout,
+            roomAccessLost,
+          } as any
+        }
       >
         {roomUi ? <RoomUiProvider>{children}</RoomUiProvider> : children}
       </AuthContext.Provider>

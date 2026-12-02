@@ -94,7 +94,8 @@ async function renderRoom(env: "test" | "default" = "test") {
       <AuthContext.Provider
         value={{
           authRequired: false,
-          role: "owner",
+          role: "account",
+          user: { id: "owner", username: "owner", platformOwner: true },
           logout: async () => {},
           roomAccessLost: () => {},
         }}

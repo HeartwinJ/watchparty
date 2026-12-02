@@ -11,6 +11,7 @@ import {
 } from "../../utils/history";
 import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
+import { RoomLimitError } from "../../utils/rooms";
 import styles from "./ContinueWatching.module.css";
 
 /**
@@ -46,9 +47,12 @@ export const ContinueWatching = () => {
       await resumeHistoryItem(item.id);
     } catch (e) {
       console.warn("[history]", e);
-      toast(`Couldn't resume ${item.title}. Try again in a moment.`, {
-        tone: "danger",
-      });
+      toast(
+        e instanceof RoomLimitError
+          ? e.message
+          : `Couldn't resume ${item.title}. Try again in a moment.`,
+        { tone: "danger" },
+      );
       setResuming(null);
     }
   };

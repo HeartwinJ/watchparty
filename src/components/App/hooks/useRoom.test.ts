@@ -80,7 +80,11 @@ async function setup(role: "owner" | "guest" = "owner") {
         {
           value: {
             authRequired: true,
-            role,
+            role: role === "guest" ? "guest" : "account",
+            user:
+              role === "guest"
+                ? null
+                : { id: "u1", username: "sam", platformOwner: false },
             logout: async () => {},
             roomAccessLost,
           },
@@ -116,8 +120,8 @@ describe("useRoom", () => {
     });
   });
 
-  it("on connect, marks connected and sends a generated name", async () => {
-    const { result, socket } = await setup();
+  it("on connect, marks connected and sends a generated name (guests)", async () => {
+    const { result, socket } = await setup("guest");
     expect(result.current.state.connection).toBe("starting");
     await act(async () => socket.receive("connect"));
     expect(result.current.state.connection).toBe("connected");
@@ -125,6 +129,12 @@ describe("useRoom", () => {
     expect(window.localStorage.getItem("watchparty-username")).toBe(
       "Random Name",
     );
+  });
+
+  it("signed-in people start with their username", async () => {
+    const { socket } = await setup();
+    await act(async () => socket.receive("connect"));
+    expect(socket.emits("CMD:name")).toEqual([["sam"]]);
   });
 
   it("returns to the login screen on an unauthorized connect_error", async () => {

@@ -1,5 +1,6 @@
-// Per-room guest access: the room password, whether it's required, the password epoch and revoked guest ids.
-// Owners (instance session) always have access; guests need a grant (utils/guestToken.ts) whose epoch matches.
+// Per-room guest access: the room password, whether it's required, the password epoch and revoked guest ids (and
+// kicked accounts). Signed-in accounts don't need the password; anonymous guests need a grant (utils/guestToken.ts)
+// whose epoch matches.
 import { checkPassword } from "./utils/session.ts";
 import type { GuestGrant } from "./utils/guestToken.ts";
 import { makeRoomPassword } from "./utils/moniker.ts";
@@ -8,6 +9,7 @@ export const ROOM_PASSWORD_MIN = 4;
 export const ROOM_PASSWORD_MAX = 64;
 /** Kicked guest ids remembered per room (oldest dropped first). Bumping the epoch clears the list. */
 export const MAX_REVOKED_GUESTS = 200;
+const USER_PREFIX = "user:";
 
 /** Persisted with the room (Room.serialize). The password is a low-value shared secret owners read back. */
 export interface RoomAccessData {
@@ -144,6 +146,18 @@ export class RoomAccess {
 
   isRevoked(guestId: string): boolean {
     return this.revoked.includes(guestId);
+  }
+
+  /**
+   * Kicked accounts share the revoked list, prefixed so they can't collide with guest ids (which are base64url and
+   * never contain ":"). Like guests, they stay out until the password changes or is turned on.
+   */
+  revokeUser(userId: string) {
+    this.revoke(USER_PREFIX + userId);
+  }
+
+  isUserRevoked(userId: string): boolean {
+    return this.revoked.includes(USER_PREFIX + userId);
   }
 
   revoke(guestId: string) {
