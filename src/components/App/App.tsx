@@ -20,6 +20,8 @@ import { RoomDeleted } from "../StatusPage/RoomDeleted";
 import styles from "./App.module.css";
 import { SourcePicker } from "./picker/SourcePicker";
 
+const noop = () => {};
+
 /** Phone layout cut-off (design README: ≤ 768 px) */
 export const PHONE_QUERY = "(max-width: 768px)";
 
@@ -60,7 +62,8 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
     dockedEdgeRef: nowStripRef,
   });
 
-  useSlashShortcut(ui.openPicker);
+  // A ghost (view only) can't change what's playing
+  useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
   useRoomDocumentTitle(room, roomId);
 
@@ -115,7 +118,8 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
       </aside>
       <RoomMessages room={room} />
       <RoomSettingsModal room={room} roomId={roomId} />
-      <GuestNamePrompt room={room} />
+      {/* A ghost never names itself (it's never listed) */}
+      {!state.ghost && <GuestNamePrompt room={room} />}
       <SourcePicker room={room} />
     </div>
   );

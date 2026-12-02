@@ -135,6 +135,7 @@ export const SidePanels = ({
           getMediaDisplayName={room.getMediaDisplayName}
           ref={room.chatRef}
           hide={tab !== "chat" || !visible}
+          readOnly={state.ghost}
         />
       </div>
       <div

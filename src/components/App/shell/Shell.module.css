@@ -844,3 +844,23 @@
 .callMuted[data-reconnecting] {
   color: var(--wp-warning);
 }
+
+/* Ghost spectate indicator (GhostIndicator.tsx): only the ghost sees it */
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  padding: 2px 4px 2px var(--wp-sp-2);
+  margin-right: var(--wp-sp-1);
+  border: 1px dashed var(--wp-border-strong);
+  border-radius: var(--wp-r-full);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  white-space: nowrap;
+}
+
+.ghostLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wp-sp-1);
+}

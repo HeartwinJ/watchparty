@@ -54,6 +54,12 @@ export function useSubtitles(opts: {
       player.html().setSubtitleOffset(offset, scale);
     };
 
+    /** Timing changes stay on this device: "Just me", or a ghost (GHOST_SPECTATE), who can't change the room's */
+    const justMe = () => {
+      const { subtitleScope, ghost } = store.get();
+      return subtitleScope === "me" || ghost;
+    };
+
     const getOffset = () => {
       const { roomSubtitleOffset, localSubtitleOffset } = store.get();
       return effectiveOffset(roomSubtitleOffset, localSubtitleOffset);
@@ -62,7 +68,7 @@ export function useSubtitles(opts: {
     /** Sets the offset in the current scope, keeping the time scale (±0.1 s nudges, typing, the slider) */
     const setOffset = (value: number) => {
       const offset = normalizeOffset(value);
-      if (store.get().subtitleScope === "me") {
+      if (justMe()) {
         store.set({
           localSubtitleOffset: offset,
           localSubtitleScale: getTiming().scale,
@@ -86,7 +92,7 @@ export function useSubtitles(opts: {
     ) => {
       const offset = normalizeOffset(offsetValue);
       const scale = normalizeScale(scaleValue);
-      if (store.get().subtitleScope === "me") {
+      if (justMe()) {
         store.set({ localSubtitleOffset: offset, localSubtitleScale: scale });
       } else {
         store.set({ roomSubtitleOffset: offset, roomSubtitleScale: scale });
@@ -221,7 +227,7 @@ export function useSubtitles(opts: {
       nudgeOffset: (delta: number) => setOffset(stepOffset(getOffset(), delta)),
       /** Reset: "Everyone" sets the room timing to offset 0, scale 1; "Just me" drops the override */
       resetOffset: () => {
-        if (store.get().subtitleScope === "me") {
+        if (justMe()) {
           store.set({ localSubtitleOffset: null, localSubtitleScale: null });
           applyOffset();
         } else {

@@ -24,6 +24,8 @@ export const QueuePanel = ({ room }: { room: Room }) => {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const items = state.playlist;
+  // Ghost spectate: the queue is view only
+  const readOnly = state.ghost;
   const nowTitle = shortMediaTitle(
     state.roomMedia,
     room.getMediaDisplayName(state.roomMedia),
@@ -91,7 +93,7 @@ export const QueuePanel = ({ room }: { room: Room }) => {
                   data-over={
                     (overIndex === index && dragIndex !== index) || undefined
                   }
-                  draggable
+                  draggable={!readOnly}
                   onDragStart={(e) => {
                     setDragIndex(index);
                     e.dataTransfer.effectAllowed = "move";
@@ -116,9 +118,11 @@ export const QueuePanel = ({ room }: { room: Room }) => {
                     setOverIndex(null);
                   }}
                 >
-                  <span className={styles.grip} aria-hidden="true">
-                    <IconGripVertical size={16} />
-                  </span>
+                  {!readOnly && (
+                    <span className={styles.grip} aria-hidden="true">
+                      <IconGripVertical size={16} />
+                    </span>
+                  )}
                   <Thumb url={item.url} img={item.img} />
                   <div className={styles.qInfo}>
                     <div className={styles.qTitle} title={title}>
@@ -126,82 +130,88 @@ export const QueuePanel = ({ room }: { room: Room }) => {
                     </div>
                     {meta && <div className={styles.qMeta}>{meta}</div>}
                   </div>
-                  <Menu position="bottom-end" width={200} withinPortal>
-                    <Menu.Target>
+                  {!readOnly && (
+                    <>
+                      <Menu position="bottom-end" width={200} withinPortal>
+                        <Menu.Target>
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size={28}
+                            className={styles.qAction}
+                            aria-label={`Options for ${title}`}
+                          >
+                            <IconDots size={16} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item
+                            leftSection={<IconPlayerPlayFilled size={14} />}
+                            onClick={() => api.play(index)}
+                          >
+                            Play now
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconPlayerTrackNext size={14} />}
+                            disabled={index === 0}
+                            onClick={() => api.move(index, 0)}
+                          >
+                            Play next
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconArrowUp size={14} />}
+                            disabled={index === 0}
+                            onClick={() => api.move(index, index - 1)}
+                          >
+                            Move up
+                          </Menu.Item>
+                          <Menu.Item
+                            leftSection={<IconArrowDown size={14} />}
+                            disabled={index === items.length - 1}
+                            onClick={() => api.move(index, index + 1)}
+                          >
+                            Move down
+                          </Menu.Item>
+                          <Menu.Divider />
+                          <Menu.Item
+                            color="var(--wp-danger)"
+                            leftSection={<IconX size={14} />}
+                            onClick={() => api.remove(index)}
+                          >
+                            Remove
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
                       <ActionIcon
                         variant="subtle"
                         color="gray"
                         size={28}
                         className={styles.qAction}
-                        aria-label={`Options for ${title}`}
-                      >
-                        <IconDots size={16} />
-                      </ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item
-                        leftSection={<IconPlayerPlayFilled size={14} />}
-                        onClick={() => api.play(index)}
-                      >
-                        Play now
-                      </Menu.Item>
-                      <Menu.Item
-                        leftSection={<IconPlayerTrackNext size={14} />}
-                        disabled={index === 0}
-                        onClick={() => api.move(index, 0)}
-                      >
-                        Play next
-                      </Menu.Item>
-                      <Menu.Item
-                        leftSection={<IconArrowUp size={14} />}
-                        disabled={index === 0}
-                        onClick={() => api.move(index, index - 1)}
-                      >
-                        Move up
-                      </Menu.Item>
-                      <Menu.Item
-                        leftSection={<IconArrowDown size={14} />}
-                        disabled={index === items.length - 1}
-                        onClick={() => api.move(index, index + 1)}
-                      >
-                        Move down
-                      </Menu.Item>
-                      <Menu.Divider />
-                      <Menu.Item
-                        color="var(--wp-danger)"
-                        leftSection={<IconX size={14} />}
+                        aria-label={`Remove ${title} from the queue`}
                         onClick={() => api.remove(index)}
                       >
-                        Remove
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                  <ActionIcon
-                    variant="subtle"
-                    color="gray"
-                    size={28}
-                    className={styles.qAction}
-                    aria-label={`Remove ${title} from the queue`}
-                    onClick={() => api.remove(index)}
-                  >
-                    <IconX size={16} />
-                  </ActionIcon>
+                        <IconX size={16} />
+                      </ActionIcon>
+                    </>
+                  )}
                 </li>
               );
             })}
           </ol>
         )}
       </div>
-      <div className={styles.panelFoot}>
-        <Button
-          variant="default"
-          fullWidth
-          leftSection={<IconPlus size={16} />}
-          onClick={() => ui.openPicker({ mode: "queue" })}
-        >
-          Add to queue
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className={styles.panelFoot}>
+          <Button
+            variant="default"
+            fullWidth
+            leftSection={<IconPlus size={16} />}
+            onClick={() => ui.openPicker({ mode: "queue" })}
+          >
+            Add to queue
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

@@ -71,6 +71,8 @@ export interface ServerToClientEvents {
   "REC:callSignal": (signal: CallSignalEvent) => void;
   /** The host asked us to mute, or removed us from the call */
   "REC:callModerated": (event: CallModeratedEvent) => void;
+  /** Only to a ghost's own socket (GHOST_SPECTATE): we're an invisible, read-only spectator */
+  "REC:ghost": (info: GhostInfo) => void;
 }
 
 type ReactionPayload = Omit<Reaction, "user">;
@@ -199,12 +201,25 @@ export interface ClientToServerEvents {
 
 export type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-/** Typed emitters for every client→server command. They're no-ops before the socket exists. */
-export function createRoomCommands(getSocket: () => RoomSocket | undefined) {
+/** What a ghost may still send (mirrors GHOST_ALLOWED_EVENTS in server/ghost.ts): pure reads */
+export const GHOST_ALLOWED_COMMANDS: ReadonlySet<keyof ClientToServerEvents> =
+  new Set<keyof ClientToServerEvents>(["CMD:askHost"]);
+
+/**
+ * Typed emitters for every client→server command. They're no-ops before the socket exists, and while `isGhost()`
+ * every command outside GHOST_ALLOWED_COMMANDS is dropped (the server ignores them anyway).
+ */
+export function createRoomCommands(
+  getSocket: () => RoomSocket | undefined,
+  isGhost: () => boolean = () => false,
+) {
   const emit = <E extends keyof ClientToServerEvents>(
     event: E,
     ...args: Parameters<ClientToServerEvents[E]>
   ) => {
+    if (isGhost() && !GHOST_ALLOWED_COMMANDS.has(event)) {
+      return;
+    }
     getSocket()?.emit(event, ...args);
   };
   return {

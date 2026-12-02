@@ -147,7 +147,12 @@ export const PlayerArea = ({ room }: { room: Room }) => {
   }, [state.playerNotice, player, showOsd]);
 
   const togglePlay = useCallback(() => {
-    if (!store.get().roomMedia || player.isPauseDisabled()) {
+    // A ghost (GHOST_SPECTATE) only watches
+    if (
+      !store.get().roomMedia ||
+      player.isPauseDisabled() ||
+      store.get().ghost
+    ) {
       return;
     }
     const willPlay = player.current().shouldPlay();
@@ -200,6 +205,10 @@ export const PlayerArea = ({ room }: { room: Room }) => {
   }, [panelOpen, panelChatRef]);
 
   const openChat = useCallback(() => {
+    if (store.get().ghost) {
+      // View only: no chat input anywhere
+      return;
+    }
     switch (chatKeyTarget({ quickChatAllowed, panelOpen })) {
       case "panel":
         panelChatRef.current?.focusInput();
@@ -225,6 +234,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         const s = store.get();
         if (
           !s.roomMedia ||
+          s.ghost ||
           s.roomPaused ||
           s.isLiveStream ||
           !player.hasDuration() ||
@@ -342,7 +352,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
           }
           break;
         case "seekBy":
-          if (player.hasDuration() && !player.isWebRTCShare()) {
+          if (player.hasDuration() && !player.isWebRTCShare() && !s.ghost) {
             e.preventDefault();
             player.roomSeekBy(action.seconds);
             showOsd(action.seconds > 0 ? "+10 s" : "−10 s");
@@ -368,7 +378,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
           if (player.usingNative()) {
             const v = subtitles.nudgeOffset(action.delta);
             showOsd(
-              `Subtitles ${formatOffset(v)} · ${s.subtitleScope === "me" ? "just me" : "everyone"}`,
+              `Subtitles ${formatOffset(v)} · ${s.subtitleScope === "me" || s.ghost ? "just me" : "everyone"}`,
             );
           }
           break;
@@ -427,7 +437,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
   handlers.current.double = (t) => {
     const zone = t.touch ? getTapZone(t.x, t.width) : "center";
     const seconds = seekForZone(zone);
-    if (seconds && hasMedia && player.hasDuration()) {
+    if (seconds && hasMedia && player.hasDuration() && !store.get().ghost) {
       player.roomSeekBy(seconds);
       setRipple({ side: seconds < 0 ? "left" : "right", key: Date.now() });
     } else {
@@ -588,10 +598,20 @@ export const PlayerArea = ({ room }: { room: Room }) => {
             {!hasMedia && !state.loading && (
               <div className={styles.emptyCard}>
                 <h3>Nothing playing</h3>
-                <span>Pick a video, paste a link, or share your screen.</span>
-                <Button variant="light" onClick={ui.openPicker}>
-                  Play something
-                </Button>
+                {state.ghost ? (
+                  <span>
+                    Waiting for someone in the room to play something.
+                  </span>
+                ) : (
+                  <>
+                    <span>
+                      Pick a video, paste a link, or share your screen.
+                    </span>
+                    <Button variant="light" onClick={ui.openPicker}>
+                      Play something
+                    </Button>
+                  </>
+                )}
               </div>
             )}
             {!state.loading && state.nonPlayableMedia && (
@@ -625,13 +645,15 @@ export const PlayerArea = ({ room }: { room: Room }) => {
           {osd.text}
         </div>
       )}
-      <ReadyCheckPill
-        state={state.readyCheck}
-        nameMap={state.nameMap}
-        pictureMap={state.pictureMap}
-        clientId={room.clientId}
-        onSkip={room.readyCheck.skip}
-      />
+      {!state.ghost && (
+        <ReadyCheckPill
+          state={state.readyCheck}
+          nameMap={state.nameMap}
+          pictureMap={state.pictureMap}
+          clientId={room.clientId}
+          onSkip={room.readyCheck.skip}
+        />
+      )}
       {ripple && (
         <div
           key={ripple.key}
@@ -660,7 +682,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
           chatting={quickChat}
         />
       )}
-      {quickChat && (
+      {quickChat && !state.ghost && (
         <QuickChat
           onSend={(msg) => cmd.sendChat(msg)}
           onClose={() => setQuickChat(false)}
@@ -684,17 +706,21 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         />
       )}
 
-      <NextEpisodeCard room={room} />
-      <IntroSkipNotice room={room} />
-
-      <VideoTiles
-        room={room}
-        container={container}
-        fullscreen={fullscreen}
-        phone={phone}
-        controls={hasMedia}
-        reserveRight={panelReserve}
-      />
+      {/* A ghost sees neither the room's prompts (their buttons act for everyone) nor the call */}
+      {!state.ghost && (
+        <>
+          <NextEpisodeCard room={room} />
+          <IntroSkipNotice room={room} />
+          <VideoTiles
+            room={room}
+            container={container}
+            fullscreen={fullscreen}
+            phone={phone}
+            controls={hasMedia}
+            reserveRight={panelReserve}
+          />
+        </>
+      )}
 
       {hasMedia && (
         <ControlBar

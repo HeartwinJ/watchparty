@@ -73,6 +73,8 @@ export function ControlBar(props: {
     typeof document !== "undefined" &&
     Boolean((document as any).pictureInPictureEnabled);
   const sheet = phone && !fullscreen;
+  // Ghost spectate: no controls that act for everyone (play/pause, seek, speed, loop)
+  const ghost = state.ghost;
   const VolumeIcon =
     volume === 0 ? IconVolumeOff : volume < 0.5 ? IconVolume2 : IconVolume;
 
@@ -92,7 +94,7 @@ export function ControlBar(props: {
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {seekable && (
+      {seekable && !ghost && (
         <SeekBar
           currentTime={playback.currentTime}
           duration={playback.duration}
@@ -101,20 +103,22 @@ export function ControlBar(props: {
         />
       )}
       <div className={styles.row} role="toolbar" aria-label="Player controls">
-        <button
-          className={styles.btn}
-          aria-label={playback.paused ? "Play" : "Pause"}
-          title={playback.paused ? "Play (k)" : "Pause (k)"}
-          disabled={pauseDisabled}
-          onClick={props.onTogglePlay}
-        >
-          {playback.paused ? (
-            <IconPlayerPlayFilled size={22} />
-          ) : (
-            <IconPlayerPauseFilled size={22} />
-          )}
-        </button>
-        {seekable && (
+        {!ghost && (
+          <button
+            className={styles.btn}
+            aria-label={playback.paused ? "Play" : "Pause"}
+            title={playback.paused ? "Play (k)" : "Pause (k)"}
+            disabled={pauseDisabled}
+            onClick={props.onTogglePlay}
+          >
+            {playback.paused ? (
+              <IconPlayerPlayFilled size={22} />
+            ) : (
+              <IconPlayerPauseFilled size={22} />
+            )}
+          </button>
+        )}
+        {seekable && !ghost && (
           <>
             <button
               className={`${styles.btn} ${styles.desktopOnly}`}
@@ -244,27 +248,31 @@ export function ControlBar(props: {
             <IconHeadphones size={22} />
           </button>
         )}
-        <button
-          ref={speedRef}
-          className={`${styles.btn} ${styles.textBtn} ${styles.desktopOnly}`}
-          aria-label={`Playback speed ${roomRate}×`}
-          title="Speed (for everyone)"
-          aria-haspopup="dialog"
-          aria-expanded={menu === "speed"}
-          aria-controls="wp-menu-speed"
-          onClick={() => toggleMenu("speed")}
-        >
-          {roomRate}×
-        </button>
-        <button
-          className={`${styles.btn} ${styles.desktopOnly}`}
-          aria-label="Loop"
-          title="Loop (for everyone)"
-          aria-pressed={state.roomLoop}
-          onClick={() => player.roomSetLoop(!state.roomLoop)}
-        >
-          <IconRepeat size={22} />
-        </button>
+        {!ghost && (
+          <button
+            ref={speedRef}
+            className={`${styles.btn} ${styles.textBtn} ${styles.desktopOnly}`}
+            aria-label={`Playback speed ${roomRate}×`}
+            title="Speed (for everyone)"
+            aria-haspopup="dialog"
+            aria-expanded={menu === "speed"}
+            aria-controls="wp-menu-speed"
+            onClick={() => toggleMenu("speed")}
+          >
+            {roomRate}×
+          </button>
+        )}
+        {!ghost && (
+          <button
+            className={`${styles.btn} ${styles.desktopOnly}`}
+            aria-label="Loop"
+            title="Loop (for everyone)"
+            aria-pressed={state.roomLoop}
+            onClick={() => player.roomSetLoop(!state.roomLoop)}
+          >
+            <IconRepeat size={22} />
+          </button>
+        )}
         {canPip && (
           <button
             className={`${styles.btn} ${styles.desktopOnly}`}
@@ -330,7 +338,7 @@ export function ControlBar(props: {
         <AudioMenu room={room} />
       </PlayerMenu>
       <PlayerMenu
-        open={menu === "speed"}
+        open={menu === "speed" && !ghost}
         onClose={() => setMenu(null)}
         target={props.container}
         sheet={sheet}

@@ -86,6 +86,9 @@ export function SubtitlesMenu(props: {
   const roomTrack = tracks.tracks.find((t) => t.fromRoom);
   const off = tracks.selected < 0;
   const ytOn = youtube && player.youtube().isSubtitled();
+  // Ghost spectate: picking a subtitle, auto-sync and "Everyone" timing act for the room, so a ghost only gets the
+  // room's subtitle, the embedded tracks and a timing offset for this device
+  const ghost = state.ghost;
 
   const pickRoomSubtitle = (u: string) => {
     cmd.setSubtitle(u);
@@ -95,7 +98,7 @@ export function SubtitlesMenu(props: {
   const roomIsAuto = autoTracks.some((a) => a.url === state.roomSubtitle);
   const picks = new Map<string, () => void>();
   const choices: SubtitleChoice[] = [];
-  for (const t of autoTracks) {
+  for (const t of ghost ? [] : autoTracks) {
     const id = `auto:${t.id}`;
     picks.set(id, () => pickRoomSubtitle(t.url));
     choices.push({
@@ -183,7 +186,7 @@ export function SubtitlesMenu(props: {
             leading={offRow}
           />
         )}
-        {!youtube && (
+        {!youtube && !ghost && (
           <>
             <div className={styles.actionRow}>
               {/* Keyless title search (subtitleSearch/); the OpenSubtitles API file-name search is linked from it */}
@@ -325,32 +328,36 @@ export function SubtitlesMenu(props: {
               <kbd className={styles.kbd}>]</kbd> ±0.1 s · or type a value
             </span>
           </div>
-          <AutoSyncButton room={room} hasTrack={!off} />
-          <div
-            className={styles.seg}
-            role="group"
-            aria-label="Offset applies to"
-            style={{ marginTop: 10 }}
-          >
-            <button
-              aria-pressed={state.subtitleScope === "everyone"}
-              onClick={() => subtitles.setScope("everyone")}
+          {!ghost && <AutoSyncButton room={room} hasTrack={!off} />}
+          {!ghost && (
+            <div
+              className={styles.seg}
+              role="group"
+              aria-label="Offset applies to"
+              style={{ marginTop: 10 }}
             >
-              <IconUsers size={15} />
-              Everyone
-            </button>
-            <button
-              aria-pressed={state.subtitleScope === "me"}
-              onClick={() => subtitles.setScope("me")}
-            >
-              <IconEye size={15} />
-              Just me
-            </button>
-          </div>
+              <button
+                aria-pressed={state.subtitleScope === "everyone"}
+                onClick={() => subtitles.setScope("everyone")}
+              >
+                <IconUsers size={15} />
+                Everyone
+              </button>
+              <button
+                aria-pressed={state.subtitleScope === "me"}
+                onClick={() => subtitles.setScope("me")}
+              >
+                <IconEye size={15} />
+                Just me
+              </button>
+            </div>
+          )}
           <div className={styles.scopeNote}>
-            {state.subtitleScope === "everyone"
-              ? "Synced to the room and saved for this file, so it comes back next time it loads."
-              : "Only on this device. Reset to follow the room again."}
+            {ghost
+              ? "Only on this device. Reset to follow the room again."
+              : state.subtitleScope === "everyone"
+                ? "Synced to the room and saved for this file, so it comes back next time it loads."
+                : "Only on this device. Reset to follow the room again."}
           </div>
         </div>
       )}

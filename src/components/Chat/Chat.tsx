@@ -58,6 +58,8 @@ interface ChatProps {
   compact?: boolean;
   /** Placeholder for the message input */
   placeholder?: string;
+  /** View only (ghost spectate): no message input, replies or reactions */
+  readOnly?: boolean;
 }
 
 export class Chat extends React.Component<ChatProps> {
@@ -119,6 +121,9 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   handleReactionClick = (value: string, id?: string, timestamp?: string) => {
+    if (this.props.readOnly) {
+      return;
+    }
     const msg = this.props.chat.find(
       (m) => m.id === id && m.timestamp === timestamp,
     );
@@ -293,6 +298,7 @@ export class Chat extends React.Component<ChatProps> {
                 handleReactionClick={this.handleReactionClick}
                 onReply={this.setReplyTo}
                 portalTarget={this.props.portalTarget}
+                readOnly={this.props.readOnly}
               />
             ))}
           </div>
@@ -358,74 +364,84 @@ export class Chat extends React.Component<ChatProps> {
             />
           </div>
         </CSSTransition>
-        <div className={styles.composer}>
-          {this.state.replyTo && (
-            <div className={styles.replyComposer}>
-              <div className={styles.replyComposerText}>
-                Replying to{" "}
-                <b>{this.props.nameMap[this.state.replyTo.id] || "Unknown"}</b>
-                {this.state.replyTo.msg ? (
-                  <div className={styles.replyComposerMsg}>
-                    {this.state.replyTo.msg}
-                  </div>
-                ) : null}
-              </div>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size={28}
-                aria-label="Cancel reply"
-                onClick={this.clearReplyTo}
-              >
-                <IconX size={16} />
-              </ActionIcon>
-            </div>
-          )}
-          <TextInput
-            ref={this.chatInputRef}
-            size="md"
-            aria-label="Message"
-            onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
-            onChange={this.updateChatMsg}
-            value={this.state.chatMsg}
-            error={this.chatTooLong() ? "That message is too long." : undefined}
-            placeholder={this.props.placeholder ?? "Message"}
-            classNames={{ input: styles.input }}
-            rightSectionWidth={72}
-            rightSectionPointerEvents="all"
-            rightSection={
-              <div className={styles.inputActions}>
+        {this.props.readOnly ? (
+          <div className={styles.readOnlyNote}>
+            View only: you're watching invisibly.
+          </div>
+        ) : (
+          <div className={styles.composer}>
+            {this.state.replyTo && (
+              <div className={styles.replyComposer}>
+                <div className={styles.replyComposerText}>
+                  Replying to{" "}
+                  <b>
+                    {this.props.nameMap[this.state.replyTo.id] || "Unknown"}
+                  </b>
+                  {this.state.replyTo.msg ? (
+                    <div className={styles.replyComposerMsg}>
+                      {this.state.replyTo.msg}
+                    </div>
+                  ) : null}
+                </div>
                 <ActionIcon
                   variant="subtle"
                   color="gray"
-                  size={30}
-                  aria-label="Insert emoji"
-                  aria-expanded={this.state.isPickerOpen}
-                  onClick={() => {
-                    // Add a delay to prevent the click from triggering onClickOutside
-                    const curr = this.state.isPickerOpen;
-                    setTimeout(
-                      () => this.setState({ isPickerOpen: !curr }),
-                      100,
-                    );
-                  }}
+                  size={28}
+                  aria-label="Cancel reply"
+                  onClick={this.clearReplyTo}
                 >
-                  <IconMoodSmile size={18} />
-                </ActionIcon>
-                <ActionIcon
-                  variant="subtle"
-                  color={this.state.chatMsg ? "copper" : "gray"}
-                  size={30}
-                  aria-label="Send message"
-                  disabled={!this.state.chatMsg}
-                  onClick={this.sendChatMsg}
-                >
-                  <IconSend size={18} />
+                  <IconX size={16} />
                 </ActionIcon>
               </div>
-            }
-          />
-        </div>
+            )}
+            <TextInput
+              ref={this.chatInputRef}
+              size="md"
+              aria-label="Message"
+              onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
+              onChange={this.updateChatMsg}
+              value={this.state.chatMsg}
+              error={
+                this.chatTooLong() ? "That message is too long." : undefined
+              }
+              placeholder={this.props.placeholder ?? "Message"}
+              classNames={{ input: styles.input }}
+              rightSectionWidth={72}
+              rightSectionPointerEvents="all"
+              rightSection={
+                <div className={styles.inputActions}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={30}
+                    aria-label="Insert emoji"
+                    aria-expanded={this.state.isPickerOpen}
+                    onClick={() => {
+                      // Add a delay to prevent the click from triggering onClickOutside
+                      const curr = this.state.isPickerOpen;
+                      setTimeout(
+                        () => this.setState({ isPickerOpen: !curr }),
+                        100,
+                      );
+                    }}
+                  >
+                    <IconMoodSmile size={18} />
+                  </ActionIcon>
+                  <ActionIcon
+                    variant="subtle"
+                    color={this.state.chatMsg ? "copper" : "gray"}
+                    size={30}
+                    aria-label="Send message"
+                    disabled={!this.state.chatMsg}
+                    onClick={this.sendChatMsg}
+                  >
+                    <IconSend size={18} />
+                  </ActionIcon>
+                </div>
+              }
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -466,6 +482,7 @@ const ChatMessage = ({
   className,
   continued,
   portalTarget,
+  readOnly,
 }: {
   message: ChatMessage;
   nameMap: StringDict;
@@ -483,6 +500,7 @@ const ChatMessage = ({
   className: string;
   continued: boolean;
   portalTarget?: HTMLElement | null;
+  readOnly?: boolean;
 }) => {
   const { id, timestamp, cmd, msg, system, reactions, videoTS } = message;
   const spellFull = 5; // the number of people whose names should be written out in full in the reaction popup
@@ -492,7 +510,7 @@ const ChatMessage = ({
   const name = system ? "System" : nameMap[id] || id;
   const time = formatTime(timestamp);
 
-  const actions = (
+  const actions = readOnly ? null : (
     <div className={styles.commentMenu}>
       {id && id !== clientId && !cmd && (
         <ActionIcon

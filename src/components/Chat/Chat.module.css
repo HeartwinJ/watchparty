@@ -319,6 +319,16 @@
   max-width: calc(100% - 24px);
 }
 
+.readOnlyNote {
+  flex: none;
+  padding: var(--wp-sp-3);
+  padding-bottom: max(var(--wp-sp-3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--wp-border);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+  text-align: center;
+}
+
 .composer {
   flex: none;
   padding: var(--wp-sp-3);

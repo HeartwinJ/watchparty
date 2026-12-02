@@ -91,6 +91,11 @@ export interface RoomState {
   /** Per-device volume boost and Night mode (audioBoost.ts; <video> only, not YouTube) */
   audioBoost: BoostSettings;
   audioBoostStatus: BoostStatus;
+  /**
+   * This socket is a ghost (REC:ghost, GHOST_SPECTATE): an invisible, read-only spectator. The page is view-only and
+   * `cmd` drops every command but CMD:askHost (see socketEvents.ts).
+   */
+  ghost: boolean;
   /** Whether this device is sharing its screen or a file (see useShare) */
   isPublishing: boolean;
   // Messages
@@ -172,8 +177,11 @@ export type PlaybackState =
  * call moderation, making someone else the host): the room's host and the platform owner, as the server says
  * (REC:roomHost). False until it arrives.
  */
-export function canControlRoom(state: Pick<RoomState, "roomHost">): boolean {
-  return state.roomHost?.canControl === true;
+export function canControlRoom(
+  state: Pick<RoomState, "roomHost" | "ghost">,
+): boolean {
+  // A ghost (GHOST_SPECTATE) is the platform owner but only watches
+  return state.roomHost?.canControl === true && !state.ghost;
 }
 
 /** localStorage key of the per-device auto-convert setting ("0" = off) */
@@ -225,6 +233,7 @@ export function createInitialRoomState(): RoomState {
     audioBoost: readBoostSettings(),
     audioBoostStatus: "off",
     isPublishing: false,
+    ghost: false,
     overlayMsg: "",
     errorMessage: "",
     successMessage: "",

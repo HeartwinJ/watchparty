@@ -55,6 +55,7 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:callState": true,
   "REC:callSignal": true,
   "REC:callModerated": true,
+  "REC:ghost": true,
 };
 export const SERVER_EVENTS = Object.keys(
   SERVER_EVENT_SET,
@@ -63,6 +64,8 @@ export const SERVER_EVENTS = Object.keys(
 /**
  * The room's Socket.IO connection (one namespace per room). Connects once `enabled`, disconnects on unmount.
  * Handlers are read from `handlersRef` at call time, so they always see the latest closures.
+ * `opts.visible` asks the server to join visibly (no ghost spectate, `?visible=1`); changing it reconnects.
+ * `opts.isGhost` makes the emitters drop commands a ghost can't send.
  * Returns the socket (undefined until created) and typed CMD:* emitters.
  */
 export function useRoomSocket(
@@ -70,10 +73,21 @@ export function useRoomSocket(
   clientId: string,
   enabled: boolean,
   handlersRef: RefObject<RoomSocketHandlers | null>,
+  opts: { visible?: boolean; isGhost?: () => boolean } = {},
 ) {
   const socketRef = useRef<RoomSocket | undefined>(undefined);
   const [socket, setSocket] = useState<RoomSocket | undefined>(undefined);
-  const cmd = useMemo(() => createRoomCommands(() => socketRef.current), []);
+  const isGhostRef = useRef(opts.isGhost);
+  isGhostRef.current = opts.isGhost;
+  const cmd = useMemo(
+    () =>
+      createRoomCommands(
+        () => socketRef.current,
+        () => isGhostRef.current?.() ?? false,
+      ),
+    [],
+  );
+  const visible = Boolean(opts.visible);
 
   useEffect(() => {
     if (!enabled) {
@@ -83,7 +97,7 @@ export function useRoomSocket(
       transports: ["websocket"],
       // Send the session cookie (the dev client runs on a different port than the server)
       withCredentials: true,
-      query: { clientId, roomId },
+      query: { clientId, roomId, ...(visible ? { visible: "1" } : {}) },
       auth: { sessionId: getOrCreateSessionId() },
     });
     socketRef.current = s;
@@ -115,7 +129,7 @@ export function useRoomSocket(
       s.disconnect();
       socketRef.current = undefined;
     };
-  }, [roomId, clientId, enabled, handlersRef]);
+  }, [roomId, clientId, enabled, handlersRef, visible]);
 
   return { socket, cmd };
 }

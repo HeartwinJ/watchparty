@@ -62,6 +62,18 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   The invite UI (`shell/invite.ts`: `inviteLink()`, `inviteLinkWithPassword(pw)` → `/watch/<room>#pw=<pw>`,
   `roomPassword(access)`) offers "Copy invite link" and, for the host while a password is required, "Copy link with
   password" (top bar Invite menu and the People panel).
+- **Ghost spectate** (`GHOST_SPECTATE`, server/ghost.ts): `REC:ghost {active: true}` (only to that socket, right after
+  connecting; `connect` resets `state.ghost` to false) sets `state.ghost`. The page is then view only: `cmd` drops
+  every command but `CMD:askHost` (`GHOST_ALLOWED_COMMANDS`), the `player.room*` actions do nothing (a YouTube click is
+  undone), and the UI hides what acts for the room: chat input, replies and reactions (`Chat readOnly`), quick chat,
+  queue edits and "Add to queue", the picker (trigger, `/`, phone "Change", "Play something"), Stop video, Delete room,
+  play/pause, seek bar, ±10 s, speed and loop, subtitle picks other than the room's and embedded tracks (Search, File,
+  URL, auto tracks), the auto-sync wand and the Everyone/Just me switch (timing changes are local, `useSubtitles`
+  `justMe`), the ready-check pill, the next-episode card, the skip-intro notice, the call (top bar button, tiles;
+  `useCall.join` refuses and `REC:ghost` tears a starting rejoin down), the room-wide settings and the people menu.
+  `shell/GhostIndicator.tsx` (top bar, only for the ghost) shows "Ghost mode — you're invisible" and **Join visibly**
+  (`room.joinVisibly()`: adds `?visible=1` to the URL and reconnects with `visible: "1"` in the socket query; a
+  `?visible=1` link does that from the start). Screen/file shares don't play for ghosts (their WebRTC needs signaling).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
@@ -94,6 +106,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                               |
 | `shell/NowPlayingStrip.tsx`               | Phone: title + "Change" under the video                                                                             |
 | `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, ready check, auto-sync, next-episode, skip intro, room password)      |
+| `shell/GhostIndicator.tsx`                | Ghost spectate: "Ghost mode — you're invisible" + "Join visibly" (only the ghost sees it)                           |
+| `ghost.test.tsx`                          | Ghost spectate: view-only room page, no commands but CMD:askHost, Join visibly / `?visible=1`                       |
 | `shell/shortcuts.ts`                      | `/` opens the picker; `wp:show-shortcuts` event for the shortcuts overlay                                           |
 | `shell/invite.ts`, `roomInfo.ts`          | Invite links (+ `#pw=`), copy + toast; short media titles, per-person playback state                                |
 | `shell/roomSettingsForm.ts`               | Pure helpers for the settings form (title, next-episode seconds, room password, skip intro chips/custom)            |

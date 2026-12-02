@@ -134,8 +134,9 @@ export const RoomSettingsModal = ({
         <div className={styles.settingsSection}>
           <div className={styles.sectionLabelFlat}>Everyone in this room</div>
           <p className={styles.settingsNote}>
-            Only the room's host can change the title, the ready check, the
-            next-episode card, skip intro and the room password.
+            {state.ghost
+              ? "You're watching invisibly, so you can't change the room. Join visibly to change its settings."
+              : "Only the room's host can change the title, the ready check, the next-episode card, skip intro and the room password."}
           </p>
           <p className={styles.settingsNote}>
             Skip intro:{" "}
