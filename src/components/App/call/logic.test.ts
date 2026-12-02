@@ -128,6 +128,16 @@ describe("wantsVideo", () => {
     expect(wantsVideo({ ...shown, tilesHidden: true }, true)).toBe(false);
     expect(wantsVideo({ ...shown, tilesCollapsed: true }, true)).toBe(false);
   });
+
+  it("the meeting grid shows video even with the strip hidden or collapsed, but not in a hidden tab", () => {
+    const off = { tilesHidden: true, tilesCollapsed: true };
+    expect(wantsVideo(off, true, true)).toBe(true);
+    expect(
+      wantsVideo({ tilesHidden: false, tilesCollapsed: true }, true, true),
+    ).toBe(true);
+    expect(wantsVideo(off, false, true)).toBe(false);
+    expect(wantsVideo(off, true, false)).toBe(false);
+  });
 });
 
 describe("createDebouncedFlag", () => {

@@ -38,6 +38,8 @@ import { useTextTracks } from "./useTextTracks";
 import styles from "./Player.module.css";
 import { inCall } from "../call/callReducer";
 import { VideoTiles } from "../call/VideoTiles";
+import { MeetingView } from "../call/MeetingView";
+import { showMeeting } from "../call/meeting";
 
 /** Fired by the overflow menu to open the shortcuts overlay (shell/shortcuts.ts requestShortcutsOverlay) */
 const SHOW_SHORTCUTS_EVENT = "wp:show-shortcuts";
@@ -96,6 +98,8 @@ export const PlayerArea = ({ room }: { room: Room }) => {
   useEffect(() => () => idleTimer.dispose(), [idleTimer]);
 
   const hasMedia = Boolean(state.roomMedia);
+  // Nothing playing + people in the call: the player is a meeting grid of them (call/meeting.ts)
+  const meeting = showMeeting(state);
   const paused = playback.paused || !hasMedia;
   useEffect(() => idleTimer.setHold("paused", paused), [idleTimer, paused]);
   useEffect(
@@ -595,7 +599,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
             {state.loading && hasMedia && (
               <Loader color="var(--wp-on-video)" aria-label="Loading video" />
             )}
-            {!hasMedia && !state.loading && (
+            {!hasMedia && !state.loading && !meeting && (
               <div className={styles.emptyCard}>
                 <h3>Nothing playing</h3>
                 {state.ghost ? (
@@ -711,14 +715,19 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         <>
           <NextEpisodeCard room={room} />
           <IntroSkipNotice room={room} />
-          <VideoTiles
-            room={room}
-            container={container}
-            fullscreen={fullscreen}
-            phone={phone}
-            controls={hasMedia}
-            reserveRight={panelReserve}
-          />
+          {meeting ? (
+            // The grid shows everyone (and their video), so the floating strip would only repeat it
+            <MeetingView room={room} fullscreen={fullscreen} phone={phone} />
+          ) : (
+            <VideoTiles
+              room={room}
+              container={container}
+              fullscreen={fullscreen}
+              phone={phone}
+              controls={hasMedia}
+              reserveRight={panelReserve}
+            />
+          )}
         </>
       )}
 

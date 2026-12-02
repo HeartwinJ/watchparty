@@ -44,6 +44,9 @@ export interface RoomUi {
   settingsOpen: boolean;
   openSettings: () => void;
   closeSettings: () => void;
+  /** The voice call panel (top bar's CallControl; the meeting grid's "Join call" opens it too) */
+  callPanelOpen: boolean;
+  setCallPanelOpen: (open: boolean | ((open: boolean) => boolean)) => void;
 }
 
 const RoomUiContext = createContext<RoomUi | null>(null);
@@ -68,6 +71,7 @@ function writeBool(key: string, value: boolean) {
 export function RoomUiProvider({ children }: { children: React.ReactNode }) {
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [callPanelOpen, setCallPanelOpen] = React.useState(false);
   const [pickerTarget, setPickerTarget] = React.useState<PickerTarget | null>(
     null,
   );
@@ -137,6 +141,8 @@ export function RoomUiProvider({ children }: { children: React.ReactNode }) {
       settingsOpen,
       openSettings,
       closeSettings,
+      callPanelOpen,
+      setCallPanelOpen,
     }),
     [
       pickerOpen,
@@ -153,6 +159,8 @@ export function RoomUiProvider({ children }: { children: React.ReactNode }) {
       settingsOpen,
       openSettings,
       closeSettings,
+      callPanelOpen,
+      setCallPanelOpen,
     ],
   );
   return (

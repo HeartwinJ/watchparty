@@ -325,15 +325,21 @@ export const VideoTiles = ({
   );
 };
 
-/** A muted, inline, autoplaying <video> for a MediaStream (call audio plays separately, through CallAudio) */
-const TileVideo = ({
+/**
+ * A muted, inline, autoplaying <video> for a MediaStream (call audio plays separately, through CallAudio). Also used
+ * by the meeting grid (MeetingView), which passes its own class and gets `data-portrait` for a portrait camera.
+ */
+export const TileVideo = ({
   stream,
   mirrored,
+  className = styles.video,
 }: {
   stream: MediaStream;
   mirrored: boolean;
+  className?: string;
 }) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const [portrait, setPortrait] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) {
@@ -349,8 +355,13 @@ const TileVideo = ({
   return (
     <video
       ref={ref}
-      className={styles.video}
+      className={className}
       data-mirrored={mirrored || undefined}
+      data-portrait={portrait || undefined}
+      onResize={(e) => {
+        const v = e.currentTarget;
+        setPortrait(v.videoHeight > v.videoWidth);
+      }}
       autoPlay
       playsInline
       muted
@@ -359,7 +370,7 @@ const TileVideo = ({
 };
 
 /** An element's size, kept current with a ResizeObserver (`deps` re-measure when the content changes) */
-function useSize(el: HTMLElement | null, ...deps: unknown[]): Size {
+export function useSize(el: HTMLElement | null, ...deps: unknown[]): Size {
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   useEffect(() => {
     if (!el) {

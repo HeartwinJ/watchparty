@@ -775,10 +775,45 @@ describe("useCall: wantsVideo (video only while the tiles show)", () => {
       .filter((c) => c.action === "state" && "wantsVideo" in c)
       .map((c) => c.wantsVideo);
   afterEach(() => setVisibility("visible"));
+  // A video plays, so the tile strip (not the meeting grid) decides
+  const PLAYING = { roomMedia: "https://example.com/v.mp4" };
+
+  it("the meeting grid (nothing playing) wants video even with the strip hidden; media starting hands back to the strip", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    window.localStorage.setItem(CALL_PREFS.tilesHidden, "1");
+    const ctx = setup();
+    expect(ctx.call().tilesHidden).toBe(true);
+    // Joining alone: not listed yet, so no grid yet (the strip is hidden)
+    await act(() => ctx.api().join());
+    expect(ctx.cmd.call).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "join", wantsVideo: false }),
+    );
+    // Listed: the grid is up and shows video
+    const session = ctx.call().session!;
+    act(() =>
+      ctx.api().onState({
+        members: [member(ME, session), member(BOB, "bobsession")],
+      }),
+    );
+    act(() => vi.advanceTimersByTime(150));
+    expect(wantsVideoSent(ctx)).toEqual([true]);
+    // A video starts: the hidden strip takes over again
+    act(() => ctx.result.current.store.set(PLAYING));
+    act(() => vi.advanceTimersByTime(500));
+    expect(wantsVideoSent(ctx)).toEqual([true, false]);
+    // Stopped again: the grid is back
+    act(() => ctx.result.current.store.set({ roomMedia: "" }));
+    act(() => vi.advanceTimersByTime(150));
+    expect(wantsVideoSent(ctx)).toEqual([true, false, true]);
+    // A hidden tab still wants nothing
+    act(() => setVisibility("hidden"));
+    act(() => vi.advanceTimersByTime(500));
+    expect(wantsVideoSent(ctx)).toEqual([true, false, true, false]);
+  });
 
   it("joins with it, sends changes debounced, and passes each member's to the transport", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const ctx = setup();
+    const ctx = setup(PLAYING);
     const session = await joined(ctx);
     expect(ctx.cmd.call).toHaveBeenCalledWith(
       expect.objectContaining({ action: "join", wantsVideo: true }),
@@ -825,7 +860,7 @@ describe("useCall: wantsVideo (video only while the tiles show)", () => {
 
   it("a hidden tab doesn't want video; a reconnect re-sends the current value with join", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const ctx = setup();
+    const ctx = setup(PLAYING);
     await joined(ctx);
     act(() => setVisibility("hidden"));
     act(() => vi.advanceTimersByTime(600));
@@ -842,7 +877,7 @@ describe("useCall: wantsVideo (video only while the tiles show)", () => {
 
   it("nothing is sent outside the call, and leaving drops a pending change", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const ctx = setup();
+    const ctx = setup(PLAYING);
     act(() => ctx.api().setTilesHidden(true));
     act(() => vi.advanceTimersByTime(1000));
     expect(ctx.cmd.call).not.toHaveBeenCalled();
@@ -859,7 +894,7 @@ describe("useCall: wantsVideo (video only while the tiles show)", () => {
       CALL_PREFS.tiles,
       JSON.stringify({ fx: 0.5, fy: 0, collapsed: true }),
     );
-    const ctx = setup();
+    const ctx = setup(PLAYING);
     expect(ctx.call().tilesCollapsed).toBe(true);
     await joined(ctx);
     expect(ctx.cmd.call).toHaveBeenCalledWith(

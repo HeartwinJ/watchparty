@@ -159,5 +159,62 @@ export function parseStripPrefs(raw: string | null): StripPrefs {
   }
 }
 
+/** Meeting grid tiles are 16:9, like most cameras (MeetingView shows a portrait camera whole instead of cropping) */
+export const MEETING_TILE_ASPECT = 16 / 9;
+
+/** Gap between meeting grid tiles, px */
+export const MEETING_GAP = 8;
+
+/** A single tile never grows past this width, so one person on a big screen isn't a wall-sized face */
+export const MEETING_MAX_TILE_WIDTH = 960;
+
+export interface GridLayout {
+  cols: number;
+  rows: number;
+  /** Every tile's size (the same for all; a short last row is centred) */
+  tile: Size;
+}
+
+/**
+ * The meeting grid (nothing playing, people in the call): the columns × rows that give the biggest tiles of a fixed
+ * aspect ratio for `count` people inside `area`. Ties (e.g. capped by `maxTileWidth`) go to the shape that matches
+ * the area: wider on a landscape player, taller on a portrait one. Never stretches: tiles keep `aspect`.
+ */
+export function meetingGridLayout(
+  count: number,
+  area: Size,
+  opts: { gap?: number; aspect?: number; maxTileWidth?: number } = {},
+): GridLayout {
+  const n = Math.max(1, Math.floor(count) || 1);
+  const gap = opts.gap ?? MEETING_GAP;
+  const aspect = opts.aspect ?? MEETING_TILE_ASPECT;
+  const maxW = opts.maxTileWidth ?? MEETING_MAX_TILE_WIDTH;
+  const landscape = area.width >= area.height;
+  let best = { cols: 1, rows: n };
+  let bestW = -1;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    // Another column that leaves the row count the same only adds an empty column
+    if (cols > 1 && Math.ceil(n / (cols - 1)) === rows) {
+      continue;
+    }
+    const w = Math.max(
+      0,
+      Math.min(
+        (area.width - gap * (cols - 1)) / cols,
+        ((area.height - gap * (rows - 1)) / rows) * aspect,
+        maxW,
+      ),
+    );
+    const better = landscape ? w >= bestW - 0.5 : w > bestW + 0.5;
+    if (better) {
+      bestW = w;
+      best = { cols, rows };
+    }
+  }
+  const width = Math.floor(bestW);
+  return { ...best, tile: { width, height: Math.floor(width / aspect) } };
+}
+
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, v));

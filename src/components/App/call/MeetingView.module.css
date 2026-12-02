@@ -1,0 +1,214 @@
+/* Meeting view: the call's members as a grid over the empty player (sizes from call/tileLayout.ts meetingGridLayout) */
+
+.meeting {
+  position: absolute;
+  inset: 0;
+  /* Above the (empty) video and the gesture layer, below the player's menus, toasts and overlays */
+  z-index: calc(var(--wp-z-controls) + 2);
+  display: flex;
+  flex-direction: column;
+  padding: var(--wp-sp-4);
+  gap: var(--wp-sp-3);
+  /* The grid takes no clicks: a double-click reaches the gesture layer (fullscreen). The bar does. */
+  pointer-events: none;
+  animation: wpMeetingIn var(--wp-dur-slow) var(--wp-ease);
+}
+
+.meeting[data-phone] {
+  padding: var(--wp-sp-2);
+  gap: var(--wp-sp-2);
+}
+
+/* In fullscreen keep clear of the browser's own top edge */
+[data-fullscreen="true"] > .meeting {
+  padding-top: var(--wp-sp-6);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+}
+
+.tile {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--wp-r-lg);
+  background: var(--wp-surface-2);
+  box-shadow: 0 0 0 1px var(--wp-border);
+  transition:
+    box-shadow var(--wp-dur-fast) var(--wp-ease),
+    width var(--wp-dur-base) var(--wp-ease),
+    height var(--wp-dur-base) var(--wp-ease);
+}
+
+/* Speaking ring, like the avatars' */
+.tile[data-speaking] {
+  box-shadow:
+    0 0 0 2px var(--wp-stage),
+    0 0 0 4px var(--wp-success);
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--wp-stage);
+}
+
+/* A portrait camera (a phone held upright) is shown whole instead of cropped to a strip of forehead */
+.video[data-portrait] {
+  object-fit: contain;
+}
+
+/* Our own camera, like a mirror */
+.video[data-mirrored] {
+  transform: scaleX(-1);
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.label {
+  position: absolute;
+  left: var(--wp-sp-2);
+  bottom: var(--wp-sp-2);
+  max-width: calc(100% - 2 * var(--wp-sp-2));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--wp-r-sm);
+  background: var(--wp-scrim);
+  color: var(--wp-on-video);
+  font-size: var(--wp-fs-sm);
+  line-height: 20px;
+}
+
+.meeting[data-phone] .label {
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  font-size: var(--wp-fs-xs);
+  line-height: 16px;
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.muted {
+  flex: none;
+  color: var(--wp-danger);
+}
+
+.camOff {
+  flex: none;
+  color: var(--wp-on-video-2);
+}
+
+.state {
+  position: absolute;
+  top: var(--wp-sp-2);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--wp-sp-2));
+  padding: 2px 8px;
+  border-radius: var(--wp-r-sm);
+  background: var(--wp-scrim);
+  color: var(--wp-warning);
+  font-size: var(--wp-fs-xs);
+  white-space: nowrap;
+}
+
+/* The calm bar: what's (not) playing, join / mic / camera, Play something */
+.bar {
+  flex: none;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-3);
+  max-width: 100%;
+  padding: var(--wp-sp-2) var(--wp-sp-2) var(--wp-sp-2) var(--wp-sp-4);
+  border-radius: var(--wp-r-full);
+  background: var(--wp-glass);
+  backdrop-filter: var(--wp-glass-blur);
+  -webkit-backdrop-filter: var(--wp-glass-blur);
+  pointer-events: auto;
+}
+
+.meeting[data-phone] .bar {
+  gap: var(--wp-sp-2);
+  padding: 4px 4px 4px var(--wp-sp-3);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.summaryTitle {
+  color: var(--wp-on-video);
+  font-size: var(--wp-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.summaryCount {
+  color: var(--wp-on-video-2);
+  font-size: var(--wp-fs-xs);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+}
+
+/* Very narrow players: the buttons are enough */
+@container (max-width: 360px) {
+  .summary {
+    display: none;
+  }
+  .bar {
+    padding-left: 4px;
+  }
+}
+
+@keyframes wpMeetingIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting,
+  .tile {
+    animation: none;
+    transition: none;
+  }
+}

@@ -18,6 +18,7 @@ import { CallVideo } from "./videoStreams";
 import { CallPanel } from "./CallPanel";
 import { CallControl } from "./CallControl";
 import type { Room } from "../hooks/useRoom";
+import { RoomUiProvider } from "../ui/RoomUi";
 
 const ME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const BOB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -102,7 +103,7 @@ function wrap(node: React.ReactNode, role: "owner" | "guest" = "owner") {
           roomAccessLost: () => {},
         }}
       >
-        {node}
+        <RoomUiProvider>{node}</RoomUiProvider>
       </AuthContext.Provider>
     </MantineProvider>
   );
