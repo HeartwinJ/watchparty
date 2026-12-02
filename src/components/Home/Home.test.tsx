@@ -200,10 +200,18 @@ describe("starting a room", () => {
 
   it("Try chips fill in example links", () => {
     renderHome();
+    fireEvent.click(screen.getByRole("button", { name: "HLS" }));
+    expect((pasteInput() as HTMLInputElement).value).toMatch(/\.m3u8/);
+  });
+
+  it("the YouTube Try chip starts a room playing a certain song right away", async () => {
+    renderHome();
     fireEvent.click(screen.getByRole("button", { name: "YouTube" }));
-    expect((pasteInput() as HTMLInputElement).value).toMatch(
-      /youtube\.com|youtu\.be/,
-    );
+    await waitFor(() => expect(createCalls()).toHaveLength(1));
+    expect(JSON.parse(createCalls()[0][1]!.body as string)).toEqual({
+      video: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    });
+    expect((pasteInput() as HTMLInputElement).value).toBe("");
   });
 
   it("the menu starts a room and logs out", async () => {

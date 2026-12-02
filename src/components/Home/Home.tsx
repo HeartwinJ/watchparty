@@ -29,8 +29,11 @@ import { RoomRow } from "./RoomRow";
 import { showYourRooms } from "../../utils/myRooms";
 import styles from "./Home.module.css";
 
+/** Easter egg: the YouTube "Try" chip doesn't fill in its link, it starts a room playing this right away */
+export const RICK_ROLL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
 const TRY_LINKS = [
-  { label: "YouTube", url: examples.find((e) => e.type === "youtube")?.url },
+  { label: "YouTube", url: RICK_ROLL },
   { label: "HLS", url: examples.find((e) => e.url.includes(".m3u8"))?.url },
   { label: "WebM", url: examples.find((e) => e.url.endsWith(".webm"))?.url },
   { label: "DASH", url: examples.find((e) => e.url.includes(".mpd"))?.url },
@@ -184,6 +187,10 @@ export const Home = () => {
                   key={t.label}
                   type="button"
                   onClick={() => {
+                    if (t.url === RICK_ROLL) {
+                      void start(RICK_ROLL);
+                      return;
+                    }
                     setLink(t.url);
                     setLinkError(null);
                   }}
