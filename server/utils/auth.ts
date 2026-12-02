@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import type {
   Express,
   NextFunction,
@@ -9,51 +10,201 @@ import type {
 import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
-  checkPassword,
   createRateLimiter,
   parseCookies,
   signSession,
   verifySession,
 } from "./session.ts";
 import { deriveGuestKey } from "./guestToken.ts";
+import { getDummyHash, hashPassword, verifyPassword } from "./passwords.ts";
+import {
+  PLATFORM_OWNER_ID,
+  getUserById,
+  getUserByUsername,
+  inviteState,
+  isValidNewPassword,
+  normalizeUsername,
+  redeemInvite,
+  seedPlatformOwner,
+  USERNAME_RE,
+  type Account,
+} from "./users.ts";
+
+export type { Account };
+
+/** Everyone is this account while ADMIN_PASSWORD is blank ("open mode") */
+export const openModeOwner = (username: string): Account => ({
+  id: PLATFORM_OWNER_ID,
+  username: username || "owner",
+  platformOwner: true,
+});
 
 /**
- * Instance password auth. With no password configured, everything is open.
+ * Startup checks of the auth settings: `errors` stop the server, `warnings` are logged. APP_PASSWORD (the old
+ * instance password) without ADMIN_PASSWORD is an error, so an upgrade never silently turns into an open instance.
+ */
+export function authConfigProblems(config: {
+  ADMIN_USERNAME?: unknown;
+  ADMIN_PASSWORD?: unknown;
+  APP_PASSWORD?: unknown;
+  SESSION_SECRET?: unknown;
+}): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (config.APP_PASSWORD && !config.ADMIN_PASSWORD) {
+    errors.push(
+      "[auth] APP_PASSWORD is no longer used: set ADMIN_USERNAME and ADMIN_PASSWORD instead (see DEPLOY.md)",
+    );
+  } else if (config.APP_PASSWORD) {
+    warnings.push(
+      "[auth] APP_PASSWORD is no longer used and can be removed (ADMIN_PASSWORD is set)",
+    );
+  }
+  if (!config.ADMIN_PASSWORD) {
+    warnings.push(
+      "[auth] ADMIN_PASSWORD is not set: authentication is DISABLED and anyone who can reach this server is the platform owner",
+    );
+  } else {
+    if (!USERNAME_RE.test(String(config.ADMIN_USERNAME ?? ""))) {
+      errors.push(
+        "[auth] ADMIN_USERNAME must be 3–32 characters: letters, digits, _ . -",
+      );
+    }
+    if (!config.SESSION_SECRET) {
+      warnings.push(
+        "[auth] SESSION_SECRET is not set: using a random secret, so sessions reset when the server restarts",
+      );
+    }
+  }
+  return { errors, warnings };
+}
+
+/**
+ * Accounts and sessions. With ADMIN_PASSWORD blank everything is open and everyone is the platform owner.
+ * Otherwise the platform owner is seeded from ADMIN_USERNAME / ADMIN_PASSWORD (see seedPlatformOwner) and members
+ * come from invites (POST /invites/:token/accept).
  */
 export function createAuth(opts: {
-  password: string;
+  db: DatabaseSync;
+  adminUsername: string;
+  adminPassword: string;
   sessionSecret: string;
   loginMax?: number;
   loginWindowMs?: number;
+  now?: () => number;
 }) {
-  const authRequired = Boolean(opts.password);
+  const { db } = opts;
+  const now = opts.now ?? Date.now;
+  const authRequired = Boolean(opts.adminPassword);
   const secret = opts.sessionSecret || crypto.randomBytes(32).toString("hex");
   // Room guest grants are signed with a separate key derived from the same secret (utils/guestToken.ts)
   const guestKey = deriveGuestKey(secret);
-  const limiter = createRateLimiter({
-    max: opts.loginMax ?? 10,
-    windowMs: opts.loginWindowMs ?? 10 * 60 * 1000,
-  });
+  const windowMs = opts.loginWindowMs ?? 10 * 60 * 1000;
+  const limiter = createRateLimiter({ max: opts.loginMax ?? 10, windowMs });
+  // Wrong/unknown invite tokens per IP
+  const inviteLimiter = createRateLimiter({ max: 20, windowMs });
+  const openOwner = openModeOwner(opts.adminUsername);
 
-  const isAuthenticated = (cookieHeader: string | undefined) =>
-    !authRequired ||
-    verifySession(secret, parseCookies(cookieHeader)[SESSION_COOKIE]);
+  if (authRequired) {
+    const seeded = seedPlatformOwner(db, {
+      username: opts.adminUsername,
+      password: opts.adminPassword,
+    });
+    if (seeded === "username_taken") {
+      console.warn(
+        "[auth] ADMIN_USERNAME %s already belongs to a member: the platform owner keeps its old username",
+        opts.adminUsername,
+      );
+    }
+  }
 
-  const requireAuth: RequestHandler = (
+  /** The signed-in account for a request/socket cookie header, or null. Checks disabled and the session epoch. */
+  const getUser = (cookieHeader: string | undefined): Account | null => {
+    if (!authRequired) {
+      return openOwner;
+    }
+    const claims = verifySession(
+      secret,
+      parseCookies(cookieHeader)[SESSION_COOKIE],
+      now(),
+    );
+    if (!claims) {
+      return null;
+    }
+    const user = getUserById(db, claims.userId);
+    if (!user || user.disabled || user.sessionEpoch !== claims.epoch) {
+      return null;
+    }
+    return {
+      id: user.id,
+      username: user.username,
+      platformOwner: user.platformOwner,
+    };
+  };
+
+  const guard =
+    (allow: (user: Account) => boolean, status = 403): RequestHandler =>
+    (req: Request, res: Response, next: NextFunction) => {
+      const user = getUser(req.headers.cookie);
+      if (!user) {
+        res.status(401).json({ error: "unauthorized" });
+        return;
+      }
+      if (!allow(user)) {
+        res.status(status).json({ error: "forbidden" });
+        return;
+      }
+      res.locals.user = user;
+      next();
+    };
+  /** Any signed-in account (sets res.locals.user) */
+  const requireAccount = guard(() => true);
+  /** The platform owner only (sets res.locals.user) */
+  const requirePlatformOwner = guard((u) => u.platformOwner);
+
+  const setSessionCookie = (
     req: Request,
     res: Response,
-    next: NextFunction,
+    user: { id: string; sessionEpoch: number },
   ) => {
-    if (isAuthenticated(req.headers.cookie)) {
-      next();
-      return;
+    res.cookie(
+      SESSION_COOKIE,
+      signSession(secret, { userId: user.id, epoch: user.sessionEpoch }, now()),
+      {
+        httpOnly: true,
+        sameSite: "lax",
+        // req.secure honors X-Forwarded-Proto from a trusted proxy (cloudflared)
+        secure: req.secure,
+        maxAge: SESSION_TTL_MS,
+        path: "/",
+      },
+    );
+  };
+
+  /** Answers 429 with the wait when `key` is over the limit; returns whether the request may go on */
+  const checkLimit = (
+    l: ReturnType<typeof createRateLimiter>,
+    key: string,
+    res: Response,
+    record: boolean,
+  ) => {
+    const t = now();
+    const wait = record
+      ? l.hit(key, t)
+        ? 0
+        : Math.max(1, l.retryAfterSec(key, t))
+      : l.blockedSec(key, t);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(wait));
+      res.status(429).json({ error: "rate_limited", retryAfter: wait });
+      return false;
     }
-    res.status(401).json({ error: "unauthorized" });
+    return true;
   };
 
   /**
    * `guestRooms` (from roomAuth.ts) lists the rooms the request is a guest of, so GET /session can say
-   * "owner" (`authenticated`), "guest of these rooms", or neither.
+   * "signed in", "guest of these rooms", or neither.
    */
   const register = (
     app: Express,
@@ -61,38 +212,42 @@ export function createAuth(opts: {
   ) => {
     app.get("/session", (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      const authenticated = isAuthenticated(req.headers.cookie);
+      const user = getUser(req.headers.cookie);
       res.json({
-        authenticated,
+        authenticated: Boolean(user),
         authRequired,
+        user,
         guestRooms:
-          authenticated || !extra.guestRooms
-            ? []
-            : extra.guestRooms(req.headers.cookie),
+          user || !extra.guestRooms ? [] : extra.guestRooms(req.headers.cookie),
       });
     });
 
-    app.post("/login", (req, res) => {
-      const key = req.ip ?? "unknown";
-      if (!limiter.hit(key)) {
-        // The login form shows a countdown from this
-        const retryAfter = Math.max(1, limiter.retryAfterSec(key));
-        res.setHeader("Retry-After", String(retryAfter));
-        res.status(429).json({ error: "rate_limited", retryAfter });
+    app.post("/login", async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      if (!checkLimit(limiter, req.ip ?? "unknown", res, true)) {
         return;
       }
-      if (authRequired && !checkPassword(req.body?.password, opts.password)) {
-        res.status(401).json({ error: "invalid_password" });
+      if (!authRequired) {
+        res.status(204).end();
         return;
       }
-      res.cookie(SESSION_COOKIE, signSession(secret), {
-        httpOnly: true,
-        sameSite: "lax",
-        // req.secure honors X-Forwarded-Proto from a trusted proxy (cloudflared)
-        secure: req.secure,
-        maxAge: SESSION_TTL_MS,
-        path: "/",
-      });
+      const username = normalizeUsername(req.body?.username);
+      const user = username ? getUserByUsername(db, username) : undefined;
+      // Always run scrypt, so unknown usernames take as long as wrong passwords
+      const ok = await verifyPassword(
+        req.body?.password,
+        user?.passwordHash ?? getDummyHash(),
+      );
+      if (!user || !ok) {
+        res.status(401).json({ error: "invalid_credentials" });
+        return;
+      }
+      if (user.disabled) {
+        // Only said to someone who knows the password
+        res.status(403).json({ error: "account_disabled" });
+        return;
+      }
+      setSessionCookie(req, res, user);
       res.status(204).end();
     });
 
@@ -105,7 +260,88 @@ export function createAuth(opts: {
       });
       res.status(204).end();
     });
+
+    // The invite page: is this link still good?
+    app.get("/invites/:token", (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const ipKey = req.ip ?? "unknown";
+      if (!checkLimit(inviteLimiter, ipKey, res, false)) {
+        return;
+      }
+      const { state, expiresAt } = inviteState(db, req.params.token, now());
+      if (state === "valid") {
+        res.json({ valid: true, expiresAt });
+        return;
+      }
+      if (state === "not_found") {
+        inviteLimiter.hit(ipKey, now());
+      }
+      res
+        .status(state === "not_found" ? 404 : 410)
+        .json({ error: `invite_${state}` });
+    });
+
+    // Create the account for an invite and sign it in
+    app.post("/invites/:token/accept", async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const ipKey = req.ip ?? "unknown";
+      if (!checkLimit(inviteLimiter, ipKey, res, false)) {
+        return;
+      }
+      if (!authRequired) {
+        res.status(409).json({ error: "open_mode" });
+        return;
+      }
+      const username = normalizeUsername(req.body?.username);
+      if (!username) {
+        res.status(400).json({ error: "invalid_username" });
+        return;
+      }
+      const password: unknown = req.body?.password;
+      if (!isValidNewPassword(password)) {
+        res.status(400).json({ error: "invalid_password" });
+        return;
+      }
+      if (inviteState(db, req.params.token, now()).state === "not_found") {
+        inviteLimiter.hit(ipKey, now());
+        res.status(404).json({ error: "invite_not_found" });
+        return;
+      }
+      const passwordHash = await hashPassword(password);
+      // Synchronous from here: the invite is checked and used in one transaction
+      const result = redeemInvite(
+        db,
+        req.params.token,
+        { username, passwordHash },
+        now(),
+      );
+      if (!result.ok) {
+        const status =
+          result.error === "username_taken"
+            ? 409
+            : result.error === "invite_not_found"
+              ? 404
+              : 410;
+        res.status(status).json({ error: result.error });
+        return;
+      }
+      setSessionCookie(req, res, result.user);
+      res.json({
+        user: {
+          id: result.user.id,
+          username: result.user.username,
+          platformOwner: false,
+        },
+      });
+    });
   };
 
-  return { authRequired, isAuthenticated, requireAuth, register, guestKey };
+  return {
+    authRequired,
+    getUser,
+    requireAccount,
+    requirePlatformOwner,
+    register,
+    guestKey,
+  };
 }

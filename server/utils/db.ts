@@ -49,6 +49,28 @@ const MIGRATIONS: string[] = [
   CREATE INDEX history_updatedAt ON history (updatedAt);`,
   // 4: subtitle time scale (frame-rate drift): shown time = original × scale + offset
   `ALTER TABLE subtitle_offsets ADD COLUMN scale REAL NOT NULL DEFAULT 1;`,
+  // 5: accounts (utils/users.ts): users (the platform owner has the fixed id 'owner'), single-use invites (only
+  // a hash of the token is stored) and each room's host. Rooms from before accounts belong to the platform owner.
+  `CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    passwordHash TEXT NOT NULL,
+    platformOwner INTEGER NOT NULL DEFAULT 0,
+    disabled INTEGER NOT NULL DEFAULT 0,
+    sessionEpoch INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+  );
+  CREATE TABLE invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tokenHash TEXT NOT NULL UNIQUE,
+    createdBy TEXT,
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL,
+    usedAt INTEGER,
+    usedBy TEXT
+  );
+  ALTER TABLE rooms ADD COLUMN hostUserId TEXT NOT NULL DEFAULT 'owner';
+  CREATE INDEX rooms_hostUserId ON rooms (hostUserId);`,
 ];
 
 export function migrate(db: DatabaseSync) {
@@ -92,6 +114,7 @@ export interface RoomRow {
   data: string | null;
   lastUpdateTime: number;
   createdAt: number;
+  hostUserId: string;
 }
 
 export function getRoom(db: DatabaseSync, roomId: string): RoomRow | undefined {
@@ -99,31 +122,56 @@ export function getRoom(db: DatabaseSync, roomId: string): RoomRow | undefined {
     RoomRow | undefined;
 }
 
-/** Reserve a room ID. Returns false if it already exists. */
+/** The platform owner's account id (fixed, so rooms made in open mode belong to the owner once accounts are on) */
+export const PLATFORM_OWNER_ID = "owner";
+
+/** Reserve a room ID for its host. Returns false if it already exists. */
 export function insertRoom(
   db: DatabaseSync,
   roomId: string,
   now = Date.now(),
+  hostUserId = PLATFORM_OWNER_ID,
 ): boolean {
   const result = db
     .prepare(
-      "INSERT OR IGNORE INTO rooms (roomId, data, lastUpdateTime, createdAt) VALUES (?, NULL, ?, ?)",
+      "INSERT OR IGNORE INTO rooms (roomId, data, lastUpdateTime, createdAt, hostUserId) VALUES (?, NULL, ?, ?, ?)",
     )
-    .run(roomId, now, now);
+    .run(roomId, now, now, hostUserId);
   return Number(result.changes) > 0;
 }
 
-/** Insert or update a room's serialized state. */
+/** Insert or update a room's serialized state (and its host, kept in a column so counting rooms is cheap). */
 export function saveRoomData(
   db: DatabaseSync,
   roomId: string,
   data: string,
   lastUpdateTime: number,
+  hostUserId = PLATFORM_OWNER_ID,
 ) {
   db.prepare(
-    `INSERT INTO rooms (roomId, data, lastUpdateTime, createdAt) VALUES (?, ?, ?, ?)
-     ON CONFLICT(roomId) DO UPDATE SET data = excluded.data, lastUpdateTime = excluded.lastUpdateTime`,
-  ).run(roomId, data, lastUpdateTime, lastUpdateTime);
+    `INSERT INTO rooms (roomId, data, lastUpdateTime, createdAt, hostUserId) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(roomId) DO UPDATE SET data = excluded.data, lastUpdateTime = excluded.lastUpdateTime,
+       hostUserId = excluded.hostUserId`,
+  ).run(roomId, data, lastUpdateTime, lastUpdateTime, hostUserId);
+}
+
+/** How many rooms an account hosts (the room limit) */
+export function countHostedRooms(db: DatabaseSync, hostUserId: string): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM rooms WHERE hostUserId = ?")
+    .get(hostUserId) as { n: number };
+  return Number(row.n);
+}
+
+/** A room's host account id, or undefined for an unknown room */
+export function getRoomHost(
+  db: DatabaseSync,
+  roomId: string,
+): string | undefined {
+  const row = db
+    .prepare("SELECT hostUserId FROM rooms WHERE roomId = ?")
+    .get(roomId) as { hostUserId: string } | undefined;
+  return row?.hostUserId;
 }
 
 /**

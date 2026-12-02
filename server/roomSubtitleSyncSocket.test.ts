@@ -16,7 +16,7 @@ async function setup() {
   const io = new Server(server, { transports: ["websocket"] });
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
-      s.data.owner = true;
+      s.data.platformOwner = true;
       next();
     }),
   );

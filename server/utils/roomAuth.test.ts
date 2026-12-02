@@ -4,6 +4,9 @@ import express from "express";
 import { afterEach, describe, expect, it } from "vitest";
 import { RoomAccess } from "../roomAccess.ts";
 import { createAuth } from "./auth.ts";
+import { openDatabase } from "./db.ts";
+import { createInvite, redeemInvite } from "./users.ts";
+import { hashPasswordSync } from "./passwords.ts";
 import {
   GUEST_COOKIE,
   GUEST_TTL_MS,
@@ -21,8 +24,11 @@ afterEach(() => {
 async function setup(
   opts: { password?: string; joinMax?: number; roomJoinMax?: number } = {},
 ) {
+  const db = openDatabase(":memory:");
   const auth = createAuth({
-    password: opts.password ?? "instance-pw",
+    db,
+    adminUsername: "admin",
+    adminPassword: opts.password ?? "instance-pw",
     sessionSecret: "test-secret",
   });
   const rooms = new Map<string, { access: RoomAccess; title: string }>();
@@ -51,7 +57,7 @@ async function setup(
   app.get("/member", roomAuth.requireMember, (_req, res) => {
     res.json({ ok: true });
   });
-  app.get("/owner", roomAuth.requireOwner, (_req, res) => {
+  app.get("/owner", roomAuth.requireAccount, (_req, res) => {
     res.json({ ok: true });
   });
   const server = http.createServer(app);
@@ -91,13 +97,28 @@ async function setup(
       body: password === undefined ? {} : { password },
     });
   const cookieOf = (setCookie: string) => setCookie.split(";")[0];
-  const ownerCookie = async () => {
+  const loginCookie = async (username: string, password: string) => {
     const resp = await fetch(base + "/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "instance-pw" }),
+      body: JSON.stringify({ username, password }),
     });
     return cookieOf(resp.headers.get("set-cookie") ?? "");
+  };
+  const ownerCookie = () => loginCookie("admin", "instance-pw");
+  /** A member account (from an invite), signed in */
+  const memberCookie = async (username = "sam") => {
+    const { token } = createInvite(db, "owner", now);
+    const r = redeemInvite(
+      db,
+      token,
+      { username, passwordHash: hashPasswordSync("member-pw") },
+      now,
+    );
+    return {
+      cookie: await loginCookie(username, "member-pw"),
+      id: r.ok ? r.user.id : "",
+    };
   };
   return {
     auth,
@@ -107,6 +128,7 @@ async function setup(
     join,
     cookieOf,
     ownerCookie,
+    memberCookie,
     tick: (ms: number) => (now += ms),
     now: () => now,
   };
@@ -225,12 +247,56 @@ describe("POST /rooms/:roomId/join", () => {
     expect((await t.join("guess-three-x")).status).toBe(429);
   });
 
-  it("owners don't need a guest cookie", async () => {
+  it("accounts don't need the room password or a guest cookie", async () => {
     const t = await setup();
     const cookie = await t.ownerCookie();
     const resp = await t.join("locked-room-here", undefined, { cookie });
     expect(resp.status).toBe(200);
     expect(resp.setCookie).toBe("");
+    const member = await t.memberCookie();
+    const m = await t.join("locked-room-here", undefined, {
+      cookie: member.cookie,
+    });
+    expect(m.status).toBe(200);
+    expect(m.setCookie).toBe("");
+  });
+
+  it("a kicked member is refused until the password changes; the platform owner never is", async () => {
+    const t = await setup();
+    const member = await t.memberCookie();
+    const room = t.rooms.get("/locked-room-here")!;
+    expect(t.roomAuth.admitSocket(member.cookie, "/locked-room-here")).toEqual({
+      kind: "account",
+      userId: member.id,
+      platformOwner: false,
+    });
+    room.access.revokeUser(member.id);
+    const kicked = await t.join("locked-room-here", undefined, {
+      cookie: member.cookie,
+    });
+    expect(kicked.status).toBe(403);
+    expect(kicked.body).toEqual({ error: "kicked" });
+    expect(t.roomAuth.admitSocket(member.cookie, "/locked-room-here")).toEqual({
+      kind: "kicked",
+    });
+    // Other rooms are fine
+    expect(
+      t.roomAuth.admitSocket(member.cookie, "/open-room-here"),
+    ).toMatchObject({ kind: "account" });
+    // A revoked platform owner (can't happen through the UI) still gets in
+    room.access.revokeUser("owner");
+    const owner = await t.ownerCookie();
+    expect(t.roomAuth.admitSocket(owner, "/locked-room-here")).toMatchObject({
+      kind: "account",
+      platformOwner: true,
+    });
+    expect(
+      (await t.join("locked-room-here", undefined, { cookie: owner })).status,
+    ).toBe(200);
+    room.access.apply({ action: "set", password: "new-password" });
+    expect(
+      t.roomAuth.admitSocket(member.cookie, "/locked-room-here"),
+    ).toMatchObject({ kind: "account" });
   });
 
   it("keeps grants for other rooms in the same cookie", async () => {
@@ -243,6 +309,7 @@ describe("POST /rooms/:roomId/join", () => {
     expect(session.body).toEqual({
       authenticated: false,
       authRequired: true,
+      user: null,
       guestRooms: expect.arrayContaining([
         "open-room-here",
         "locked-room-here",
@@ -293,7 +360,7 @@ describe("POST /rooms/:roomId/join", () => {
     // Other guests of the open room are unaffected
     const other = t.cookieOf((await t.join("open-room-here")).setCookie);
     expect(t.roomAuth.admitSocket(other, "/open-room-here")).toEqual({
-      owner: false,
+      kind: "guest",
       guestId: expect.any(String),
     });
     // Turning the password on starts a new epoch: the kicked guest can join with it
@@ -305,12 +372,12 @@ describe("POST /rooms/:roomId/join", () => {
     expect(back.status).toBe(200);
     expect(
       t.roomAuth.admitSocket(t.cookieOf(back.setCookie), "/open-room-here"),
-    ).toEqual({ owner: false, guestId: expect.any(String) });
+    ).toEqual({ kind: "guest", guestId: expect.any(String) });
   });
 });
 
 describe("guest access to the APIs", () => {
-  it("member routes accept owners and valid guests; owner routes only owners", async () => {
+  it("member routes accept accounts and valid guests; account routes only accounts", async () => {
     const t = await setup();
     expect((await t.call("GET", "/member")).status).toBe(401);
     expect((await t.call("GET", "/owner")).status).toBe(401);
@@ -325,8 +392,13 @@ describe("guest access to the APIs", () => {
     expect((await t.call("GET", "/session", { cookie: guest })).body).toEqual({
       authenticated: false,
       authRequired: true,
+      user: null,
       guestRooms: ["locked-room-here"],
     });
+    const member = await t.memberCookie();
+    expect(
+      (await t.call("GET", "/owner", { cookie: member.cookie })).status,
+    ).toBe(200);
 
     const owner = await t.ownerCookie();
     expect((await t.call("GET", "/member", { cookie: owner })).status).toBe(
@@ -398,7 +470,12 @@ describe("guest access to the APIs", () => {
 
   it("a forged guest cookie is rejected", async () => {
     const t = await setup();
-    const other = createAuth({ password: "x", sessionSecret: "other-secret" });
+    const other = createAuth({
+      db: openDatabase(":memory:"),
+      adminUsername: "admin",
+      adminPassword: "x",
+      sessionSecret: "other-secret",
+    });
     const token = signGuestGrants(other.guestKey, [
       {
         roomId: "/locked-room-here",
@@ -417,11 +494,13 @@ describe("guest access to the APIs", () => {
 });
 
 describe("admitSocket", () => {
-  it("admits owners and valid guests of that room (also when it's open); refuses the rest", async () => {
+  it("admits accounts and valid guests of that room (also when it's open); refuses the rest", async () => {
     const t = await setup();
     const owner = await t.ownerCookie();
     expect(t.roomAuth.admitSocket(owner, "/locked-room-here")).toEqual({
-      owner: true,
+      kind: "account",
+      userId: "owner",
+      platformOwner: true,
     });
     expect(t.roomAuth.admitSocket(undefined, "/locked-room-here")).toBeNull();
     // No grant: refused even while the password is off (the join screen gets one without a password)
@@ -432,7 +511,7 @@ describe("admitSocket", () => {
       (await t.join("locked-room-here", "otter-maple-42")).setCookie,
     );
     const admitted = t.roomAuth.admitSocket(guest, "/locked-room-here");
-    expect(admitted).toEqual({ owner: false, guestId: expect.any(String) });
+    expect(admitted).toEqual({ kind: "guest", guestId: expect.any(String) });
     // A guest of one room isn't a guest of another
     const third = RoomAccess.create(() => "third-pass-03");
     t.rooms.set("/third-room-x", { access: third, title: "" });
@@ -441,17 +520,27 @@ describe("admitSocket", () => {
     // Kicked from an open room: refused while the grant is revoked
     const openGuest = t.cookieOf((await t.join("open-room-here")).setCookie);
     const admittedOpen = t.roomAuth.admitSocket(openGuest, "/open-room-here");
-    expect(admittedOpen).toEqual({ owner: false, guestId: expect.any(String) });
+    expect(admittedOpen).toEqual({
+      kind: "guest",
+      guestId: expect.any(String),
+    });
     t.rooms
       .get("/open-room-here")!
       .access.revoke((admittedOpen as { guestId: string }).guestId);
     expect(t.roomAuth.admitSocket(openGuest, "/open-room-here")).toBeNull();
   });
 
-  it("everyone is an owner while auth is disabled", async () => {
+  it("everyone is the platform owner while auth is disabled", async () => {
     const t = await setup({ password: "" });
     expect(t.roomAuth.admitSocket(undefined, "/locked-room-here")).toEqual({
-      owner: true,
+      kind: "account",
+      userId: "owner",
+      platformOwner: true,
+    });
+    expect(t.roomAuth.getUser(undefined)).toEqual({
+      id: "owner",
+      username: "admin",
+      platformOwner: true,
     });
     expect((await t.call("GET", "/member")).status).toBe(200);
     expect((await t.call("GET", "/rooms/locked-room-here/info")).body).toEqual({

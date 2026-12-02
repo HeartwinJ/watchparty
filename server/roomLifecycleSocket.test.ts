@@ -31,7 +31,7 @@ async function setup() {
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
       const id = String(s.handshake.query.clientId);
-      s.data.owner = !id.startsWith("0");
+      s.data.platformOwner = !id.startsWith("0");
       next();
     }),
   );
@@ -169,7 +169,7 @@ describe("Room lifecycle", () => {
     const { socket: guest } = await t.join({ guest: true });
     const err = next<string>(guest, "errorMessage");
     guest.emit("CMD:deleteRoom");
-    expect(await err).toMatch(/owner/);
+    expect(await err).toMatch(/host/);
     await settle();
     expect(getRoom(t.db, "/" + ROOM)).toBeDefined();
     expect(t.deleted).toEqual([]);

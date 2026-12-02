@@ -64,13 +64,17 @@ describe("guest grant tokens", () => {
     expect(verifyGuestGrants(key, token, 1000)).toEqual([]);
   });
 
-  it("can't be confused with an owner session (separate key and format)", () => {
+  it("can't be confused with an account session (separate key and format)", () => {
     const secret = "shared-secret";
     const guestKey = deriveGuestKey(secret);
     const guestToken = signGuestGrants(guestKey, [grant()]);
-    expect(verifySession(secret, guestToken, 1000)).toBe(false);
+    expect(verifySession(secret, guestToken, 1000)).toBeNull();
     expect(
-      verifyGuestGrants(guestKey, signSession(secret, 1000), 1000),
+      verifyGuestGrants(
+        guestKey,
+        signSession(secret, { userId: "owner", epoch: 0 }, 1000),
+        1000,
+      ),
     ).toEqual([]);
     // The derived key isn't the secret itself
     expect(guestKey.equals(Buffer.from(secret))).toBe(false);

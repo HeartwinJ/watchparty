@@ -310,14 +310,29 @@ const toItem = (row: HistoryRow): HistoryItem => ({
   group: row.groupKey,
 });
 
-/** Newest first, without URLs or metadata (safe to send to the Home page) */
-export function listHistory(db: DatabaseSync, limit = 50): HistoryItem[] {
-  const rows = db
-    .prepare(
-      `SELECT id, roomId, itemKey, groupKey, kind, title, subtitle, poster, position, duration, finished, updatedAt
-       FROM history ORDER BY updatedAt DESC, id DESC LIMIT ?`,
-    )
-    .all(limit) as unknown as HistoryRow[];
+/**
+ * Newest first, without URLs or metadata (safe to send to the Home page). With `hostUserId`, only the history of
+ * rooms that account hosts.
+ */
+export function listHistory(
+  db: DatabaseSync,
+  limit = 50,
+  hostUserId: string | null = null,
+): HistoryItem[] {
+  const columns = `h.id, h.roomId, h.itemKey, h.groupKey, h.kind, h.title, h.subtitle, h.poster, h.position,
+    h.duration, h.finished, h.updatedAt`;
+  const rows = (hostUserId === null
+    ? db
+        .prepare(
+          `SELECT ${columns} FROM history h ORDER BY h.updatedAt DESC, h.id DESC LIMIT ?`,
+        )
+        .all(limit)
+    : db
+        .prepare(
+          `SELECT ${columns} FROM history h JOIN rooms r ON r.roomId = h.roomId
+             WHERE r.hostUserId = ? ORDER BY h.updatedAt DESC, h.id DESC LIMIT ?`,
+        )
+        .all(hostUserId, limit)) as unknown as HistoryRow[];
   return rows.map(toItem);
 }
 

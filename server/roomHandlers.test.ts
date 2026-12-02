@@ -34,8 +34,8 @@ beforeEach(async () => {
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
       const id = String(s.handshake.query.clientId);
-      s.data.owner = !id.startsWith("0");
-      if (!s.data.owner && s.handshake.query.guestId) {
+      s.data.platformOwner = !id.startsWith("0");
+      if (!s.data.platformOwner && s.handshake.query.guestId) {
         s.data.guestId = String(s.handshake.query.guestId);
       }
       next();
@@ -664,7 +664,7 @@ describe("owner tools", () => {
     guest.socket.emit("CMD:deleteRoom");
     await barrier(guest.socket);
     await vi.waitFor(() => expect(errors).toHaveLength(3));
-    expect(errors[0]).toBe("Only the room's owner can do that.");
+    expect(errors[0]).toBe("Only the room's host can do that.");
   });
 
   it("kicks a guest from every tab and revokes their grant", async () => {

@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Server } from "socket.io";
 import {
+  countHostedRooms,
   getRoom,
+  getRoomHost,
   getSubtitle,
   deleteRoomData,
   getSubtitleTiming,
@@ -31,6 +33,31 @@ describe("db", () => {
     expect(user_version).toBeGreaterThan(0);
     // Running again is a no-op
     expect(migrate(db)).toBe(user_version);
+    db.close();
+  });
+
+  it("gives rooms from before accounts to the platform owner, and counts hosted rooms", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    // Up to migration 4, then a room saved by the old code
+    db.exec("PRAGMA user_version = 0");
+    const all = migrate(db);
+    db.exec("DROP INDEX rooms_hostUserId");
+    db.exec("ALTER TABLE rooms DROP COLUMN hostUserId");
+    db.exec("DROP TABLE users");
+    db.exec("DROP TABLE invites");
+    db.exec("PRAGMA user_version = 4");
+    db.prepare(
+      "INSERT INTO rooms (roomId, data, lastUpdateTime, createdAt) VALUES ('/old', '{}', 1, 1)",
+    ).run();
+    expect(migrate(db)).toBe(all);
+    expect(getRoom(db, "/old")!.hostUserId).toBe("owner");
+    expect(getRoomHost(db, "/old")).toBe("owner");
+    expect(getRoomHost(db, "/missing")).toBeUndefined();
+    insertRoom(db, "/sams", 2, "sam");
+    saveRoomData(db, "/sams-2", "{}", 2, "sam");
+    expect(countHostedRooms(db, "sam")).toBe(2);
+    expect(countHostedRooms(db, "owner")).toBe(1);
     db.close();
   });
 

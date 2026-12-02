@@ -16,6 +16,7 @@ import {
   signGuestGrants,
 } from "./utils/guestToken.ts";
 import { SESSION_COOKIE, signSession } from "./utils/session.ts";
+import { insertUser } from "./utils/users.ts";
 
 const SECRET = "socket-test-secret";
 const ROOM = "/movie-night-room";
@@ -26,7 +27,12 @@ async function setup() {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;
   const db = openDatabase(":memory:");
-  const auth = createAuth({ password: "instance-pw", sessionSecret: SECRET });
+  const auth = createAuth({
+    db,
+    adminUsername: "admin",
+    adminPassword: "instance-pw",
+    sessionSecret: SECRET,
+  });
   const rooms = new Map<string, Room>();
   const roomAuth = createRoomAuth({
     auth,
@@ -41,7 +47,16 @@ async function setup() {
   const room = new Room(io, db, ROOM);
   rooms.set(ROOM, room);
 
-  const ownerCookie = `${SESSION_COOKIE}=${signSession(SECRET)}`;
+  const ownerCookie = `${SESSION_COOKIE}=${signSession(SECRET, { userId: "owner", epoch: 0 })}`;
+  /** A member account and its session cookie */
+  const member = (username: string) => {
+    const id = "m-" + username;
+    insertUser(db, { id, username, passwordHash: "x" });
+    return {
+      id,
+      cookie: `${SESSION_COOKIE}=${signSession(SECRET, { userId: id, epoch: 0 })}`,
+    };
+  };
   const guestCookie = (guestId = newGuestId(), epoch = room.access.epoch) => ({
     guestId,
     cookie: `${GUEST_COOKIE}=${signGuestGrants(auth.guestKey, [
@@ -86,6 +101,7 @@ async function setup() {
     rooms,
     port,
     ownerCookie,
+    member,
     guestCookie,
     join,
     open,
@@ -117,7 +133,12 @@ describe("room namespace admission", () => {
     ).rejects.toThrow("unauthorized");
     // A guest cookie for another room
     const other = `${GUEST_COOKIE}=${signGuestGrants(
-      createAuth({ password: "x", sessionSecret: SECRET }).guestKey,
+      createAuth({
+        db: openDatabase(":memory:"),
+        adminUsername: "admin",
+        adminPassword: "x",
+        sessionSecret: SECRET,
+      }).guestKey,
       [
         {
           roomId: "/other-room-x",
@@ -221,7 +242,7 @@ describe("owner-only commands", () => {
     expect(owner.connected).toBe(true);
     expect(JSON.parse(t.room.serialize()).chat).toHaveLength(1);
     expect(errors).toHaveLength(5);
-    expect(errors[0]).toMatch(/owner/);
+    expect(errors[0]).toMatch(/host/);
   });
 
   it("guests can still play, pause, seek, chat and change the video", async () => {
@@ -397,7 +418,245 @@ describe("kicking", () => {
   });
 });
 
+const idOf = (s: ClientSocket) =>
+  (s.io.opts.query as { clientId: string }).clientId;
+
+/** Records the latest value of an event */
+function latest<T>(socket: ClientSocket, event: string) {
+  const box: { value?: T } = {};
+  socket.on(event, (v: T) => (box.value = v));
+  return box;
+}
+
+describe("hosts and room controls", () => {
+  afterEach(() => {
+    Room.hostPolicy = null;
+  });
+
+  it("only the host and the platform owner get room controls and the password", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const sam = t.member("sam");
+    const kim = t.member("kim");
+    t.room.hostUserId = sam.id;
+    const seen = new Map<
+      string,
+      { host?: RoomHostInfo; access?: RoomAccessInfo }
+    >();
+    const watch = (name: string) => (s: ClientSocket) => {
+      seen.set(name, {});
+      s.on("REC:roomHost", (v: RoomHostInfo) => (seen.get(name)!.host = v));
+      s.on(
+        "REC:roomAccess",
+        (v: RoomAccessInfo) => (seen.get(name)!.access = v),
+      );
+    };
+    const host = await t.join(sam.cookie, watch("host"));
+    const member = await t.join(kim.cookie, watch("member"));
+    const owner = await t.join(t.ownerCookie, watch("owner"));
+    const guest = await t.join(t.guestCookie().cookie, watch("guest"));
+    await settle();
+    const pw = t.room.access.password;
+    expect(seen.get("host")).toEqual({
+      host: { isHost: true, canControl: true },
+      access: { enabled: true, password: pw },
+    });
+    expect(seen.get("owner")).toEqual({
+      host: { isHost: false, canControl: true },
+      access: { enabled: true, password: pw },
+    });
+    for (const who of ["member", "guest"]) {
+      expect(seen.get(who)).toEqual({
+        host: { isHost: false, canControl: false },
+        access: { enabled: true },
+      });
+    }
+
+    // The roster marks accounts and the host
+    const rosterNext = next<User[]>(guest, "roster");
+    await t.join(t.guestCookie().cookie);
+    const users = await rosterNext;
+    const byId = new Map(users.map((u) => [u.id, u]));
+    expect(byId.get(idOf(host))).toMatchObject({
+      isAccount: true,
+      isHost: true,
+    });
+    expect(byId.get(idOf(member))).toMatchObject({
+      isAccount: true,
+      isHost: false,
+    });
+    expect(byId.get(idOf(owner))).toMatchObject({
+      isAccount: true,
+      isHost: false,
+    });
+    expect(byId.get(idOf(guest))).toMatchObject({
+      isAccount: false,
+      isHost: false,
+    });
+
+    // A member who isn't the host is refused like a guest
+    const errors: string[] = [];
+    member.on("errorMessage", (m: string) => errors.push(m));
+    member.emit("CMD:roomSettings", { title: "Mine now" });
+    member.emit("CMD:roomPassword", { action: "regenerate" });
+    member.emit("CMD:kickUser", { userToBeKicked: idOf(guest) });
+    member.emit("CMD:deleteRoom");
+    member.emit("CMD:transferHost", { clientId: idOf(member) });
+    await settle();
+    expect(errors).toEqual(Array(5).fill("Only the room's host can do that."));
+    expect(t.room.roomSettings.title).toBe("");
+    expect(t.room.access.password).toBe(pw);
+    expect(t.room.hostUserId).toBe(sam.id);
+
+    // The host and the platform owner can
+    const settings = next<RoomSettings>(member, "REC:roomSettings");
+    host.emit("CMD:roomSettings", { title: "Sam's room" });
+    expect((await settings).title).toBe("Sam's room");
+    const again = next<RoomSettings>(member, "REC:roomSettings");
+    owner.emit("CMD:roomSettings", { title: "Owner's room" });
+    expect((await again).title).toBe("Owner's room");
+  });
+
+  it("a new password disconnects anonymous guests but not accounts", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const kim = t.member("kim");
+    const owner = await t.join(t.ownerCookie);
+    const member = await t.join(kim.cookie);
+    const guest = await t.join(t.guestCookie().cookie);
+    const revoked = next(guest, "REC:accessRevoked");
+    owner.emit("CMD:roomPassword", { action: "regenerate" });
+    await revoked;
+    await settle();
+    expect(member.connected).toBe(true);
+  });
+
+  it("kicking a member keeps them out of this room (every tab) until the password changes", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const kim = t.member("kim");
+    const owner = await t.join(t.ownerCookie);
+    const tab1 = await t.join(kim.cookie);
+    const tab2 = await t.join(kim.cookie);
+    const kicked = [next(tab1, "kicked"), next(tab2, "kicked")];
+    owner.emit("CMD:kickUser", { userToBeKicked: idOf(tab1) });
+    await Promise.all(kicked);
+    expect(t.room.access.isUserRevoked(kim.id)).toBe(true);
+    await expect(t.join(kim.cookie)).rejects.toThrow("kicked");
+    // Persisted
+    expect(JSON.parse(getRoom(t.db, ROOM)!.data!).access.revoked).toEqual([
+      "user:" + kim.id,
+    ]);
+    const access = next<RoomAccessInfo>(owner, "REC:roomAccess");
+    owner.emit("CMD:roomPassword", { action: "regenerate" });
+    await access;
+    await t.join(kim.cookie);
+  });
+
+  it("the host can hand the room to a signed-in person, who then gets the controls and the password", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const sam = t.member("sam");
+    const kim = t.member("kim");
+    t.room.hostUserId = sam.id;
+    const host = await t.join(sam.cookie);
+    const target = await t.join(kim.cookie);
+    const guest = await t.join(t.guestCookie().cookie);
+    const errors: string[] = [];
+    host.on("errorMessage", (m: string) => errors.push(m));
+
+    // Only signed-in people who are in the room
+    host.emit("CMD:transferHost", { clientId: idOf(guest) });
+    host.emit("CMD:transferHost", { clientId: randomUUID() });
+    host.emit("CMD:transferHost", { clientId: idOf(host) });
+    host.emit("CMD:transferHost", null);
+    host.emit("CMD:transferHost", { clientId: 5 });
+    // Room.hostPolicy (app.ts: disabled accounts, the room limit)
+    Room.hostPolicy = (userId) =>
+      userId === kim.id
+        ? "They already host 3 rooms, the most a member can."
+        : null;
+    host.emit("CMD:transferHost", { clientId: idOf(target) });
+    await settle();
+    expect(errors).toEqual([
+      "Only someone who is signed in and in the room can become the host.",
+      "Only someone who is signed in and in the room can become the host.",
+      "They're already the host.",
+      "They already host 3 rooms, the most a member can.",
+    ]);
+    expect(t.room.hostUserId).toBe(sam.id);
+    Room.hostPolicy = null;
+
+    const oldHost = latest<RoomHostInfo>(host, "REC:roomHost");
+    const oldAccess = latest<RoomAccessInfo>(host, "REC:roomAccess");
+    const newHost = next<RoomHostInfo>(target, "REC:roomHost");
+    const newAccess = next<RoomAccessInfo>(target, "REC:roomAccess");
+    const chat = next<ChatMessage>(guest, "REC:chat");
+    host.emit("CMD:transferHost", { clientId: idOf(target) });
+    expect(await newHost).toEqual({ isHost: true, canControl: true });
+    expect(await newAccess).toEqual({
+      enabled: true,
+      password: t.room.access.password,
+    });
+    expect(await chat).toMatchObject({
+      id: idOf(host),
+      cmd: "hostTransfer",
+      msg: idOf(target),
+    });
+    await settle();
+    expect(oldHost.value).toEqual({ isHost: false, canControl: false });
+    expect(oldAccess.value).toEqual({ enabled: true });
+    expect(t.room.hostUserId).toBe(kim.id);
+    // Saved with the room and in the rooms.hostUserId column
+    const row = getRoom(t.db, ROOM)!;
+    expect(row.hostUserId).toBe(kim.id);
+    expect(JSON.parse(row.data!).hostUserId).toBe(kim.id);
+
+    // The old host lost the controls; the platform owner can still move it
+    host.emit("CMD:transferHost", { clientId: idOf(host) });
+    await settle();
+    expect(t.room.hostUserId).toBe(kim.id);
+    const owner = await t.join(t.ownerCookie);
+    const moved = next<ChatMessage>(guest, "REC:chat");
+    owner.emit("CMD:transferHost", { clientId: idOf(host) });
+    expect((await moved).cmd).toBe("hostTransfer");
+    expect(t.room.hostUserId).toBe(sam.id);
+  });
+});
+
 describe("persistence", () => {
+  it("rooms from before accounts belong to the platform owner; hosts are saved", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    saveRoomData(t.db, "/older-room", JSON.stringify({ video: "" }), 1);
+    const legacy = new Room(
+      t.io,
+      t.db,
+      "/older-room",
+      getRoom(t.db, "/older-room")!.data,
+    );
+    try {
+      expect(legacy.hostUserId).toBe("owner");
+      legacy.hostUserId = "m-sam";
+      legacy.saveRoom();
+      expect(getRoom(t.db, "/older-room")!.hostUserId).toBe("m-sam");
+      const reloaded = new Room(
+        t.io,
+        t.db,
+        "/older-room-2",
+        getRoom(t.db, "/older-room")!.data,
+      );
+      expect(reloaded.hostUserId).toBe("m-sam");
+      reloaded.destroy();
+      // A null host is saved as the platform owner's
+      legacy.hostUserId = null;
+      legacy.saveRoom();
+      expect(getRoom(t.db, "/older-room")!.hostUserId).toBe("owner");
+    } finally {
+      legacy.destroy();
+    }
+  });
+
   it("rooms from before room passwords get one generated and saved on load", async () => {
     const t = await setup();
     cleanups.push(t.close);

@@ -1,12 +1,21 @@
 import crypto from "node:crypto";
 
 /**
- * Stateless session tokens for the instance password.
- * Format: v1.<expiresAtMs>.<nonce>.<base64url HMAC-SHA256 of the preceding parts>
+ * Signed session tokens for accounts.
+ * Format: v2.<userId>.<sessionEpoch>.<expiresAtMs>.<nonce>.<base64url HMAC-SHA256 of the preceding parts>
+ * The signature only proves we issued it; the caller still checks that the account exists, isn't disabled and that
+ * `epoch` equals the account's current sessionEpoch (bumping it logs the account out everywhere).
+ * Tokens from before accounts ("v1") no longer verify, so everyone logs in once more.
  */
 
 export const SESSION_COOKIE = "wp_session";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export interface SessionClaims {
+  userId: string;
+  epoch: number;
+}
 
 function hmac(secret: string, payload: string) {
   return crypto
@@ -17,36 +26,50 @@ function hmac(secret: string, payload: string) {
 
 export function signSession(
   secret: string,
+  claims: SessionClaims,
   now = Date.now(),
   ttlMs = SESSION_TTL_MS,
 ): string {
-  const payload = `v1.${now + ttlMs}.${crypto.randomBytes(12).toString("base64url")}`;
+  if (!USER_ID_RE.test(claims.userId) || !Number.isSafeInteger(claims.epoch)) {
+    throw new Error("invalid session claims");
+  }
+  const payload = `v2.${claims.userId}.${claims.epoch}.${now + ttlMs}.${crypto.randomBytes(12).toString("base64url")}`;
   return `${payload}.${hmac(secret, payload)}`;
 }
 
+/** The token's claims if it's ours and unexpired, else null */
 export function verifySession(
   secret: string,
   token: string | undefined,
   now = Date.now(),
-): boolean {
-  if (!token || token.length > 200) {
-    return false;
+): SessionClaims | null {
+  if (!token || token.length > 300) {
+    return null;
   }
   const parts = token.split(".");
-  if (parts.length !== 4 || parts[0] !== "v1") {
-    return false;
+  if (parts.length !== 6 || parts[0] !== "v2") {
+    return null;
   }
-  const payload = parts.slice(0, 3).join(".");
+  const payload = parts.slice(0, 5).join(".");
   const expected = Buffer.from(hmac(secret, payload));
-  const actual = Buffer.from(parts[3]);
+  const actual = Buffer.from(parts[5]);
   if (
     expected.length !== actual.length ||
     !crypto.timingSafeEqual(expected, actual)
   ) {
-    return false;
+    return null;
   }
-  const expiresAt = Number(parts[1]);
-  return Number.isFinite(expiresAt) && expiresAt > now;
+  const epoch = Number(parts[2]);
+  const expiresAt = Number(parts[3]);
+  if (
+    !USER_ID_RE.test(parts[1]) ||
+    !Number.isSafeInteger(epoch) ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt <= now
+  ) {
+    return null;
+  }
+  return { userId: parts[1], epoch };
 }
 
 /** Constant-time password comparison (hashing first makes the lengths equal). */
