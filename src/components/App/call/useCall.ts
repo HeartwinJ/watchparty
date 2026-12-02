@@ -507,13 +507,20 @@ export function useCall(opts: {
 
     const join = async (rejoin?: { muted: boolean }) => {
       const s = call();
-      if (inCall(s) || s.busy) {
+      // Ghosts (GHOST_SPECTATE) are never in the call
+      if (inCall(s) || s.busy || store.get().ghost) {
         return;
       }
       const seq = ++session.seq;
       dispatch({ type: "patch", patch: { busy: true, micError: null } });
       await ensureAudio().start();
       const micOk = await ensureMic();
+      if (store.get().ghost) {
+        // Turned out to be a ghost while the mic opened (a reload's rejoin): close it again
+        writeRejoin(roomId, null);
+        cleanup();
+        return;
+      }
       if (seq !== session.seq) {
         return;
       }

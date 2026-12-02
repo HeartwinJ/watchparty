@@ -205,8 +205,11 @@ export function usePlayer(opts: {
       }
     };
 
+    /** A ghost (GHOST_SPECTATE) only watches: the room* actions below do nothing */
+    const isGhost = () => store.get().ghost;
+
     const roomTogglePlay = () => {
-      if (isPauseDisabled()) {
+      if (isPauseDisabled() || isGhost()) {
         return;
       }
       if (current().shouldPlay()) {
@@ -219,6 +222,9 @@ export function usePlayer(opts: {
     };
 
     const roomSeek = (time: number) => {
+      if (isGhost()) {
+        return;
+      }
       const target = Math.max(time, 0);
       current().seekVideo(target);
       cmd.seek(roomTime(target));
@@ -457,6 +463,15 @@ export function usePlayer(opts: {
               }
               const paused = store.get().roomPaused;
               // Play/pause from the YouTube UI (e.g. clicking the iframe) is sent to the room
+              if (isGhost()) {
+                // A ghost can't play/pause the room: keep following it
+                if (e.data === states?.PLAYING && paused) {
+                  localPause();
+                } else if (e.data === states?.PAUSED && !paused) {
+                  localPlay();
+                }
+                return;
+              }
               if (
                 ytDebounce.current &&
                 ((e.data === states?.PLAYING && paused) ||
@@ -514,9 +529,16 @@ export function usePlayer(opts: {
       updateSyncStatus,
       resync,
       onTsMap,
-      roomSetPlaybackRate: (rate: number, opts?: { hold?: boolean }) =>
-        cmd.setPlaybackRate(rate, opts),
-      roomSetLoop: (loop: boolean) => cmd.setLoop(loop),
+      roomSetPlaybackRate: (rate: number, opts?: { hold?: boolean }) => {
+        if (!isGhost()) {
+          cmd.setPlaybackRate(rate, opts);
+        }
+      },
+      roomSetLoop: (loop: boolean) => {
+        if (!isGhost()) {
+          cmd.setLoop(loop);
+        }
+      },
       onVideoEnded,
       loadYouTube,
     };

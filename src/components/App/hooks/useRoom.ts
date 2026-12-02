@@ -55,6 +55,10 @@ window.watchparty = window.watchparty ?? {};
 
 const MESSAGE_DURATION_MS = 3000;
 
+/** `?visible=1` in the page URL: join visibly instead of as a ghost (the admin page's "Join visibly" link) */
+const wantsVisibleJoin = () =>
+  new URLSearchParams(window.location.search).get("visible") === "1";
+
 /** One quiet toast when this device starts converting the room's video (replaces the previous one) */
 const notifyConvertStart = (reason: string, heavy: boolean) =>
   toast(
@@ -82,8 +86,13 @@ export function useRoom(roomId: string) {
   const roomPositionRef = useRef({ time: 0, at: 0 });
   // The socket connects once we know whether autoplay is allowed
   const [ready, setReady] = useState(false);
+  // Ghost spectate: `?visible=1` (or "Join visibly") asks the server to join normally; changing it reconnects
+  const [visible, setVisible] = useState(wantsVisibleJoin);
 
-  const { socket, cmd } = useRoomSocket(roomId, clientId, ready, handlersRef);
+  const { socket, cmd } = useRoomSocket(roomId, clientId, ready, handlersRef, {
+    visible,
+    isGhost: () => store.get().ghost,
+  });
   // Read at call time by the socket handlers (kicked / access revoked send guests to the room password screen)
   const auth = useAuth();
   const authRef = useRef(auth);
@@ -321,6 +330,8 @@ export function useRoom(roomId: string) {
       connect: async () => {
         store.set({
           connection: "connected",
+          // A ghost hears REC:ghost right after connecting
+          ghost: false,
           overlayMsg: "",
           errorMessage: "",
           successMessage: "",
@@ -465,6 +476,14 @@ export function useRoom(roomId: string) {
       "REC:callState": call.onState,
       "REC:callSignal": call.onSignal,
       "REC:callModerated": call.onModerated,
+      "REC:ghost": (info) => {
+        const ghost = info?.active === true;
+        store.set({ ghost });
+        if (ghost) {
+          // View-only: never in the call (a reload of a tab that was in it may have started rejoining)
+          call.teardown();
+        }
+      },
     };
 
     return { updateName, displayName, handlers };
@@ -549,10 +568,20 @@ export function useRoom(roomId: string) {
     [convertApi, convertStatusKey],
   );
 
+  /** Ghost spectate: reconnect as a normal, visible member (and stay visible on reload) */
+  const joinVisibly = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("visible", "1");
+    window.history.replaceState(window.history.state, "", url);
+    store.set({ ghost: false });
+    setVisible(true);
+  }, [store]);
+
   return {
     state,
     store,
     clientId,
+    joinVisibly,
     cmd,
     socket,
     chatRef,

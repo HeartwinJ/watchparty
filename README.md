@@ -43,6 +43,7 @@ A self-hosted site for watching videos in sync with friends. This is a personal 
 - **Room host**: whoever starts a room hosts it and has its controls (settings, room password, removing people, call moderation, deleting it). They can hand it over to another signed-in person (People → Make host); the instance owner can control every room. Removing someone revokes their access (also while the password is off) until the password is changed or turned on. Someone without an account who clears their browser's cookies can rejoin an open room.
 - **Admin page** (`/admin`, the instance owner only, in the ⋯ menu): accounts (invite links and revoking them, password-reset links, disable, delete; a deleted account's rooms move to you, and disabling or deleting someone signs them out at once), every room with its host and who's in it now (open, transfer the host, delete), and **usage**: per room or per person over 7 days, 30 days or all time, watch hours (time spent in a room while it played), sessions, viewers, peak viewers and videos played, with a daily chart and the most played titles. Usage keeps only readable titles, never video links, stays after a room or account is deleted, and is pruned after a year (`USAGE_RETENTION_DAYS`).
 - Everything is stored in one SQLite file, so rooms survive restarts. A sidecar container takes a nightly backup.
+- **Ghost spectate** (off by default, `GHOST_SPECTATE=true`): the instance owner (`ADMIN_USERNAME`) can drop into any room they don't host without anyone knowing. A ghost isn't listed anywhere (people, chat, ready checks, calls) and can't change anything: no chat, playback controls, queue, subtitles for the room or call; the video simply follows the room. Only the ghost sees a small "Ghost mode — you're invisible" badge with **Join visibly**, which reconnects as a normal member (a `?visible=1` link does the same). Ghosts can't watch screen or file shares (those connect to the sharer directly). It never applies in your own rooms, and never in open mode (no `ADMIN_PASSWORD`), where everyone is the instance owner.
 - The host can delete a room (room menu or Home's recent rooms), and rooms nobody has used for 60 days are deleted automatically (`ROOM_MAX_IDLE_DAYS`, `0` keeps them forever).
 - One `docker compose up -d` with a Cloudflare Tunnel, so the host doesn't need to open any ports.
 
@@ -71,19 +72,20 @@ One `docker compose up -d` runs the app, a Cloudflare Tunnel and a nightly SQLit
 
 All settings are environment variables. See [`.env.example`](.env.example) and `server/config.ts`. The important ones:
 
-| Variable                               | Purpose                                                                                           |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD`    | The instance owner's account (default username `admin`). Blank password = no logins (dev only)    |
-| `MAX_ROOMS_PER_USER`                   | How many rooms each member can host (default `3`, `0` = no limit; the instance owner has none)    |
-| `SESSION_SECRET`                       | Signs login cookies. Set it in production so logins survive restarts                              |
-| `DATA_DIR`                             | Where the SQLite database lives (default `./data`)                                                |
-| `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN` | Cloudflare Realtime TURN relay for voice calls and screen/file share behind strict networks       |
-| `AIOSTREAMS_MANIFEST_URL`              | Your AIOStreams manifest URL. Turns on movies & shows search. **Secret**: it contains your config |
-| `SUBTITLE_LANGS`                       | Preferred languages for automatic subtitles, e.g. `en,es` (default `en`)                          |
-| `ROOM_MAX_IDLE_DAYS`                   | Delete rooms nobody has used for this many days (default `60`, `0` = never)                       |
-| `USAGE_RETENTION_DAYS`                 | Keep the admin page's usage data this many days (default `365`, `0` = forever)                    |
-| `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles                                                                |
-| `OPENSUBTITLES_KEY`                    | Adds subtitle search by file name (an OpenSubtitles.com API key); title search needs no key       |
+| Variable                               | Purpose                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD`    | The instance owner's account (default username `admin`). Blank password = no logins (dev only)       |
+| `MAX_ROOMS_PER_USER`                   | How many rooms each member can host (default `3`, `0` = no limit; the instance owner has none)       |
+| `SESSION_SECRET`                       | Signs login cookies. Set it in production so logins survive restarts                                 |
+| `DATA_DIR`                             | Where the SQLite database lives (default `./data`)                                                   |
+| `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN` | Cloudflare Realtime TURN relay for voice calls and screen/file share behind strict networks          |
+| `AIOSTREAMS_MANIFEST_URL`              | Your AIOStreams manifest URL. Turns on movies & shows search. **Secret**: it contains your config    |
+| `SUBTITLE_LANGS`                       | Preferred languages for automatic subtitles, e.g. `en,es` (default `en`)                             |
+| `ROOM_MAX_IDLE_DAYS`                   | Delete rooms nobody has used for this many days (default `60`, `0` = never)                          |
+| `USAGE_RETENTION_DAYS`                 | Keep the admin page's usage data this many days (default `365`, `0` = forever)                       |
+| `GHOST_SPECTATE`                       | `true` lets the instance owner watch rooms they don't host invisibly (default off; not in open mode) |
+| `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles                                                                   |
+| `OPENSUBTITLES_KEY`                    | Adds subtitle search by file name (an OpenSubtitles.com API key); title search needs no key          |
 
 ## License
 

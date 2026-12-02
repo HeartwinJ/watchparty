@@ -39,6 +39,7 @@ import { SyncIndicator } from "../PlayerArea";
 import { ConvertStatus } from "../picker/ConvertStatus";
 import { CallControl } from "../call/CallControl";
 import { isWebRTCShare } from "../logic/media";
+import { GhostIndicator } from "./GhostIndicator";
 
 /**
  * The room's top bar: home link, room name, the source-picker trigger, sync status, avatars, invite,
@@ -59,12 +60,15 @@ export const RoomTopBar = ({
   // Signed in: Home, "Leave room", "Log out". Room controls: the host and the platform owner.
   const hasAccount = role === "account";
   const canControl = canControlRoom(state);
+  // Ghost spectate: view only (no picker, call or stop; canControlRoom is false)
+  const ghost = state.ghost;
   const title = shortMediaTitle(
     state.roomMedia,
     room.getMediaDisplayName(state.roomMedia),
   );
   // Shares end with "Stop sharing" (by the sharer), so only other videos can be stopped from here
-  const canStopVideo = !!state.roomMedia && !isWebRTCShare(state.roomMedia);
+  const canStopVideo =
+    !ghost && !!state.roomMedia && !isWebRTCShare(state.roomMedia);
   const roomName = roomDisplayName(roomId, state.roomSettings.title);
   const people = state.participants.map((p) => ({
     id: p.id,
@@ -90,7 +94,7 @@ export const RoomTopBar = ({
         )}
       </UnstyledButton>
 
-      {!isPhone && (
+      {!isPhone && !ghost && (
         <UnstyledButton
           className={styles.pickerTrigger}
           onClick={ui.openPicker}
@@ -119,6 +123,7 @@ export const RoomTopBar = ({
       )}
 
       <div className={styles.topbarRight}>
+        <GhostIndicator room={room} isPhone={isPhone} />
         <ConvertStatus status={room.convert.status} />
         <SyncIndicator room={room} />
         {!isPhone && people.length > 0 && (
@@ -126,7 +131,7 @@ export const RoomTopBar = ({
             <AvatarStack users={people} speaking={state.call.speaking} />
           </span>
         )}
-        <CallControl room={room} isPhone={isPhone} />
+        {!ghost && <CallControl room={room} isPhone={isPhone} />}
         <InviteButton
           isPhone={isPhone}
           password={canControl ? roomPassword(state.roomAccess) : undefined}
@@ -172,13 +177,15 @@ export const RoomTopBar = ({
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item
-              leftSection={<IconSearch size={16} />}
-              rightSection={<Kbd size="xs">/</Kbd>}
-              onClick={ui.openPicker}
-            >
-              Change video
-            </Menu.Item>
+            {!ghost && (
+              <Menu.Item
+                leftSection={<IconSearch size={16} />}
+                rightSection={<Kbd size="xs">/</Kbd>}
+                onClick={ui.openPicker}
+              >
+                Change video
+              </Menu.Item>
+            )}
             {canStopVideo && (
               <Menu.Item
                 leftSection={<IconPlayerStop size={16} />}

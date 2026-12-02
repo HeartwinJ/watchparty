@@ -32,7 +32,8 @@ export function SourcePicker({ room }: { room: Room }) {
   useAutoSubtitles(room.state.videoMeta, room.store);
   return (
     <PickerPalette
-      opened={ui.pickerOpen}
+      // A ghost (view only) can't change what's playing
+      opened={ui.pickerOpen && !room.state.ghost}
       onClose={ui.closePicker}
       actions={actions}
       target={ui.pickerTarget}
@@ -122,10 +123,11 @@ function usePlaybackIssueToasts(room: Room) {
       return;
     }
     const { room, ui } = latest.current;
-    const { videoMeta, roomMedia, playback } = room.store.get();
+    const { videoMeta, roomMedia, playback, ghost } = room.store.get();
     const mine = issue.userId === room.clientId;
     const actions: ToastAction[] = [];
-    if (videoMeta) {
+    // A ghost (view only) gets just the notice
+    if (videoMeta && !ghost) {
       actions.push({
         label: "Pick another",
         onClick: () => ui.openPickerAt({ kind: "streams", videoMeta }),
@@ -136,6 +138,7 @@ function usePlaybackIssueToasts(room: Room) {
       playback?.mode === "direct" || playback?.mode === "convert";
     if (
       !mine &&
+      !ghost &&
       thisDeviceCanPlay &&
       isDirectVideoUrl(roomMedia) &&
       isClientTranscodeSupported()

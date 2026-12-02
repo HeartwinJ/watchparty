@@ -30,14 +30,16 @@ export const NowPlayingStrip = ({
             : "Pick a video for everyone"}
         </div>
       </div>
-      <Button
-        variant="light"
-        size="sm"
-        leftSection={<IconSearch size={16} />}
-        onClick={ui.openPicker}
-      >
-        {title ? "Change" : "Pick"}
-      </Button>
+      {!state.ghost && (
+        <Button
+          variant="light"
+          size="sm"
+          leftSection={<IconSearch size={16} />}
+          onClick={ui.openPicker}
+        >
+          {title ? "Change" : "Pick"}
+        </Button>
+      )}
     </div>
   );
 };

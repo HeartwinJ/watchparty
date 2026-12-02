@@ -40,6 +40,10 @@ const defaults = {
   // Usage for the admin page (sessions, watch time, videos played) older than this many days is deleted, checked at
   // startup and daily. 0 keeps it forever.
   USAGE_RETENTION_DAYS: 365,
+  // Ghost spectate: the platform owner (ADMIN_USERNAME) joins rooms they don't host invisibly and read-only (not in
+  // the roster, chat, ready checks or calls; no logs). "Join visibly" (or ?visible=1) joins normally. Ignored in open
+  // mode (no ADMIN_PASSWORD), where everyone is the platform owner. "true" to enable.
+  GHOST_SPECTATE: false as boolean | string,
   SUBTITLE_LANGS: "en", // Preferred subtitle languages for /addon/subtitles, ISO 639-1, comma-separated, e.g. "en,es"
 };
 

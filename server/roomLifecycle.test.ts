@@ -125,6 +125,26 @@ describe("persistRooms (1 s save loop)", () => {
     expect(room.destroy).toHaveBeenCalled();
     expect(Number(room.lastUpdateTime)).toBe(NOW - 90 * DAY);
   });
+
+  it("logs unloading, except for a room only a ghost loaded", () => {
+    const log = vi.fn();
+    const loud = fakeRoom({ lastUpdateTime: 0, loadedAt: 0 });
+    const quiet = {
+      ...fakeRoom({ lastUpdateTime: 0, loadedAt: 0 }),
+      quiet: true,
+    };
+    persistRooms(
+      new Map<string, ManagedRoom>([
+        ["/loud", loud],
+        ["/quiet", quiet],
+      ]),
+      NOW,
+      8 * 3600_000,
+      log,
+    );
+    expect(log.mock.calls).toEqual([["freeing room %s from memory", "/loud"]]);
+    expect(quiet.destroy).toHaveBeenCalled();
+  });
 });
 
 describe("sweepInactiveRooms", () => {

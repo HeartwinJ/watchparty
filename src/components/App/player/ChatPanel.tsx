@@ -75,6 +75,7 @@ export function ChatPanel(props: {
         portalTarget={props.container}
         compact
         placeholder="Message everyone"
+        readOnly={state.ghost}
       />
     </section>
   );
