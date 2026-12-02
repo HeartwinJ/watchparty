@@ -38,7 +38,8 @@ afterEach(async () => {
 async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
-    APP_PASSWORD: "hunter22",
+    ADMIN_USERNAME: "admin",
+    ADMIN_PASSWORD: "hunter22",
     SESSION_SECRET: "s".repeat(32),
     AIOSTREAMS_MANIFEST_URL: "",
     NODE_ENV: "test",
@@ -56,7 +57,7 @@ async function login() {
   const resp = await fetch(base + "/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: "hunter22" }),
+    body: JSON.stringify({ username: "admin", password: "hunter22" }),
   });
   return resp.headers.getSetCookie()[0]?.split(";")[0] ?? "";
 }
@@ -125,7 +126,7 @@ describe("ghost spectate (app wiring)", () => {
   });
 
   it("never applies in open mode, where everyone is the platform owner", async () => {
-    const app = await start({ APP_PASSWORD: "" });
+    const app = await start({ ADMIN_PASSWORD: "" });
     expect(Room.ghostSpectate).toBe(false);
     const roomId = storedRoom(app);
     const s = await join(roomId, "");

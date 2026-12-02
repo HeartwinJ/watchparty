@@ -14,7 +14,7 @@ const VIDEO = "https://example.com/v.mp4";
 type Who = {
   clientId: string;
   sessionId: string;
-  /** "platform" = the platform owner (user "admin"); "member" = an owner-less signed-in member; "guest" */
+  /** "platform" = the platform owner (user "admin"); "member" = signed-in user "member1" (the host by default); "guest" */
   kind: "platform" | "member" | "guest";
   visible?: boolean;
 };
@@ -26,7 +26,6 @@ async function setup(opts: { hostUserId?: string | null } = {}) {
   io.on("new_namespace", (nsp) =>
     nsp.use((s, next) => {
       const kind = s.handshake.query.kind;
-      s.data.owner = kind !== "guest";
       s.data.platformOwner = kind === "platform";
       s.data.userId =
         kind === "platform" ? "admin" : kind === "member" ? "member1" : null;
@@ -208,6 +207,28 @@ describe("ghost spectate", () => {
     expect(g.lastOf("REC:host")).toMatchObject({ video: VIDEO });
   });
 
+  it("can't be made host and doesn't count as the host being present", async () => {
+    const t = await setup({ hostUserId: "admin" });
+    cleanups.push(t.close);
+    // In a room the platform owner hosts they're visible, so use a member-hosted one and look from the host's side
+    t.room.hostUserId = "member1";
+    const host = await t.join(t.person("member"));
+    const g = await t.join(t.person("platform"));
+    await settle();
+    host.socket.emit("CMD:transferHost", { clientId: g.id });
+    await settle();
+    expect(t.room.hostUserId).toBe("member1");
+    expect(host.lastOf("errorMessage")).toMatch(/signed in and in the room/);
+    // The roster only has the host, marked as the host
+    expect(host.lastOf("roster")).toEqual([
+      expect.objectContaining({ id: host.id, isHost: true }),
+    ]);
+    // The ghost's own transferHost is dropped (read-only)
+    g.socket.emit("CMD:transferHost", { clientId: host.id });
+    await settle();
+    expect(g.got("errorMessage")).toEqual([]);
+  });
+
   it("can't join the call or see it, and gets no call signals", async () => {
     const t = await setup();
     cleanups.push(t.close);
@@ -263,8 +284,8 @@ describe("ghost spectate", () => {
     expect(g.socket.connected).toBe(true);
 
     // Kicking that clientId removes the visible session, never the ghost
-    const owner = await t.join();
-    owner.socket.emit("CMD:kickUser", { userToBeKicked: me.clientId });
+    const host = await t.join();
+    host.socket.emit("CMD:kickUser", { userToBeKicked: me.clientId });
     await settle();
     expect(visible2.socket.connected).toBe(false);
     expect(g.socket.connected).toBe(true);
