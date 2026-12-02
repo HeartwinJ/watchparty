@@ -90,7 +90,7 @@ export const UsageTab = () => {
         <p className={styles.note}>Nobody watched anything in this range.</p>
       ) : (
         <div className={styles.card}>
-          <Table.ScrollContainer minWidth={520}>
+          <Table.ScrollContainer minWidth={360}>
             <Table verticalSpacing="sm" highlightOnHover>
               <Table.Thead>
                 <Table.Tr>

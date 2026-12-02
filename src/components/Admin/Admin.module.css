@@ -200,6 +200,6 @@
     display: none;
   }
   .stats {
-    grid-template-columns: 1fr;
+    gap: var(--wp-sp-2);
   }
 }

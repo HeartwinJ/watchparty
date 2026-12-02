@@ -72,7 +72,7 @@ export const RoomsTab = () => {
       {rooms.data ? (
         rooms.data.length ? (
           <div className={styles.card}>
-            <Table.ScrollContainer minWidth={520}>
+            <Table.ScrollContainer minWidth={360}>
               <Table verticalSpacing="sm" highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>

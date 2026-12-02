@@ -158,7 +158,7 @@ export const UsersTab = () => {
         )}
         {users.data ? (
           <div className={styles.card}>
-            <Table.ScrollContainer minWidth={480}>
+            <Table.ScrollContainer minWidth={360}>
               <Table verticalSpacing="sm" highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>
