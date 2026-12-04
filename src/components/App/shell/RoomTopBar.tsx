@@ -15,6 +15,7 @@ import {
   IconLayoutSidebarRight,
   IconKey,
   IconLink,
+  IconLogin,
   IconLogout,
   IconPencil,
   IconPlayerStop,
@@ -58,8 +59,8 @@ export const RoomTopBar = ({
 }) => {
   const { state } = room;
   const ui = useRoomUi();
-  const { authRequired, logout, role } = useAuth();
-  // Signed in: Home, "Leave room", "Log out". Room controls: the host and the platform owner.
+  const { authRequired, login, logout, role } = useAuth();
+  // Signed in: Home, "Leave room", "Log out"; anonymous guests: "Log in". Room controls: the host and the platform owner.
   const hasAccount = role === "account";
   const canControl = canControlRoom(state);
   // Ghost spectate: view only (no picker, call or stop; canControlRoom is false)
@@ -237,6 +238,17 @@ export const RoomTopBar = ({
               >
                 Delete room
               </Menu.Item>
+            )}
+            {authRequired && !hasAccount && (
+              <>
+                <Menu.Divider />
+                <Menu.Item
+                  leftSection={<IconLogin size={16} />}
+                  onClick={login}
+                >
+                  Log in
+                </Menu.Item>
+              </>
             )}
             {authRequired && hasAccount && (
               <Menu.Item

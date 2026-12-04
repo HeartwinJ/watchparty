@@ -32,7 +32,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.
-  Guests get no Home link, "Leave room" or "Log out". `kicked` (also `connect_error: "kicked"`) and
+  Guests get no Home link, "Leave room" or "Log out"; with accounts on, their ⋯ menu has "Log in"
+  (`useAuth().login()`: the login card, with "Back to the room"; logging in reopens the room as the account). `kicked` (also `connect_error: "kicked"`) and
   `REC:accessRevoked` call `useAuth().roomAccessLost(roomId, reason)` for guests; a kicked account gets a toast and
   goes to `/`.
 - **Host and room controls**: `state.roomHost` is the latest `REC:roomHost {isHost, canControl}` (sent on connect and

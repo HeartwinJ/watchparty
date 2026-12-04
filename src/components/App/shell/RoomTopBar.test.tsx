@@ -55,6 +55,7 @@ function setup(
     ...over,
   });
   const logout = vi.fn(async () => {});
+  const login = vi.fn();
   renderUi(
     <>
       <RoomTopBar room={room} roomId="brave-otter" isPhone={!!opts.isPhone} />
@@ -64,9 +65,10 @@ function setup(
       role: opts.role ?? "owner",
       authRequired: opts.authRequired ?? true,
       logout,
+      login,
     },
   );
-  return { room, logout };
+  return { room, logout, login };
 }
 
 const more = () =>
@@ -228,6 +230,20 @@ describe("RoomTopBar", () => {
     expect(
       screen.getByRole("button", { name: "Copy invite link" }),
     ).toBeTruthy();
+  });
+
+  it("guests can log in from the menu", async () => {
+    const { login } = setup({ role: "guest" });
+    more();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Log in" }));
+    expect(login).toHaveBeenCalled();
+  });
+
+  it("no Log in for accounts or without auth", async () => {
+    setup();
+    more();
+    await screen.findByRole("menuitem", { name: /Room settings/ });
+    expect(screen.queryByRole("menuitem", { name: "Log in" })).toBeNull();
   });
 
   it("owners without auth have no Log out", async () => {

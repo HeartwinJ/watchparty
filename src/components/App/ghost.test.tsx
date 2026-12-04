@@ -50,6 +50,7 @@ async function renderRoom() {
           role: "account",
           user: { id: "admin", username: "admin", platformOwner: true },
           logout: async () => {},
+          login: () => {},
           roomAccessLost: () => {},
         }}
       >

@@ -102,6 +102,7 @@ export interface RenderUiOptions {
   /** Wrap in RoomUiProvider (default true) */
   roomUi?: boolean;
   logout?: () => Promise<void>;
+  login?: () => void;
   roomAccessLost?: (roomId: string, reason: string) => void;
 }
 
@@ -114,6 +115,7 @@ export function Providers({
   authRequired = true,
   roomUi = true,
   logout = async () => {},
+  login = () => {},
   roomAccessLost = () => {},
 }: RenderUiOptions & { children: React.ReactNode }) {
   return (
@@ -126,6 +128,7 @@ export function Providers({
             role: role === "guest" ? "guest" : "account",
             user,
             logout,
+            login,
             roomAccessLost,
           } as any
         }

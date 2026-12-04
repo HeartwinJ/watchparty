@@ -86,6 +86,7 @@ async function setup(role: "owner" | "guest" = "owner") {
                 ? null
                 : { id: "u1", username: "sam", platformOwner: false },
             logout: async () => {},
+            login: () => {},
             roomAccessLost,
           },
         },

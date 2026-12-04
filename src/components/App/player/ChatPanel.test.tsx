@@ -97,6 +97,7 @@ async function renderRoom(env: "test" | "default" = "test") {
           role: "account",
           user: { id: "owner", username: "owner", platformOwner: true },
           logout: async () => {},
+          login: () => {},
           roomAccessLost: () => {},
         }}
       >

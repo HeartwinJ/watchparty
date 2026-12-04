@@ -38,6 +38,7 @@ const wrap = (ui: React.ReactElement, authRequired = true) =>
           role: "account",
           user: { id: "u1", username: "sam", platformOwner: false },
           logout: async () => {},
+          login: () => {},
           roomAccessLost: () => {},
         }}
       >
