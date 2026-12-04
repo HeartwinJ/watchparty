@@ -16,6 +16,7 @@ import {
   type SubtitleTiming,
 } from "./utils/subtitleOffset.ts";
 import { fetchYoutubeVideo, getYoutubeVideoID } from "./utils/youtube.ts";
+import { canonicalYouTubeUrl } from "./utils/youtubeUrl.ts";
 import {
   HistoryRecorder,
   listRoomHistory,
@@ -789,7 +790,7 @@ export class Room {
     meta: VideoMeta | null = null,
     position = 0,
   ) => {
-    this.video = video;
+    this.video = canonicalYouTubeUrl(video);
     this.videoMeta = meta;
     this.videoTS = position;
     this.paused = true;
@@ -936,7 +937,8 @@ export class Room {
   };
 
   private startHosting = (socket: Socket, data: string) => {
-    this.cmdHost(socket, data);
+    // Pasted YouTube links come in many forms (m., music., no www, Shorts): one form plays everywhere
+    this.cmdHost(socket, canonicalYouTubeUrl(data));
   };
 
   private playlistNext = (raw: unknown) => {
@@ -980,6 +982,7 @@ export class Room {
     if (typeof data !== "string" || !data || data.length > 20000) {
       return;
     }
+    data = canonicalYouTubeUrl(data);
     const youtubeVideoId = getYoutubeVideoID(data);
     const item: PlaylistVideo = {
       name: extra?.name || data,

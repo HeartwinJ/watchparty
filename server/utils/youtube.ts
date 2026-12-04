@@ -1,10 +1,6 @@
 import config from "../config.ts";
-import {
-  PT_HOURS_REGEX,
-  PT_MINUTES_REGEX,
-  PT_SECONDS_REGEX,
-  YOUTUBE_VIDEO_ID_REGEX,
-} from "./regex.ts";
+import { PT_HOURS_REGEX, PT_MINUTES_REGEX, PT_SECONDS_REGEX } from "./regex.ts";
+import { isYouTubeUrl, youTubeVideoId } from "./youtubeUrl.ts";
 
 /**
  * Minimal fetch-based client for the YouTube Data API v3 (search, videos, playlistItems).
@@ -141,19 +137,8 @@ export const fetchYoutubeVideo = async (
   return top ? mapYoutubeListResult(top) : null;
 };
 
-export const getYoutubeVideoID = (url: string) => {
-  const idParts = YOUTUBE_VIDEO_ID_REGEX.exec(url);
-  if (!idParts) {
-    return;
-  }
-
-  const id = idParts[1];
-  if (!id) {
-    return;
-  }
-
-  return id;
-};
+/** The video id of a YouTube link in any of its forms (see youtubeUrl.ts) */
+export const getYoutubeVideoID = (url: string) => youTubeVideoId(url);
 
 export const getVideoDuration = (string: string): number => {
   if (!string) {
@@ -171,9 +156,4 @@ export const getVideoDuration = (string: string): number => {
   return totalSeconds;
 };
 
-export const isYouTube = (input: string) => {
-  return (
-    input.startsWith("https://www.youtube.com/") ||
-    input.startsWith("https://youtu.be/")
-  );
-};
+export const isYouTube = isYouTubeUrl;

@@ -31,6 +31,11 @@ describe("URL classification", () => {
   it("detects YouTube", () => {
     expect(isYouTube("https://www.youtube.com/watch?v=abc")).toBe(true);
     expect(isYouTube("https://youtu.be/abc")).toBe(true);
+    expect(isYouTube("https://youtube.com/watch?v=abc")).toBe(true);
+    expect(isYouTube("https://m.youtube.com/watch?v=abc")).toBe(true);
+    expect(isYouTube("https://music.youtube.com/watch?v=abc")).toBe(true);
+    expect(isYouTube("http://www.youtube.com/watch?v=abc")).toBe(true);
+    expect(isDirectVideoUrl("https://m.youtube.com/watch?v=abc")).toBe(false);
     expect(isYouTube("https://example.com/v.mp4")).toBe(false);
   });
 

@@ -1,4 +1,5 @@
 import { MediaPlayerClass } from "dashjs";
+import { youTubeVideoId } from "../../../server/utils/youtubeUrl";
 import { Player } from "./Player";
 
 export class YouTube implements Player {
@@ -44,12 +45,11 @@ export class YouTube implements Player {
   };
 
   setSrcAndTime = async (src: string, time: number) => {
-    let url = new window.URL(src);
-    // Standard link https://www.youtube.com/watch?v=ID
-    let videoId = new URLSearchParams(url.search).get("v");
-    // Link shortener https://youtu.be/ID
-    let altVideoId = src.split("/").slice(-1)[0].split("?")[0];
-    this.watchPartyYTPlayer?.cueVideoById(videoId || altVideoId, time);
+    // watch?v=ID, youtu.be/ID, /shorts/ID, /live/ID, /embed/ID on any YouTube host
+    const videoId = youTubeVideoId(src);
+    if (videoId) {
+      this.watchPartyYTPlayer?.cueVideoById(videoId, time);
+    }
     // this.watchPartyYTPlayer?.cuePlaylist({listType: 'playlist', list: 'OLAK5uy_mtoaOGQksRdPbwlNtQ9IiK67wir5QqyIc'});
   };
 

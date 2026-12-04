@@ -1,6 +1,7 @@
 //@ts-expect-error
 import canAutoplay from "can-autoplay";
 
+import { isYouTubeUrl } from "../../server/utils/youtubeUrl";
 export { serverPath } from "./api";
 
 export function formatTimestamp(input: any, zeroTime?: number): string {
@@ -26,12 +27,8 @@ export function formatTimestamp(input: any, zeroTime?: number): string {
   return `${Number(input) < 0 ? "-" : ""}${hours ? `${hours}:` : ""}${minutes}:${seconds}`;
 }
 
-export const isYouTube = (input: string) => {
-  return (
-    input.startsWith("https://www.youtube.com/") ||
-    input.startsWith("https://youtu.be/")
-  );
-};
+// Any YouTube host (www., m., music., none, youtu.be), shared with the server so both classify links alike
+export const isYouTube = (input: string) => isYouTubeUrl(input);
 
 export const isHttp = (input: string) => {
   return input.startsWith("http");

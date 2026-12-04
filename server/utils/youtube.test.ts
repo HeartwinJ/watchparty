@@ -183,8 +183,12 @@ describe("youtube client", () => {
       "dQw4w9WgXcQ",
     );
     expect(getYoutubeVideoID("https://example.com/v.mp4")).toBeUndefined();
+    expect(getYoutubeVideoID("https://m.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(
+      "dQw4w9WgXcQ",
+    );
     expect(isYouTube("https://www.youtube.com/watch?v=x")).toBe(true);
     expect(isYouTube("https://youtu.be/x")).toBe(true);
+    expect(isYouTube("https://m.youtube.com/watch?v=x")).toBe(true);
     expect(isYouTube("https://example.com/youtube")).toBe(false);
   });
 });
