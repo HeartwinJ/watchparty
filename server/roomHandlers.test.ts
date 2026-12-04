@@ -526,6 +526,32 @@ describe("queue", () => {
     });
   });
 
+  it("plays and queues YouTube links in every form as one canonical link", async () => {
+    const alex = await join();
+    const sam = await join();
+    const hosted = next<HostState>(sam.socket, "REC:host");
+    alex.socket.emit("CMD:host", "https://m.youtube.com/watch?v=aaaaaaaaaaa");
+    expect((await hosted).video).toBe(
+      "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+    );
+    expect(room.video).toBe("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    alex.socket.emit(
+      "CMD:playlistAdd",
+      "https://youtube.com/shorts/bbbbbbbbbbb?si=share",
+    );
+    await vi.waitFor(() => expect(room.playlist).toHaveLength(1));
+    expect(yt.fetchYoutubeVideo).toHaveBeenCalledWith("bbbbbbbbbbb");
+    expect(room.playlist[0].url).toBe(
+      "https://www.youtube.com/watch?v=bbbbbbbbbbb",
+    );
+    room.preloadVideo("https://music.youtube.com/watch?v=ccccccccccc&si=x");
+    expect(room.video).toBe("https://www.youtube.com/watch?v=ccccccccccc");
+    // Other links are kept as they are
+    alex.socket.emit("CMD:host", VIDEO);
+    await barrier(alex.socket);
+    expect(room.video).toBe(VIDEO);
+  });
+
   it("drops an add that finishes after the room was destroyed", async () => {
     let resolve!: (v: null) => void;
     yt.fetchYoutubeVideo.mockReturnValueOnce(new Promise((r) => (resolve = r)));

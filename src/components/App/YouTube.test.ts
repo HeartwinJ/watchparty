@@ -80,10 +80,24 @@ describe("YouTube player", () => {
   it("cues the video id from watch and short links at the given time", async () => {
     const yt = fakeYT();
     const p = new YouTube(yt as any);
-    await p.setSrcAndTime("https://www.youtube.com/watch?v=abc123&t=5", 30);
-    expect(yt.cueVideoById).toHaveBeenLastCalledWith("abc123", 30);
-    await p.setSrcAndTime("https://youtu.be/xyz789?si=foo", 0);
-    expect(yt.cueVideoById).toHaveBeenLastCalledWith("xyz789", 0);
+    await p.setSrcAndTime(
+      "https://www.youtube.com/watch?v=abc123def45&t=5",
+      30,
+    );
+    expect(yt.cueVideoById).toHaveBeenLastCalledWith("abc123def45", 30);
+    await p.setSrcAndTime("https://youtu.be/xyz789uvw01?si=foo", 0);
+    expect(yt.cueVideoById).toHaveBeenLastCalledWith("xyz789uvw01", 0);
+    await p.setSrcAndTime("https://m.youtube.com/watch?v=mobile00001", 3);
+    expect(yt.cueVideoById).toHaveBeenLastCalledWith("mobile00001", 3);
+    await p.setSrcAndTime("https://youtube.com/shorts/short000001?si=x", 0);
+    expect(yt.cueVideoById).toHaveBeenLastCalledWith("short000001", 0);
+  });
+
+  it("cues nothing for a YouTube page that isn't a video", async () => {
+    const yt = fakeYT();
+    const p = new YouTube(yt as any);
+    await p.setSrcAndTime("https://www.youtube.com/@somechannel", 0);
+    expect(yt.cueVideoById).not.toHaveBeenCalled();
   });
 
   it("plays after a short delay, pauses and seeks", async () => {

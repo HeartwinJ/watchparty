@@ -25,6 +25,13 @@ describe("detectLink", () => {
   it.each([
     ["https://www.youtube.com/watch?v=abcdefghijk", "youtube", "YouTube video"],
     ["https://youtu.be/abcdefghijk", "youtube", "YouTube video"],
+    ["https://m.youtube.com/watch?v=abcdefghijk", "youtube", "YouTube video"],
+    ["https://youtube.com/shorts/abcdefghijk?si=x", "youtube", "YouTube video"],
+    [
+      "https://music.youtube.com/watch?v=abcdefghijk",
+      "youtube",
+      "YouTube video",
+    ],
     [
       "https://www.youtube.com/playlist?list=PL123",
       "youtube",
