@@ -69,6 +69,7 @@ const renderHome = () =>
           role: "account",
           user: { id: "u1", username: "sam", platformOwner: false },
           logout: async () => {},
+          login: () => {},
           roomAccessLost: () => {},
         }}
       >

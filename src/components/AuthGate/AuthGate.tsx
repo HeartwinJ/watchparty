@@ -47,6 +47,8 @@ interface AuthContextValue {
   /** The signed-in account (in open mode, a synthetic platform owner); null for guests */
   user: SessionUser | null;
   logout: () => Promise<void>;
+  /** Guests: show the account login (on a room page, "Back to the room" returns; logging in reopens it) */
+  login: () => void;
   /** The server took this guest's access to the room away (kicked, password changed) */
   roomAccessLost: (roomId: string, reason: RoomAccessLossReason) => void;
 }
@@ -56,6 +58,7 @@ export const AuthContext = createContext<AuthContextValue>({
   role: "account",
   user: null,
   logout: async () => {},
+  login: () => {},
   roomAccessLost: () => {},
 });
 
@@ -124,6 +127,10 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
     await logout();
     dispatch({ type: "logout" });
   }, []);
+  const login = useCallback(
+    () => dispatch({ type: "showLogin", show: true }),
+    [],
+  );
   const roomAccessLost = useCallback(
     (lostRoomId: string, reason: RoomAccessLossReason) =>
       dispatch({ type: "roomAccessLost", roomId: lostRoomId, reason }),
@@ -135,8 +142,15 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
   const role = view.kind === "app" ? view.role : "account";
   const user = state.status === "ready" ? state.user : null;
   const context = useMemo(
-    () => ({ authRequired, role, user, logout: doLogout, roomAccessLost }),
-    [authRequired, role, user, doLogout, roomAccessLost],
+    () => ({
+      authRequired,
+      role,
+      user,
+      logout: doLogout,
+      login,
+      roomAccessLost,
+    }),
+    [authRequired, role, user, doLogout, login, roomAccessLost],
   );
 
   if (route.name === "reset") {
@@ -189,6 +203,11 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
               ? () => dispatch({ type: "showLogin", show: false })
               : undefined
           }
+          inRoom={
+            !!view.roomId &&
+            state.status === "ready" &&
+            state.guestRooms.includes(view.roomId)
+          }
         />
       );
     case "roomJoin":
@@ -224,10 +243,13 @@ const errorMessages: Record<
 export const LoginScreen = ({
   onSuccess,
   onUseRoomPassword,
+  inRoom = false,
 }: {
   onSuccess: () => void;
-  /** On a room page: go back to the room password screen */
+  /** On a room page: go back to the room password screen (or the room itself, see inRoom) */
   onUseRoomPassword?: () => void;
+  /** A guest of this room came from its ⋯ menu: the way back goes straight into the room */
+  inRoom?: boolean;
 }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -341,7 +363,9 @@ export const LoginScreen = ({
               className={styles.linkButton}
               onClick={onUseRoomPassword}
             >
-              Have a room password? Join the room
+              {inRoom
+                ? "Back to the room"
+                : "Have a room password? Join the room"}
             </button>
           </div>
         )}

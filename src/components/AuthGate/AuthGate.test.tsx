@@ -231,10 +231,11 @@ describe("AuthGate", () => {
 
 describe("AuthGate on a room page (guests)", () => {
   const Child = () => {
-    const { role, roomAccessLost } = useAuth();
+    const { role, roomAccessLost, login } = useAuth();
     return (
       <div>
         <span>room as {role}</span>
+        <button onClick={login}>log in</button>
         <button onClick={() => roomAccessLost("brave-otter-sings", "kicked")}>
           kick me
         </button>
@@ -391,6 +392,32 @@ describe("AuthGate on a room page (guests)", () => {
       );
     });
     expect(await screen.findByText("Join Brave otter sings")).toBeTruthy();
+  });
+
+  it("a guest in the room can log in and comes back as an account", async () => {
+    mockedSession.mockResolvedValueOnce({
+      ...stranger,
+      guestRooms: ["brave-otter-sings"],
+    });
+    mockedSession.mockResolvedValueOnce(signedIn);
+    mockedLogin.mockResolvedValue({ result: "ok" });
+    renderRoom();
+    expect(await screen.findByText("room as guest")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "log in" }));
+    });
+    // Back to the room without a password...
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Back to the room" }));
+    });
+    expect(await screen.findByText("room as guest")).toBeTruthy();
+    // ...or log in, which reopens the room as the account
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "log in" }));
+    });
+    typePassword("pw");
+    await submit();
+    expect(await screen.findByText("room as account")).toBeTruthy();
   });
 
   it("'Have an account? Log in' switches to the login", async () => {

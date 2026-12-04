@@ -217,6 +217,7 @@ const renderWith = (
           authRequired: ctx.authRequired ?? true,
           role: "account",
           logout: async () => {},
+          login: () => {},
           roomAccessLost: () => {},
           user: ctx.user === undefined ? owner : ctx.user,
         }}

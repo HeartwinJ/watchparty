@@ -50,6 +50,7 @@ const renderHome = ({ platformOwner = false, open = false } = {}) =>
           role: "account",
           user: { id: "u1", username: "sam", platformOwner },
           logout,
+          login: () => {},
           roomAccessLost: () => {},
         }}
       >
