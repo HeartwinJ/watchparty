@@ -114,6 +114,57 @@ export function audioCodecRank(codec: string | null): number {
   }
 }
 
+/** ISO 639-2 bibliographic codes (common in Matroska) → terminology codes, so "chi" and "zho" match */
+const B_TO_T: Record<string, string> = {
+  alb: "sqi",
+  arm: "hye",
+  baq: "eus",
+  bur: "mya",
+  chi: "zho",
+  cze: "ces",
+  dut: "nld",
+  fre: "fra",
+  geo: "kat",
+  ger: "deu",
+  gre: "ell",
+  ice: "isl",
+  mac: "mkd",
+  mao: "mri",
+  may: "msa",
+  per: "fas",
+  rum: "ron",
+  slo: "slk",
+  tib: "bod",
+  wel: "cym",
+};
+
+/** A normalized language code ("CHI" → "zho"), "" for none/undetermined */
+export function normalizeLanguage(code: string | null | undefined): string {
+  const c = (code ?? "").trim().toLowerCase();
+  if (!c || c === "und" || c === "mul" || c === "zxx") {
+    return "";
+  }
+  return B_TO_T[c] ?? c;
+}
+
+/** Whether two language codes from a file name the same (known) language */
+export function sameLanguage(a: string | null | undefined, b: string) {
+  const x = normalizeLanguage(a);
+  return x !== "" && x === normalizeLanguage(b);
+}
+
+/** The preferred language when the file has a usable track in it, else undefined */
+function preferredIn(
+  tracks: ProbedAudioTrack[],
+  preferLanguage: string | null | undefined,
+  usable: (track: ProbedAudioTrack) => boolean,
+) {
+  return preferLanguage &&
+    tracks.some((t) => usable(t) && sameLanguage(t.language, preferLanguage))
+    ? preferLanguage
+    : undefined;
+}
+
 /** The language a viewer would expect by default: the track flagged original, else default, else the first one */
 export function originalLanguage(tracks: ProbedAudioTrack[]): string {
   const pick =
@@ -125,16 +176,20 @@ export function originalLanguage(tracks: ProbedAudioTrack[]): string {
 }
 
 /**
- * Picks the audio track to play: one this browser can use, in the original language, not commentary, preferring
+ * Picks the audio track to play: one this browser can use, in the viewer's chosen language (`preferLanguage`, see
+ * logic/audioCarry.ts) when the file has a usable one, else the original language, not commentary, preferring
  * AAC/Opus, then AC-3/E-AC-3, over DTS/TrueHD; ties go to the file's default track, then file order.
  * Returns undefined when no track is usable.
  */
 export function chooseAudioTrack(
   tracks: ProbedAudioTrack[],
   usable: (track: ProbedAudioTrack) => boolean,
+  preferLanguage?: string | null,
 ): ProbedAudioTrack | undefined {
+  const wanted = preferredIn(tracks, preferLanguage, usable);
   const original = originalLanguage(tracks);
   const key = (t: ProbedAudioTrack, index: number) => [
+    wanted !== undefined && sameLanguage(t.language, wanted) ? 0 : 1,
     t.language === original ? 0 : 1,
     t.commentary ? 1 : 0,
     audioCodecRank(t.codec),
@@ -160,7 +215,11 @@ const nativeDefaultTrack = (tracks: ProbedAudioTrack[]) =>
 
 export function decidePlayback(
   probe: ProbeResult,
-  opts: { autoConvert: boolean },
+  opts: {
+    autoConvert: boolean;
+    /** The audio language this viewer picked for this show (logic/audioCarry.ts), if any */
+    preferLanguage?: string | null;
+  },
 ): PlaybackDecision {
   const { video, audio } = probe;
   if (!video && audio.length === 0) {
@@ -174,10 +233,10 @@ export function decidePlayback(
     t.copy || (t.decode && probe.encodeAudio);
 
   // Best track overall (direct or via conversion), and the one a plain <video> would play
-  const best = chooseAudioTrack(
-    audio,
-    (t) => t.native || (canConvert && audioConvertible(t)),
-  );
+  const playable = (t: ProbedAudioTrack) =>
+    t.native || (canConvert && audioConvertible(t));
+  const preferred = preferredIn(audio, opts.preferLanguage, playable);
+  const best = chooseAudioTrack(audio, playable, preferred);
   const nativeDefault = nativeDefaultTrack(audio);
 
   const directOk =
@@ -186,6 +245,7 @@ export function decidePlayback(
     (audio.length === 0 ||
       (nativeDefault.native &&
         // Converting just to switch language is only worth it when the default track isn't the original language
+        // (or the language this viewer chose)
         (!best || best.language === nativeDefault.language)));
   if (directOk) {
     return { mode: "direct", audioTrackId: nativeDefault?.id };
@@ -204,10 +264,12 @@ export function decidePlayback(
     videoProblem ??
     audioProblem ??
     (probe.containerNative
-      ? "The default audio track isn't the original language"
+      ? preferred
+        ? "The default audio track isn't the language you picked"
+        : "The default audio track isn't the original language"
       : `This browser can't open ${probe.container.toUpperCase()} files directly`);
 
-  const convertAudio = chooseAudioTrack(audio, audioConvertible);
+  const convertAudio = chooseAudioTrack(audio, audioConvertible, preferred);
   const convertOk =
     canConvert && videoConvertible && (audio.length === 0 || !!convertAudio);
 

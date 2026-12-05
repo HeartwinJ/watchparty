@@ -406,6 +406,127 @@ describe("useConvert.playUrl", () => {
   });
 });
 
+describe("remembering the audio language for the next episode", () => {
+  const track = (id: number, language: string, d = false) => ({
+    id,
+    codec: "aac",
+    language,
+    name: null,
+    channels: 2,
+    default: d,
+    original: false,
+    commentary: false,
+    ...ALL,
+  });
+  // Russian is the default; the browser can't open the container, so it converts
+  const twoLangs = (ids = [2, 3]) =>
+    probe({
+      containerNative: false,
+      audio: [track(ids[0], "rus", true), track(ids[1], "chi")],
+    });
+  const ep = (n: number, show = "tt9"): VideoMeta => ({
+    source: "aiostreams",
+    type: "series",
+    id: `${show}:1:${n}`,
+    imdbId: show,
+    season: 1,
+    episode: n,
+    title: "Show",
+    episodeTitle: null,
+    poster: null,
+    bingeGroup: null,
+  });
+  const pickChinese = async (
+    h: ReturnType<typeof setup>,
+    meta: VideoMeta | null,
+  ) => {
+    act(() => h.result.current.store.set({ videoMeta: meta }));
+    await act(() => h.c().playUrl(SRC, 0));
+    const t = transcoders.at(-1)!;
+    expect(t.opts.audioTrackId).toBe(2);
+    act(() =>
+      t.opts.onAudioTracks(
+        [
+          { id: 2, label: "Russian", languageCode: "rus" },
+          { id: 3, label: "Chinese", languageCode: "chi" },
+        ],
+        2,
+      ),
+    );
+    await act(() => h.c().setAudioTrack(3));
+  };
+
+  it("starts the show's next episode in the picked language, also after a reload", async () => {
+    probeMedia.mockResolvedValue(twoLangs());
+    const h = setup();
+    await pickChinese(h, ep(1));
+    expect(JSON.parse(window.localStorage.getItem("wp-audio-lang")!)).toEqual({
+      tt9: { lang: "zho", at: expect.any(Number) },
+    });
+
+    probeMedia.mockResolvedValue(twoLangs([7, 8]));
+    act(() => h.result.current.store.set({ videoMeta: ep(2) }));
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(8);
+
+    // A new page (another room, tomorrow) still knows it
+    h.unmount();
+    const fresh = setup();
+    act(() => fresh.result.current.store.set({ videoMeta: ep(3) }));
+    await act(() => fresh.c().playUrl(SRC, 0));
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(8);
+
+    // Another show keeps the file's default
+    act(() => fresh.result.current.store.set({ videoMeta: ep(1, "tt1") }));
+    await act(() => fresh.c().playUrl(SRC, 0));
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(7);
+  });
+
+  it("converts a file that would play directly when its default isn't the picked language", async () => {
+    probeMedia.mockResolvedValue(twoLangs());
+    const h = setup();
+    await pickChinese(h, ep(1));
+    probeMedia.mockResolvedValue(
+      probe({ audio: [track(5, "rus", true), track(6, "zho")] }),
+    );
+    act(() => h.result.current.store.set({ videoMeta: ep(2) }));
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(h.get().playback).toMatchObject({
+      mode: "convert",
+      reason: "The default audio track isn't the language you picked",
+    });
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(6);
+  });
+
+  it("carries plain links only within the page, and never movies", async () => {
+    probeMedia.mockResolvedValue(twoLangs());
+    const h = setup();
+    await pickChinese(h, null);
+    expect(window.localStorage.getItem("wp-audio-lang")).toBeNull();
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(3);
+
+    const movie = { ...ep(1), type: "movie", id: "tt5" } as VideoMeta;
+    await pickChinese(h, movie);
+    expect(window.localStorage.getItem("wp-audio-lang")).toBeNull();
+    // The plain link choice from before still stands
+    act(() => h.result.current.store.set({ videoMeta: null }));
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(transcoders.at(-1)!.opts.audioTrackId).toBe(3);
+  });
+
+  it("doesn't remember a pick on a file share", async () => {
+    const h = setup();
+    act(() => {
+      h.c().createTranscoder(new File([], "a.mkv"), video, 0, () => {});
+    });
+    const t = transcoders[0];
+    act(() => t.opts.onAudioTracks([{ id: 1, languageCode: "chi" }], 1));
+    await act(() => h.c().setAudioTrack(1));
+    expect(window.localStorage.getItem("wp-audio-lang")).toBeNull();
+  });
+});
+
 describe("re-packing laced Matroska for Volume boost in Firefox", () => {
   const mkv = (p: Record<string, unknown> = {}) =>
     probe({ container: "matroska", ...p });

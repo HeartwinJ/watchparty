@@ -24,7 +24,7 @@ A self-hosted site for watching videos in sync with friends. This is a personal 
 
 - YouTube, direct video links, HLS (`.m3u8`) and DASH streams.
 - **Movies & shows search** through an [AIOStreams](https://github.com/Viren070/AIOStreams) addon: search a title, pick a season and episode, and choose a stream. Streams are grouped by how likely they are to play in a browser.
-- **Auto-convert**: each viewer's browser checks what it can play and converts video it can't play natively (MKV, AC3/EAC3 audio, etc.), right there in that viewer's browser. Anyone whose device can't keep up can be sent a converted stream shared by someone else.
+- **Auto-convert**: each viewer's browser checks what it can play and converts video it can't play natively (MKV, AC3/EAC3 audio, etc.), right there in that viewer's browser. Anyone whose device can't keep up can be sent a converted stream shared by someone else. Files with several audio tracks get an audio track menu; if you switch language, the show's next episodes start in that language on your device too (remembered per show).
 - Screen sharing and stream-your-own-file over peer-to-peer WebRTC, with an optional Cloudflare TURN relay for strict networks.
 - A queue with drag to reorder.
 - **Stop video**: anyone can clear the player for everyone (⋯ menu or the top of the picker). The queue stays as it is.

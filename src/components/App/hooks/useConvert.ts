@@ -14,6 +14,19 @@ import {
 import { hasLacedAudio, urlRangeReader } from "../../../utils/matroskaLacing";
 import { isBoostActive, stuttersOnLacedAudio } from "../audioBoost";
 import type { PlayerApi } from "./usePlayer";
+import {
+  preferredAudioLanguage,
+  rememberAudioLanguage,
+  type AudioPref,
+} from "../logic/audioCarry";
+
+const localStore = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+};
 
 /** What the player/top bar can show while this device converts the room's video */
 export interface ConvertStatus {
@@ -70,6 +83,8 @@ export function useConvert(opts: {
   const playGenRef = useRef(0);
   // The link playing directly, and the load (playGenRef) it belongs to
   const directRef = useRef<{ src: string; gen: number } | null>(null);
+  // This page's last audio track pick, for the next plain link (logic/audioCarry.ts)
+  const lastAudioRef = useRef<AudioPref | null>(null);
   const callbacksRef = useRef(opts);
   callbacksRef.current = opts;
 
@@ -262,7 +277,16 @@ export function useConvert(opts: {
       try {
         const probe = await probeMedia(src);
         canConvert = probe.transcodeSupported;
-        decision = decidePlayback(probe, { autoConvert: convertEnabled });
+        // Read after the probe: by now REC:videoMeta for this video has arrived (it follows REC:host right away)
+        const preferLanguage = preferredAudioLanguage({
+          meta: store.get().videoMeta,
+          last: lastAudioRef.current,
+          storage: localStore(),
+        });
+        decision = decidePlayback(probe, {
+          autoConvert: convertEnabled,
+          preferLanguage,
+        });
         if (
           decision.mode === "direct" &&
           repack &&
@@ -372,10 +396,24 @@ export function useConvert(opts: {
     };
 
     // Switches the audio track of the file being converted (e.g. another language). Local to this device for links,
-    // for a shared file it changes what everyone hears since viewers receive the converted stream.
+    // for a shared file it changes what everyone hears since viewers receive the converted stream. For links, the
+    // language is remembered so the show's next episode starts in it (logic/audioCarry.ts).
     const setAudioTrack = async (id: number) => {
       try {
         await transcoderRef.current?.selectAudioTrack(id);
+        const { audioTracks, videoMeta, playback } = store.get();
+        const track = audioTracks?.find((t) => t.id === id);
+        if (track && playback?.mode === "convert") {
+          const pref = rememberAudioLanguage({
+            meta: videoMeta,
+            lang: track.languageCode,
+            storage: localStore(),
+            now: Date.now(),
+          });
+          if (pref) {
+            lastAudioRef.current = pref;
+          }
+        }
       } catch (err) {
         console.error(err);
         showError(
