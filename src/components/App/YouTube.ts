@@ -68,10 +68,12 @@ export class YouTube implements Player {
     this.watchPartyYTPlayer?.seekTo(time, true);
   };
 
+  /** Play unless it's playing or loading: also for a video that's cued or never started (only PAUSED used to count) */
   shouldPlay = () => {
+    const state = this.watchPartyYTPlayer?.getPlayerState();
     return (
-      this.watchPartyYTPlayer?.getPlayerState() ===
-        window.YT?.PlayerState.PAUSED ||
+      (state !== window.YT?.PlayerState.PLAYING &&
+        state !== window.YT?.PlayerState.BUFFERING) ||
       this.getCurrentTime() === this.getDuration()
     );
   };

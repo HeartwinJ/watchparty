@@ -61,7 +61,6 @@ export function usePlayer(opts: {
   const { store, cmd, clientId, share } = opts;
   const youtubeRef = useRef(new YouTube(null));
   const htmlRef = useRef(new HTML(VIDEO_ELEMENT_ID));
-  const ytDebounce = useRef(true);
   /** The player container (video + controls + overlays) that goes fullscreen; set by the player view */
   const containerRef = useRef<HTMLElement | null>(null);
   const driftRef = useRef<DriftState>(initialDriftState());
@@ -214,7 +213,10 @@ export function usePlayer(opts: {
         return;
       }
       if (current().shouldPlay()) {
-        cmd.play();
+        // The room is already playing and only this device stopped (e.g. YouTube paused itself): just catch up
+        if (store.get().roomPaused) {
+          cmd.play();
+        }
         localPlay();
       } else {
         cmd.pause();
@@ -476,31 +478,26 @@ export function usePlayer(opts: {
               console.log(e.data, e.target.getVideoUrl());
               onVideoEnded(e.target.getVideoUrl());
             }
-            const paused = store.get().roomPaused;
-            // Play/pause from the YouTube UI (e.g. clicking the iframe) is sent to the room
-            if (isGhost()) {
-              // A ghost can't play/pause the room: keep following it
-              if (e.data === states?.PLAYING && paused) {
-                localPause();
-              } else if (e.data === states?.PAUSED && !paused) {
-                localPlay();
-              }
+            if (!usingYoutube()) {
               return;
             }
-            if (
-              ytDebounce.current &&
-              ((e.data === states?.PLAYING && paused) ||
-                (e.data === states?.PAUSED && !paused))
-            ) {
-              ytDebounce.current = false;
-              if (e.data === states?.PLAYING) {
-                cmd.play();
-                localPlay();
-              } else {
-                cmd.pause();
-                localPause();
-              }
-              window.setTimeout(() => (ytDebounce.current = true), 500);
+            // Nobody can click inside the YouTube player (no YouTube controls, and the gesture layer covers it), so
+            // a PLAYING/PAUSED that disagrees with the room is the player acting on its own: autoplay blocked, a
+            // background tab, a battery saver or extension. Never pass it on to the room (one viewer's player pausing
+            // itself used to pause everyone, again after every play); follow the room or say what happened.
+            const paused = store.get().roomPaused;
+            if (e.data === states?.PLAYING && paused) {
+              localPause();
+            } else if (e.data === states?.PAUSED && !paused && isGhost()) {
+              // A ghost only watches: keep following the room
+              localPlay();
+            } else if (e.data === states?.PAUSED && !paused) {
+              store.set({
+                playerNotice: {
+                  text: "YouTube paused on this device. Press play to catch up.",
+                  at: Date.now(),
+                },
+              });
             }
           },
         },
