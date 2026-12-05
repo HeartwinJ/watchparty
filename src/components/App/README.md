@@ -78,6 +78,10 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   `?visible=1` link does that from the start). Screen/file shares don't play for ghosts (their WebRTC needs signaling).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
+  The YouTube player's own PLAYING/PAUSED are never sent to the room (nobody can click inside it: no YouTube
+  controls, and the gesture layer covers it), so a player that pauses itself (autoplay blocked, background tab) can't
+  pause everyone: one that starts on its own is paused again, one that pauses on its own shows "Press play to catch
+  up". Play/pause (`roomTogglePlay`) on a device that's paused while the room plays only resumes that device.
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
   state. `state.isPublishing` drives the UI.
 

@@ -182,7 +182,8 @@ describe("usePlayer playback", () => {
   });
 
   it("roomTogglePlay tells the room and plays or pauses", async () => {
-    const { api, cmd, get } = setup();
+    const { api, cmd, get, set } = setup();
+    set({ roomPaused: true });
     Object.defineProperty(video, "paused", { configurable: true, value: true });
     await act(async () => api().roomTogglePlay());
     expect(cmd.play).toHaveBeenCalled();
@@ -655,7 +656,7 @@ describe("usePlayer YouTube iframe API", () => {
       getVideoUrl: () => YT,
       playVideo: vi.fn(),
       pauseVideo: vi.fn(),
-      getPlayerState: () => 1,
+      getPlayerState: vi.fn(() => 1),
       getCurrentTime: () => 0,
       getDuration: () => 100,
       mute: vi.fn(),
@@ -736,18 +737,46 @@ describe("usePlayer YouTube iframe API", () => {
     expect(cmd.nextEpisode).toHaveBeenCalledWith({ action: "ended", url: YT });
   });
 
-  it("sends play/pause from the YouTube UI to the room, debounced", async () => {
-    vi.useFakeTimers();
-    const { events, set, cmd } = loadYT();
+  it("never sends YouTube's own play/pause to the room: follows the room or explains", async () => {
+    const { events, set, get, cmd, ytPlayer } = loadYT();
+    act(() => events().onReady());
+    // The player started by itself while the room is paused: pause it again here only
     set({ roomMedia: YT, roomPaused: true });
     await act(async () => events().onStateChange({ data: 1, target: {} }));
-    expect(cmd.play).toHaveBeenCalledTimes(1);
-    // Within 500 ms: ignored
+    expect(ytPlayer.pauseVideo).toHaveBeenCalled();
+    // It paused by itself (autoplay blocked, background tab) while the room plays: tell this viewer, not the room
+    set({ roomPaused: false, playerNotice: null });
     await act(async () => events().onStateChange({ data: 2, target: {} }));
+    expect(get().playerNotice?.text).toMatch(/Press play to catch up/);
+    expect(get().roomPaused).toBe(false);
+    expect(cmd.play).not.toHaveBeenCalled();
     expect(cmd.pause).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(500);
+  });
+
+  it("lets a ghost keep following the room", async () => {
+    const { events, set, ytPlayer } = loadYT();
+    act(() => events().onReady());
+    set({
+      roomMedia: YT,
+      roomPaused: false,
+      ghost: true,
+      isAutoPlayable: true,
+    });
     await act(async () => events().onStateChange({ data: 2, target: {} }));
-    expect(cmd.pause).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(ytPlayer.playVideo).toHaveBeenCalled());
+  });
+
+  it("Play on a paused device in a playing room only catches up here", async () => {
+    const { events, set, cmd, api, ytPlayer } = loadYT();
+    act(() => events().onReady());
+    ytPlayer.getPlayerState.mockReturnValue(2);
+    set({ roomMedia: YT, roomPaused: false, isAutoPlayable: true });
+    await act(async () => api().roomTogglePlay());
+    expect(cmd.play).not.toHaveBeenCalled();
+    expect(cmd.pause).not.toHaveBeenCalled();
+    set({ roomPaused: true });
+    await act(async () => api().roomTogglePlay());
+    expect(cmd.play).toHaveBeenCalledTimes(1);
   });
 
   it("ignores state changes while the room isn't on YouTube", () => {

@@ -31,7 +31,7 @@ function fakeYT(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  (window as any).YT = { PlayerState: { PAUSED: 2, BUFFERING: 3 } };
+  (window as any).YT = { PlayerState: { PLAYING: 1, PAUSED: 2, BUFFERING: 3 } };
 });
 afterEach(() => {
   delete (window as any).YT;
@@ -117,12 +117,20 @@ describe("YouTube player", () => {
     expect(yt.stopVideo).toHaveBeenCalled();
   });
 
-  it("shouldPlay when paused or at the end", () => {
+  it("shouldPlay unless playing or loading, or at the end", () => {
     const yt = fakeYT();
     const p = new YouTube(yt as any);
     expect(p.shouldPlay()).toBe(false);
     yt.getPlayerState.mockReturnValue(2);
     expect(p.shouldPlay()).toBe(true);
+    // Cued or never started: Play must play, not pause
+    for (const state of [5, -1, 0]) {
+      yt.getPlayerState.mockReturnValue(state);
+      expect(p.shouldPlay()).toBe(true);
+    }
+    // Loading: a press pauses
+    yt.getPlayerState.mockReturnValue(3);
+    expect(p.shouldPlay()).toBe(false);
     yt.getPlayerState.mockReturnValue(1);
     yt.getCurrentTime.mockReturnValue(100);
     expect(p.shouldPlay()).toBe(true);
