@@ -206,6 +206,12 @@ videoMeta})` ("Pick another"), `pickerTarget`, `pickerMode`.
   measures `canPlayType` / `MediaSource.isTypeSupported` / WebCodecs decode+encode per track), then
   `decidePlayback()` (`logic/playback.ts`, pure) picks **direct**, **convert** (copy what plays, re-encode the rest,
   with `chooseAudioTrack`: original language, AAC/Opus > AC-3/E-AC-3 > DTS/TrueHD, no commentary) or **fail**.
+  **Audio language carry** (`logic/audioCarry.ts`): picking a track in the Audio menu while converting a link
+  remembers its language per device: per show (`showId` of `videoMeta`) in `localStorage` `wp-audio-lang` (50 shows),
+  plain links (no `videoMeta`) only for the page, movies never. `playUrl` reads it after the probe (by then
+  `REC:videoMeta` has arrived) and passes it to `decidePlayback` as `preferLanguage`: a usable track in that language
+  beats the original language, and a file whose default track is another language is converted to switch (codes are
+  compared with `sameLanguage`, so `chi`/`zho` match). File shares aren't remembered.
   If the probe can't read the URL (no CORS, timeout) it plays directly. A decode error during direct play falls back
   to conversion when possible. With the setting off it plays directly and only reports failures.
 - `state.playback` is the decision; `room.convert.status` (`getConvertStatus`) is `{label: "Converting · 34%

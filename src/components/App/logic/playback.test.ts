@@ -4,7 +4,9 @@ import {
   audioCodecRank,
   chooseAudioTrack,
   decidePlayback,
+  normalizeLanguage,
   originalLanguage,
+  sameLanguage,
   videoCodecName,
   type ProbeResult,
   type ProbedAudioTrack,
@@ -318,5 +320,57 @@ describe("decidePlayback without video", () => {
       mode: "fail",
       reason: "DTS audio isn't supported in this browser",
     });
+  });
+});
+
+describe("the viewer's picked language", () => {
+  const on = { autoConvert: true };
+  it("normalizes and compares language codes", () => {
+    expect(normalizeLanguage(" CHI ")).toBe("zho");
+    expect(normalizeLanguage("und")).toBe("");
+    expect(normalizeLanguage(null)).toBe("");
+    expect(sameLanguage("chi", "zho")).toBe(true);
+    expect(sameLanguage("und", "und")).toBe(false);
+    expect(sameLanguage("eng", "fre")).toBe(false);
+  });
+
+  it("prefers it over the original language", () => {
+    const orig = aac({ language: "jpn", original: true, default: true });
+    const dub = aac({ language: "eng" });
+    expect(chooseAudioTrack([orig, dub], () => true, "eng")).toBe(dub);
+    // Not in the file, or not usable: the usual choice
+    expect(chooseAudioTrack([orig, dub], () => true, "ger")).toBe(orig);
+    expect(chooseAudioTrack([orig, dub], (t) => t === orig, "eng")).toBe(orig);
+  });
+
+  it("plays directly when the default is in it, even if that's a dub", () => {
+    const dub = aac({ language: "ger", default: true });
+    const orig = aac({ language: "eng", original: true });
+    expect(
+      decidePlayback(probe({ audio: [dub, orig] }), {
+        ...on,
+        preferLanguage: "deu",
+      }),
+    ).toEqual({ mode: "direct", audioTrackId: dub.id });
+  });
+
+  it("converts to it when the default is another language", () => {
+    const rus = aac({ language: "rus", default: true, original: true });
+    const chi = aac({ language: "chi" });
+    expect(
+      decidePlayback(probe({ audio: [rus, chi] }), {
+        ...on,
+        preferLanguage: "zho",
+      }),
+    ).toEqual({
+      mode: "convert",
+      audioTrackId: chi.id,
+      heavy: false,
+      reason: "The default audio track isn't the language you picked",
+    });
+    // Without a pick the original plays directly
+    expect(decidePlayback(probe({ audio: [rus, chi] }), on).mode).toBe(
+      "direct",
+    );
   });
 });
