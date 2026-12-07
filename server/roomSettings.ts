@@ -1,6 +1,10 @@
 // Room-wide settings (CMD:roomSettings / REC:roomSettings): validation, normalization and a light rate limit.
 // Everything here is pure so it can be unit tested without a socket.
 import { normalizeSkipIntro } from "./introSkip.ts";
+import {
+  DEFAULT_SPONSOR_CATEGORIES,
+  normalizeSponsorCategories,
+} from "./sponsorBlock.ts";
 
 export const ROOM_TITLE_MAX = 60;
 export const NEXT_EPISODE_OFFSET_MIN = 5;
@@ -12,6 +16,7 @@ export const DEFAULT_ROOM_SETTINGS: Readonly<RoomSettings> = Object.freeze({
   nextEpisodeOffset: 25,
   autoSyncSubtitles: false,
   skipIntro: 0,
+  sponsorBlock: DEFAULT_SPONSOR_CATEGORIES as SponsorCategory[],
 });
 
 /** The settings keys, in the order they're announced in chat */
@@ -21,6 +26,7 @@ export const ROOM_SETTINGS_KEYS = [
   "nextEpisodeOffset",
   "autoSyncSubtitles",
   "skipIntro",
+  "sponsorBlock",
 ] as const satisfies readonly (keyof RoomSettings)[];
 
 // C0/C1 control characters, plus line/paragraph separators and bidi overrides/isolates (they can reorder the
@@ -83,6 +89,10 @@ export function parseRoomSettingsPatch(
   if (skipIntro !== undefined) {
     patch.skipIntro = skipIntro;
   }
+  const sponsorBlock = normalizeSponsorCategories(data.sponsorBlock);
+  if (sponsorBlock !== undefined) {
+    patch.sponsorBlock = sponsorBlock;
+  }
   return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
@@ -97,7 +107,7 @@ export function applyRoomSettingsPatch(
   patch: Partial<RoomSettings>,
 ): { settings: RoomSettings; changed: (keyof RoomSettings)[] } {
   const settings = { ...current, ...patch };
-  const changed = ROOM_SETTINGS_KEYS.filter((k) => settings[k] !== current[k]);
+  const changed = diffRoomSettings(current, settings);
   return { settings: changed.length ? settings : current, changed };
 }
 
@@ -106,7 +116,15 @@ export function diffRoomSettings(
   a: RoomSettings,
   b: RoomSettings,
 ): (keyof RoomSettings)[] {
-  return ROOM_SETTINGS_KEYS.filter((k) => a[k] !== b[k]);
+  return ROOM_SETTINGS_KEYS.filter((k) => !sameValue(a[k], b[k]));
+}
+
+/** Setting values are primitives or (normalized, ordered) arrays of strings */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return a === b;
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { AudioTrackInfo } from "../../utils/clientTranscode";
 import type { Store } from "./hooks/useStore";
 import type { SyncStatus } from "./logic/sync";
+import { DEFAULT_SPONSOR_CATEGORIES } from "./logic/sponsorBlock";
 import type { SubtitleScope } from "./logic/subtitles";
 import { initialCallState, type CallUiState } from "./call/callReducer";
 import { CALL_PREFS, readPref } from "./call/logic";
@@ -86,6 +87,10 @@ export interface RoomState {
    * undone skip, so an "ended" from that start past the end is never taken for the real end.
    */
   introSkipStart: number | null;
+  /** SponsorBlock segments of the current YouTube video (REC:sponsorSegments); cleared by REC:host */
+  sponsorSegments: SponsorSegmentsInfo | null;
+  /** The latest REC:sponsorSkip (the "Skipped sponsor · Undo" notice), with a receive timestamp */
+  sponsorSkip: (SponsorSkipInfo & { at: number }) | null;
   // Client-side conversion (see useConvert)
   /** Per-device "Auto-convert when needed" (default on). Kept as `convertEnabled` for compatibility. */
   convertEnabled: boolean;
@@ -168,6 +173,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   nextEpisodeOffset: 25,
   autoSyncSubtitles: false,
   skipIntro: 0,
+  sponsorBlock: [...DEFAULT_SPONSOR_CATEGORIES],
 };
 
 export type RoomStore = Store<RoomState>;
@@ -234,6 +240,8 @@ export function createInitialRoomState(): RoomState {
     pickOpen: false,
     introSkip: null,
     introSkipStart: null,
+    sponsorSegments: null,
+    sponsorSkip: null,
     convertEnabled: readAutoConvert(),
     playback: undefined,
     convertProgress: undefined,

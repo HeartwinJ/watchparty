@@ -46,6 +46,11 @@ import {
 import type { NextEpisodeResolver } from "./addons/nextEpisode.ts";
 import { NextEpisodeController } from "./nextEpisodeController.ts";
 import { IntroSkipTracker, introSkipStart } from "./introSkip.ts";
+import {
+  parseSponsorSkipCommand,
+  SponsorSkipTracker,
+  type SponsorBlockService,
+} from "./sponsorBlock.ts";
 import { parseRoomPasswordCommand, RoomAccess } from "./roomAccess.ts";
 import { nowPlayingChatLine, type NowPlayingVia } from "./nowPlaying.ts";
 import {
@@ -187,6 +192,11 @@ export class Room {
   private readyCheck = new ReadyCheck();
   /** Skip intro for the current video (introSkip.ts) */
   private introSkip = new IntroSkipTracker();
+  /** SponsorBlock segments of the current YouTube video and what was skipped (sponsorBlock.ts), in memory only */
+  private sponsor = new SponsorSkipTracker();
+  private sponsorLimiter = createWindowLimiter(20, 10_000);
+  /** SponsorBlock lookups (set by app.ts; null = SPONSORBLOCK_URL is off) */
+  public static sponsorBlock: SponsorBlockService | null = null;
   /** Room auto-sync of subtitles: who computes it, whether the result may be applied (subtitleAutoSync.ts) */
   private subtitleSync = new SubtitleAutoSync();
   /** How long a voice call member whose socket dropped stays in the call (tests shorten it) */
@@ -304,6 +314,8 @@ export class Room {
         this.saveRoom();
       }
     }
+    this.sponsor.reset(this.video);
+    this.loadSponsorSegments();
 
     this.tsInterval = setInterval(async () => {
       // console.log(roomId, this.video, this.roster, this.tsMap, this.nameMap);
@@ -428,6 +440,7 @@ export class Room {
       socket.emit("REC:readyCheck", this.readyCheck.getState());
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
       socket.emit("REC:pick", this.pick.snapshot());
+      socket.emit("REC:sponsorSegments", this.sponsor.snapshot());
       if (!ghost) {
         // Ghosts never see the call (and the roster didn't change)
         socket.emit("REC:callState", this.call.snapshot());
@@ -514,6 +527,11 @@ export class Room {
       on("CMD:subtitleSync", (data: unknown) =>
         this.subtitleSyncCommand(socket, data),
       );
+      on("CMD:sponsorSkip", (data: unknown) => {
+        if (this.sponsorLimiter.allow(socket.id)) {
+          this.sponsorSkip(socket, data);
+        }
+      });
       on("CMD:askHost", () => {
         socket.emit("REC:host", this.getHostState());
       });
@@ -857,6 +875,7 @@ export class Room {
     this.playbackRate = 1;
     this.setLoadedTiming(this.loadSubtitleTiming(data, meta));
     this.subtitleSync.reset(data, this.hasSubtitleTiming());
+    this.sponsor.reset(data);
     this.applyReadyCheck(this.readyCheck.reset(Date.now()));
     this.tsMap = {};
     this.preventTSUpdate = true;
@@ -870,6 +889,7 @@ export class Room {
       const info: IntroSkipInfo = { seconds: skipped };
       this.io.of(this.roomId).emit("REC:introSkip", info);
     }
+    this.loadSponsorSegments();
     if (socket && data) {
       const chatMsg = { id: socket.clientId, cmd: "host", msg: data };
       this.addChatMessage(socket, chatMsg);
@@ -1174,6 +1194,81 @@ export class Room {
     this.nextEpisode.tick(this.videoTS);
   };
 
+  /**
+   * Looks up the current video's SponsorBlock segments (YouTube only, while the room skips any category) and sends
+   * them to everyone, unless the room has moved on to another video meanwhile.
+   */
+  private loadSponsorSegments = () => {
+    const service = Room.sponsorBlock;
+    const video = this.video;
+    const id = video ? getYoutubeVideoID(video) : "";
+    if (
+      !service ||
+      !id ||
+      !this.roomSettings.sponsorBlock.length ||
+      this.sponsor.loaded
+    ) {
+      return;
+    }
+    service.segments(id).then(
+      (segments) => {
+        if (
+          !this.destroyed &&
+          segments.length &&
+          this.sponsor.load(video, segments)
+        ) {
+          this.io
+            .of(this.roomId)
+            .emit("REC:sponsorSegments", this.sponsor.snapshot());
+        }
+      },
+      (e) => console.warn("SponsorBlock lookup failed:", String(e?.message)),
+    );
+  };
+
+  /**
+   * CMD:sponsorSkip. `{uuid}`: a player reached a segment; the first report skips everyone to its end (no chat line,
+   * the notice says it). `{action: "undo", uuid}`: watch it after all: never skipped again for this video, and
+   * everyone goes back to its start like a normal seek.
+   */
+  private sponsorSkip = (socket: Socket, raw: unknown) => {
+    const cmd = parseSponsorSkipCommand(raw);
+    if (!cmd || !this.video) {
+      return;
+    }
+    const ns = this.io.of(this.roomId);
+    if (cmd.action === "undo") {
+      const seg = this.sponsor.undo(cmd.uuid);
+      if (!seg) {
+        return;
+      }
+      ns.emit("REC:sponsorSegments", this.sponsor.snapshot());
+      ns.emit("REC:sponsorSkip", null);
+      this.seekVideo(socket, seg.start);
+      socket.emit("REC:seek", seg.start);
+      return;
+    }
+    const seg = this.sponsor.skip(cmd.uuid, this.roomSettings.sponsorBlock);
+    if (!seg) {
+      return;
+    }
+    this.introSkip.interact();
+    this.videoTS = seg.end;
+    this.nextEpisode.seek(seg.end);
+    this.tsMap = {};
+    this.ignoreTsUntil = Date.now() + 1000;
+    ns.emit("REC:tsMap", this.tsMap);
+    ns.emit("REC:seek", seg.end);
+    const info: SponsorSkipInfo = {
+      uuid: seg.uuid,
+      category: seg.category,
+      start: seg.start,
+      end: seg.end,
+    };
+    ns.emit("REC:sponsorSkip", info);
+    this.history.save(this.historySnapshot());
+  };
+
   /** Forgets the current video's skip and hides everyone's "Skipped intro" notice */
   private endIntroSkip = () => {
     if (this.introSkip.clear()) {
@@ -1384,6 +1479,10 @@ export class Room {
     if (!this.roomSettings.readyCheck) {
       // Turned off while waiting: stop waiting and play
       this.applyReadyCheck(this.readyCheck.disable(Date.now()));
+    }
+    if (!before.sponsorBlock.length) {
+      // SponsorBlock was off, so the current video's segments were never looked up
+      this.loadSponsorSegments();
     }
     this.queueSettingsChat(socket.clientId, before);
   };

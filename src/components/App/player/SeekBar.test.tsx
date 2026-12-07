@@ -132,3 +132,19 @@ describe("SeekBar", () => {
     expect(slider.getAttribute("aria-valuetext")).not.toBe("01:00 of 10:00");
   });
 });
+
+describe("SeekBar SponsorBlock segments", () => {
+  it("marks segments and names them in the hover tip", () => {
+    const { slider } = setup({
+      segments: [{ uuid: "s1", category: "sponsor", start: 60, end: 120 }],
+    });
+    const marks = slider.querySelectorAll("[data-category]");
+    expect(marks).toHaveLength(1);
+    expect((marks[0] as HTMLElement).style.left).toBe("10%");
+    // x = 100 + 1000 × 90/600
+    fireEvent.pointerMove(slider, { clientX: 250, pointerType: "mouse" });
+    expect(slider.textContent).toContain("1:30 · Sponsors");
+    fireEvent.pointerMove(slider, { clientX: 700, pointerType: "mouse" });
+    expect(slider.textContent).not.toContain("Sponsors");
+  });
+});

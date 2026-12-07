@@ -39,7 +39,8 @@ A self-hosted site for watching videos in sync with friends. This is a personal 
 
 **Rooms and hosting**
 
-- Room settings: title, ready check, when the next-episode card appears, subtitle auto-sync and skip intro.
+- **SponsorBlock for YouTube** (on by default, per room): sponsors, self-promotion and "like and subscribe" reminders in YouTube videos are skipped for everyone at once, using segments from the [SponsorBlock](https://sponsor.ajay.app) community. The host picks the categories (also intros, endcards, previews, hooks, filler, non-music parts). Skipped parts are marked on the seek bar, and everyone sees "Skipped sponsor (0:32) · Undo" for a few seconds; Undo takes the room back and doesn't skip that part again. The server looks segments up by a hash prefix only, so neither the video id nor anyone's browser goes to SponsorBlock.
+- Room settings: title, ready check, when the next-episode card appears, subtitle auto-sync, skip intro and SponsorBlock.
 - Resizable sidebar on desktop, and a bottom sheet on phones.
 - **Accounts by invite only**: the instance owner's account comes from `ADMIN_USERNAME`/`ADMIN_PASSWORD`. They invite people with single-use links (Home → Invite someone or the admin page, valid 7 days), and the invited person picks a username and password. Signed-in people can start rooms (up to `MAX_ROOMS_PER_USER` each), skip room passwords, and see the watch history of the rooms they host.
 - **Guests without an account** get a room link plus that room's auto-generated password (or a link with the password built in), pick a display name once, and can only use that one room.
@@ -87,6 +88,7 @@ All settings are environment variables. See [`.env.example`](.env.example) and `
 | `ROOM_MAX_IDLE_DAYS`                   | Delete rooms nobody has used for this many days (default `60`, `0` = never)                          |
 | `USAGE_RETENTION_DAYS`                 | Keep the admin page's usage data this many days (default `365`, `0` = forever)                       |
 | `CINEMETA_URL` / `KITSU_URL`           | Pick together's catalogs (default: the public Cinemeta and Kitsu addons). Only for a mirror          |
+| `SPONSORBLOCK_URL`                     | Where YouTube SponsorBlock segments come from (default: the public server). `off` turns it off       |
 | `GHOST_SPECTATE`                       | `true` lets the instance owner watch rooms they don't host invisibly (default off; not in open mode) |
 | `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles                                                                   |
 | `OPENSUBTITLES_KEY`                    | Adds subtitle search by file name (an OpenSubtitles.com API key); title search needs no key          |

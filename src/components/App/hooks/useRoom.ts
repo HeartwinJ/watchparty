@@ -23,6 +23,7 @@ import type { Chat } from "../../Chat/Chat";
 import { createInitialRoomState } from "../roomState";
 import { getMediaDisplayName } from "../logic/media";
 import { useStore } from "./useStore";
+import { useSponsorBlock } from "./useSponsorBlock";
 import { getJoinSeekTarget } from "../logic/sync";
 import { useRoomSocket, type RoomSocketHandlers } from "./useRoomSocket";
 import { usePlayer } from "./usePlayer";
@@ -154,6 +155,7 @@ export function useRoom(roomId: string) {
   });
   const call = useCall({ store, cmd, clientId, roomId, player });
   const pick = usePickTogether({ store, cmd, clientId });
+  useSponsorBlock({ state, store, cmd, player });
 
   const actions = useMemo(() => {
     const updateName = (name: string) => {
@@ -210,6 +212,9 @@ export function useRoom(roomId: string) {
         // A skipped intro is announced right after this (REC:introSkip)
         introSkip: null,
         introSkipStart: null,
+        // The new video's segments come with REC:sponsorSegments
+        sponsorSegments: null,
+        sponsorSkip: null,
       });
       const video = player.html().getVideoEl();
 
@@ -461,6 +466,10 @@ export function useRoom(roomId: string) {
           ...(skipped ? { introSkipStart: info.seconds } : {}),
         });
       },
+      "REC:sponsorSegments": (sponsorSegments) =>
+        store.set({ sponsorSegments }),
+      "REC:sponsorSkip": (info) =>
+        store.set({ sponsorSkip: info ? { ...info, at: Date.now() } : null }),
       "REC:playbackIssue": (issue) =>
         store.set({ playbackIssue: { ...issue, at: Date.now() } }),
       "REC:roomSettings": (roomSettings) => {

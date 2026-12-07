@@ -49,6 +49,11 @@ import {
   SKIP_INTRO_PRESETS,
   skipIntroPresetLabel,
 } from "../logic/introSkip";
+import {
+  describeSponsorCategories,
+  SPONSOR_CATEGORIES,
+  SPONSOR_CATEGORY_LABELS,
+} from "../logic/sponsorBlock";
 import styles from "./Shell.module.css";
 
 /**
@@ -136,12 +141,18 @@ export const RoomSettingsModal = ({
           <p className={styles.settingsNote}>
             {state.ghost
               ? "You're watching invisibly, so you can't change the room. Join visibly to change its settings."
-              : "Only the room's host can change the title, the ready check, the next-episode card, skip intro and the room password."}
+              : "Only the room's host can change the title, the ready check, the next-episode card, skip intro, SponsorBlock and the room password."}
           </p>
           <p className={styles.settingsNote}>
             Skip intro:{" "}
             {state.roomSettings.skipIntro
               ? `videos start at ${formatSkipIntro(state.roomSettings.skipIntro)}`
+              : "off"}
+          </p>
+          <p className={styles.settingsNote}>
+            SponsorBlock (YouTube):{" "}
+            {state.roomSettings.sponsorBlock?.length
+              ? `skips ${describeSponsorCategories(state.roomSettings.sponsorBlock)}`
               : "off"}
           </p>
         </div>
@@ -273,6 +284,10 @@ const RoomWideSettings = ({ room, roomId }: { room: Room; roomId: string }) => {
         value={roomSettings.skipIntro}
         onChange={(skipIntro) => send({ skipIntro })}
       />
+      <SponsorBlockSetting
+        value={roomSettings.sponsorBlock ?? []}
+        onChange={(sponsorBlock) => send({ sponsorBlock })}
+      />
       <RoomPasswordSettings room={room} />
     </div>
   );
@@ -373,6 +388,39 @@ export const SkipIntroSetting = ({
     </Input.Wrapper>
   );
 };
+
+/**
+ * SponsorBlock: which community-submitted segments of YouTube videos the room skips for everyone. Each chip is
+ * sent right away; none selected turns it off.
+ */
+export const SponsorBlockSetting = ({
+  value,
+  onChange,
+}: {
+  value: SponsorCategory[];
+  onChange: (categories: SponsorCategory[]) => void;
+}) => (
+  <Input.Wrapper
+    label="SponsorBlock (YouTube)"
+    description="Skips these parts of YouTube videos for everyone, using segments from the SponsorBlock community. Skipped parts are marked on the seek bar, and anyone can undo a skip."
+  >
+    <Chip.Group
+      multiple
+      value={value}
+      onChange={(v) =>
+        onChange(SPONSOR_CATEGORIES.filter((c) => v.includes(c)))
+      }
+    >
+      <Group gap={6} mt={8}>
+        {SPONSOR_CATEGORIES.map((c) => (
+          <Chip key={c} value={c} size="xs">
+            {SPONSOR_CATEGORY_LABELS[c]}
+          </Chip>
+        ))}
+      </Group>
+    </Chip.Group>
+  </Input.Wrapper>
+);
 
 /**
  * The room password (host only): masked with a reveal toggle, copy, regenerate, set your own, and on/off. A new

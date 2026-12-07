@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { formatTimestamp } from "../../../utils/utils";
+import { SPONSOR_CATEGORY_LABELS } from "../logic/sponsorBlock";
 import styles from "./Player.module.css";
 
 /**
@@ -14,6 +15,8 @@ export function SeekBar(props: {
   /** Wall-clock base for live streams (formatTimestamp's zeroTime) */
   zeroTime?: number;
   disabled?: boolean;
+  /** SponsorBlock segments the room skips: marked on the track, named in the hover tip */
+  segments?: readonly SponsorSegment[];
 }) {
   const { duration, onSeek, zeroTime } = props;
   const ref = useRef<HTMLDivElement>(null);
@@ -33,6 +36,11 @@ export function SeekBar(props: {
   const shown = drag ?? props.currentTime;
   const tip = drag ?? hover;
   const disabled = props.disabled || !valid;
+  const segments = valid ? (props.segments ?? []) : [];
+  const tipSegment =
+    tip === null
+      ? undefined
+      : segments.find((s) => tip >= s.start && tip < s.end);
 
   return (
     <div
@@ -112,6 +120,17 @@ export function SeekBar(props: {
             />
           ))}
         <div className={styles.played} style={{ width: pct(shown) }} />
+        {segments.map((s) => (
+          <div
+            key={s.uuid}
+            className={styles.segment}
+            data-category={s.category}
+            style={{
+              left: pct(s.start),
+              width: `calc(${pct(s.end)} - ${pct(s.start)})`,
+            }}
+          />
+        ))}
         {tip !== null && valid && (
           <div className={styles.hoverLine} style={{ left: pct(tip) }} />
         )}
@@ -120,6 +139,7 @@ export function SeekBar(props: {
       {tip !== null && valid && (
         <div className={styles.seekTip} style={{ left: pct(tip) }}>
           {formatTimestamp(tip, zeroTime)}
+          {tipSegment && ` · ${SPONSOR_CATEGORY_LABELS[tipSegment.category]}`}
         </div>
       )}
     </div>

@@ -96,6 +96,7 @@ afterEach(async () => {
 async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
+    SPONSORBLOCK_URL: "off",
     APP_PASSWORD: "",
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "",

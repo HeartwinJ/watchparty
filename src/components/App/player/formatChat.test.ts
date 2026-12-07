@@ -24,6 +24,10 @@ describe("describeChatCommand roomSettings", () => {
     expect(settings({ skipIntro: 90 })).toBe("set skip intro to 1:30");
     expect(settings({ skipIntro: 15 })).toBe("set skip intro to 0:15");
     expect(settings({ skipIntro: 0 })).toBe("turned off skip intro");
+    expect(settings({ sponsorBlock: [] })).toBe("turned off SponsorBlock");
+    expect(settings({ sponsorBlock: ["sponsor", "intro"] })).toBe(
+      "set SponsorBlock to skip sponsors and intros",
+    );
   });
 
   it("describes subtitle timings with a time scale", () => {

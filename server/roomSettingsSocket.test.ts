@@ -89,6 +89,7 @@ describe("Room settings", () => {
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     });
   });
 
@@ -111,6 +112,7 @@ describe("Room settings", () => {
       nextEpisodeOffset: 300,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     };
     expect(await toA).toEqual(expected);
     expect(await toB).toEqual(expected);
@@ -185,6 +187,7 @@ describe("Room settings", () => {
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     });
     loaded.destroy();
 
@@ -198,6 +201,7 @@ describe("Room settings", () => {
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     });
     legacy.destroy();
   });

@@ -79,6 +79,32 @@ describe("on this device", () => {
   });
 });
 
+describe("SponsorBlock", () => {
+  it("owners toggle categories; guests see a summary", () => {
+    const { room, unmount } = setup("owner", {
+      roomSettings: {
+        title: "",
+        readyCheck: true,
+        nextEpisodeOffset: 25,
+        autoSyncSubtitles: false,
+        skipIntro: 0,
+        sponsorBlock: ["sponsor"],
+      },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Intros" }));
+    expect(room.cmd.setRoomSettings).toHaveBeenLastCalledWith({
+      sponsorBlock: ["sponsor", "intro"],
+    });
+    unmount();
+    setup("guest");
+    expect(
+      screen.getByText(
+        /SponsorBlock \(YouTube\):\s*skips sponsors, self-promotion and 1 more/,
+      ),
+    ).toBeTruthy();
+  });
+});
+
 describe("guests", () => {
   it("see a note instead of the room-wide settings, with the current skip intro", () => {
     setup("guest", {
@@ -88,6 +114,7 @@ describe("guests", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 90,
+        sponsorBlock: [],
       },
     });
     expect(screen.getByText(/Only the room's host can change/)).toBeTruthy();
@@ -215,6 +242,7 @@ describe("owners", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 75,
+        sponsorBlock: [],
       },
     });
     expect(

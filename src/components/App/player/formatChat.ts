@@ -3,6 +3,7 @@ import { formatTimestamp } from "../../../utils/utils";
 import { parseShareUrl } from "../logic/media";
 import { formatTiming, normalizeScale } from "../logic/subtitles";
 import { formatSkipIntro } from "../logic/introSkip";
+import { describeSponsorCategories } from "../logic/sponsorBlock";
 import { describePickMatch } from "../pick/logic";
 
 /** A subtitle timing chat msg: the offset ("2.35"), or JSON {offset, scale} with a time scale */
@@ -175,6 +176,11 @@ function describeRoomSettingsChange(msg: string | undefined) {
     return change.skipIntro > 0
       ? `set skip intro to ${formatSkipIntro(change.skipIntro)}`
       : "turned off skip intro";
+  }
+  if (Array.isArray(change.sponsorBlock)) {
+    return change.sponsorBlock.length
+      ? `set SponsorBlock to skip ${describeSponsorCategories(change.sponsorBlock as SponsorCategory[])}`
+      : "turned off SponsorBlock";
   }
   return undefined;
 }

@@ -86,6 +86,7 @@ describe("RoomTopBar", () => {
           nextEpisodeOffset: 25,
           autoSyncSubtitles: false,
           skipIntro: 0,
+          sponsorBlock: [],
         },
       },
     );
