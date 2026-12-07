@@ -34,6 +34,20 @@ describe("SponsorSkipNoticeView", () => {
     expect(onUndo).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps its clicks from reaching the player", () => {
+    const outer = vi.fn();
+    render(
+      <MantineProvider env="test">
+        <div onPointerUp={outer} onDoubleClick={outer}>
+          <SponsorSkipNoticeView info={info} />
+        </div>
+      </MantineProvider>,
+    );
+    fireEvent.pointerUp(screen.getByRole("status"));
+    fireEvent.doubleClick(screen.getByRole("status"));
+    expect(outer).not.toHaveBeenCalled();
+  });
+
   it("has no button without onUndo (ghosts)", () => {
     render(
       <MantineProvider env="test">
