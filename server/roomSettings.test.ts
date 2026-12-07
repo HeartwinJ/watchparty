@@ -103,6 +103,7 @@ describe("normalizeRoomSettings", () => {
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     });
     expect(normalizeRoomSettings({ title: "Friday", junk: true })).toEqual({
       title: "Friday",
@@ -110,6 +111,7 @@ describe("normalizeRoomSettings", () => {
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
       skipIntro: 0,
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
     });
   });
 });
@@ -133,6 +135,25 @@ describe("applyRoomSettingsPatch / diffRoomSettings", () => {
     expect(diffRoomSettings(current, res.settings)).toEqual([
       "nextEpisodeOffset",
     ]);
+  });
+});
+
+describe("sponsorBlock setting", () => {
+  it("parses categories and compares them by value", () => {
+    expect(
+      parseRoomSettingsPatch({ sponsorBlock: ["intro", "sponsor", "x"] }),
+    ).toEqual({ sponsorBlock: ["sponsor", "intro"] });
+    expect(parseRoomSettingsPatch({ sponsorBlock: "sponsor" })).toBe(undefined);
+    const current = { ...DEFAULT_ROOM_SETTINGS };
+    const same = applyRoomSettingsPatch(current, {
+      sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+    });
+    expect(same.changed).toEqual([]);
+    const off = applyRoomSettingsPatch(current, { sponsorBlock: [] });
+    expect(off.changed).toEqual(["sponsorBlock"]);
+    expect(
+      applyRoomSettingsPatch(current, { sponsorBlock: ["sponsor"] }).changed,
+    ).toEqual(["sponsorBlock"]);
   });
 });
 

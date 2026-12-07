@@ -6,6 +6,7 @@ import {
   INTRO_SKIP_NOTICE_MS,
   showIntroSkipNotice,
 } from "../logic/introSkip";
+import { showSponsorSkipNotice } from "../sponsorBlock/SponsorSkipNotice";
 import styles from "./IntroSkipNotice.module.css";
 
 /**
@@ -14,7 +15,7 @@ import styles from "./IntroSkipNotice.module.css";
  * room seek to 0 (everyone follows, and it shows as a seek in chat).
  */
 export function IntroSkipNotice({ room }: { room: Room }) {
-  const { introSkip, isLiveStream } = room.state;
+  const { introSkip, isLiveStream, sponsorSkip } = room.state;
   const [, setTick] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   // Re-render once the notice has been up long enough, so it goes away on its own
@@ -32,6 +33,8 @@ export function IntroSkipNotice({ room }: { room: Room }) {
   if (
     !introSkip ||
     dismissedAt === introSkip.at ||
+    // A SponsorBlock skip's notice sits in the same spot
+    showSponsorSkipNotice(sponsorSkip, Date.now()) ||
     !showIntroSkipNotice({ info: introSkip, isLiveStream, now: Date.now() })
   ) {
     return null;

@@ -20,6 +20,7 @@ import {
 import { formatTimestamp } from "../../../utils/utils";
 import type { Room } from "../hooks/useRoom";
 import { SeekBar } from "./SeekBar";
+import { activeSponsorSegments } from "../logic/sponsorBlock";
 import { PlayerMenu } from "./PlayerMenu";
 import { SubtitlesMenu } from "./SubtitlesMenu";
 import { AudioMenu, hasAudioMenu } from "./AudioMenu";
@@ -103,6 +104,11 @@ export function ControlBar(props: {
           duration={playback.duration}
           buffered={playback.buffered}
           onSeek={player.roomSeek}
+          segments={activeSponsorSegments(
+            state.sponsorSegments,
+            state.roomSettings.sponsorBlock,
+            state.roomMedia,
+          )}
         />
       )}
       <div className={styles.row} role="toolbar" aria-label="Player controls">

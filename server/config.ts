@@ -49,6 +49,9 @@ const defaults = {
   // the e2e tests point them at a local fake).
   CINEMETA_URL: "https://v3-cinemeta.strem.io",
   KITSU_URL: "https://anime-kitsu.strem.fun",
+  // SponsorBlock for YouTube videos: where segments come from (the public server, keyless; only a hash prefix of the
+  // video id is sent). A mirror you run is fetched without the private-network guard. "off" disables it.
+  SPONSORBLOCK_URL: "https://sponsor.ajay.app",
   SUBTITLE_LANGS: "en", // Preferred subtitle languages for /addon/subtitles, ISO 639-1, comma-separated, e.g. "en,es"
 };
 

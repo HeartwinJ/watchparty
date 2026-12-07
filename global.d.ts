@@ -141,6 +141,46 @@ interface RoomSettings {
   autoSyncSubtitles: boolean;
   /** Skip intro: a video the room switches to from the beginning starts this many seconds in, 0–600 (0 = off) */
   skipIntro: number;
+  /** SponsorBlock: the segment categories YouTube videos skip for everyone ([] = off), see server/sponsorBlock.ts */
+  sponsorBlock: SponsorCategory[];
+}
+
+/** SponsorBlock's categories with the "skip" action */
+type SponsorCategory =
+  | "sponsor"
+  | "selfpromo"
+  | "interaction"
+  | "intro"
+  | "outro"
+  | "preview"
+  | "hook"
+  | "filler"
+  | "music_offtopic";
+
+/** One SponsorBlock segment of a YouTube video (seconds) */
+interface SponsorSegment {
+  uuid: string;
+  category: SponsorCategory;
+  start: number;
+  end: number;
+}
+
+/**
+ * REC:sponsorSegments: the current YouTube video's SponsorBlock segments (every category; clients skip the ones in
+ * roomSettings.sponsorBlock) and the ones someone chose to watch. null = none (or not a YouTube video).
+ */
+interface SponsorSegmentsInfo {
+  video: string;
+  segments: SponsorSegment[];
+  unskipped: string[];
+}
+
+/** REC:sponsorSkip: the room just skipped this segment (the "Skipped sponsor · Undo" notice); null hides it */
+interface SponsorSkipInfo {
+  uuid: string;
+  category: SponsorCategory;
+  start: number;
+  end: number;
 }
 
 /** REC:introSkip: the new video started `seconds` in (skip intro); null hides the notice (undone, seeked, live) */

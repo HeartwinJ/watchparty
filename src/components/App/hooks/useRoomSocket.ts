@@ -45,6 +45,8 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:playbackIssue": true,
   "REC:nextEpisode": true,
   "REC:introSkip": true,
+  "REC:sponsorSegments": true,
+  "REC:sponsorSkip": true,
   signalSS: true,
   "REC:roomSettings": true,
   "REC:readyCheck": true,

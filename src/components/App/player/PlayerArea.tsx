@@ -20,6 +20,7 @@ import { formatOffset } from "../logic/subtitles";
 import { ControlBar, type MenuName } from "./ControlBar";
 import { NextEpisodeCard } from "../nextEpisode/NextEpisodeCard";
 import { IntroSkipNotice } from "../introSkip/IntroSkipNotice";
+import { SponsorSkipNotice } from "../sponsorBlock/SponsorSkipNotice";
 import { ChatOverlay } from "./ChatOverlay";
 import { ChatPanel } from "./ChatPanel";
 import {
@@ -802,6 +803,7 @@ export const PlayerArea = ({ room }: { room: Room }) => {
         />
       )}
 
+      <SponsorSkipNotice room={room} />
       {/* A ghost sees neither the room's prompts (their buttons act for everyone) nor the call */}
       {!state.ghost && (
         <>

@@ -19,4 +19,18 @@ describe("IntroSkipNoticeView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch from start" }));
     expect(onWatchFromStart).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps its clicks from reaching the player", () => {
+    const outer = vi.fn();
+    render(
+      <MantineProvider env="test">
+        <div onPointerUp={outer} onDoubleClick={outer}>
+          <IntroSkipNoticeView seconds={90} onWatchFromStart={() => {}} />
+        </div>
+      </MantineProvider>,
+    );
+    fireEvent.pointerUp(screen.getByRole("status"));
+    fireEvent.doubleClick(screen.getByRole("status"));
+    expect(outer).not.toHaveBeenCalled();
+  });
 });

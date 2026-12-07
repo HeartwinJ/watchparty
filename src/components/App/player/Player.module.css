@@ -363,6 +363,17 @@
   background: var(--wp-accent-hover);
 }
 
+/* SponsorBlock segments the room skips (YouTube), drawn over the played fill */
+.segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: var(--wp-success);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
 .knob {
   position: absolute;
   top: 50%;

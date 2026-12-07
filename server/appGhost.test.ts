@@ -38,6 +38,7 @@ afterEach(async () => {
 async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
+    SPONSORBLOCK_URL: "off",
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "hunter22",
     SESSION_SECRET: "s".repeat(32),

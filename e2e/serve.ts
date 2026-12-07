@@ -31,6 +31,7 @@ Object.assign(process.env, {
   CF_TURN_KEY_ID: "",
   CF_TURN_API_TOKEN: "",
   ROOM_MAX_IDLE_DAYS: "0",
+  SPONSORBLOCK_URL: "off",
   // Pick together's catalogs: the fake ones in e2e/media-server.ts
   CINEMETA_URL: `http://127.0.0.1:${MEDIA_PORT}/cinemeta`,
   KITSU_URL: `http://127.0.0.1:${MEDIA_PORT}/kitsu`,

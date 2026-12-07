@@ -40,6 +40,11 @@ import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { CINEMETA_URL, KITSU_URL } from "./addons/catalog.ts";
+import {
+  createSponsorBlock,
+  SPONSORBLOCK_URL,
+  sponsorBlockUrl,
+} from "./sponsorBlock.ts";
 import { routeFetch } from "./addons/http.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
 import {
@@ -425,6 +430,14 @@ export function createApp(
     discover: addonServices.discover,
     catalog: addonServices.catalog,
   };
+  // SponsorBlock segments for YouTube videos (keyless; SPONSORBLOCK_URL=off disables it, a mirror skips the guard)
+  const sponsorUrl = sponsorBlockUrl(config.SPONSORBLOCK_URL);
+  Room.sponsorBlock = sponsorUrl
+    ? createSponsorBlock({
+        baseUrl: sponsorUrl,
+        fetchFn: sponsorUrl === SPONSORBLOCK_URL ? safeFetch : fetch,
+      })
+    : null;
 
   /**
    * Allocates a room name and loads a new Room hosted by `hostUserId`, or returns undefined if no free name was

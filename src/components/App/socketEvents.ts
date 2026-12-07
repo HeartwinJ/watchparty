@@ -60,6 +60,10 @@ export interface ServerToClientEvents {
   "REC:nextEpisode": (state: NextEpisodeState) => void;
   /** The new video started past its intro (skip intro, right after REC:host); null hides the notice */
   "REC:introSkip": (info: IntroSkipInfo | null) => void;
+  /** SponsorBlock segments of the current YouTube video (connect, lookup, undo); null = none */
+  "REC:sponsorSegments": (info: SponsorSegmentsInfo | null) => void;
+  /** The room skipped a SponsorBlock segment (a REC:seek to its end comes with it); null hides the notice */
+  "REC:sponsorSkip": (info: SponsorSkipInfo | null) => void;
   signalSS: (data: {
     msg: SignalMessage;
     from: string;
@@ -157,6 +161,8 @@ export interface ClientToServerEvents {
   /** Room auto-sync: claim the job, report its result, or give it back */
   "CMD:subtitleSync": (cmd: SubtitleSyncCommand) => void;
   "CMD:askHost": () => void;
+  /** SponsorBlock: our player reached a segment (the first report skips the room), or "undo" (watch it after all) */
+  "CMD:sponsorSkip": (data: { uuid: string; action?: "undo" }) => void;
   "CMD:playlistNext": (endedUrl: string) => void;
   "CMD:playlistAdd": (item: string | PlaylistAddItem) => void;
   "CMD:playlistMove": (data: { index: number; toIndex: number }) => void;
@@ -260,6 +266,9 @@ export function createRoomCommands(
     }) => emit("CMD:subtitleTiming", timing),
     subtitleSync: (cmd: SubtitleSyncCommand) => emit("CMD:subtitleSync", cmd),
     askHost: () => emit("CMD:askHost"),
+    sponsorSkip: (uuid: string) => emit("CMD:sponsorSkip", { uuid }),
+    sponsorUndo: (uuid: string) =>
+      emit("CMD:sponsorSkip", { uuid, action: "undo" }),
     playlistNext: (endedUrl: string) => emit("CMD:playlistNext", endedUrl),
     playlistAdd: (url: string) => emit("CMD:playlistAdd", url),
     playlistAddItem: (item: PlaylistAddItem) => emit("CMD:playlistAdd", item),
