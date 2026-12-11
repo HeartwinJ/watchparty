@@ -1,0 +1,182 @@
+// The queue (playlist): CMD:playlistNext/Add/Move/Delete, and Pick together's "Play now" for a queued item.
+import type { Socket } from "socket.io";
+import type { Room } from "../room.ts";
+import { fetchYoutubeVideo, getYoutubeVideoID } from "../utils/youtube.ts";
+import { canonicalYouTubeUrl } from "../utils/youtubeUrl.ts";
+import { parsePlaylistAdd } from "../videoMeta.ts";
+import type { SocketHandlers } from "./types.ts";
+
+export function registerQueueHandlers(
+  room: Room,
+  { socket, on }: SocketHandlers,
+) {
+  on("CMD:playlistNext", (data: unknown) => {
+    playlistNext(room, data);
+  });
+  on("CMD:playlistAdd", (data: unknown) => {
+    playlistAddCommand(room, socket, data);
+  });
+  on("CMD:playlistMove", (data: unknown) => {
+    playlistMove(room, data);
+  });
+  on("CMD:playlistDelete", (data: unknown) => {
+    playlistDelete(room, data);
+  });
+}
+
+/** Pick together's "Play now" for a queue item: takes it out of the queue and plays it (false when it's gone) */
+export function playQueueItem(room: Room, url: string, by: string): boolean {
+  const index = room.playlist.findIndex((v) => v.url === url);
+  if (index === -1) {
+    return false;
+  }
+  const [item] = room.playlist.splice(index, 1);
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+  room.cmdHost(room.socketOf(by) ?? null, item.url, item.meta ?? null, {
+    via: "queue",
+    name: item.name,
+    duration: item.duration,
+  });
+  room.history.setHint(item.url, item);
+  return true;
+}
+
+export function playlistNext(room: Room, raw: unknown) {
+  const data = raw ? String(raw) : null;
+  // Clients pass the URL that just ended. If it isn't the current video, the playlist already advanced (another
+  // viewer's report, or one lagging from before a host change): ignore it. A video that ends within its first
+  // second still advances; only a report for the same URL right after it was hosted again (or an undone intro
+  // skip) can't be told apart from a stale one, and is ignored for a second.
+  if (data && room.video && !isSameVideo(data, room.video)) {
+    return;
+  }
+  if (
+    data &&
+    room.ignoreEnded &&
+    Date.now() < room.ignoreEnded.until &&
+    isSameVideo(data, String(room.ignoreEnded.url))
+  ) {
+    return;
+  }
+  if (data) {
+    // Clients send the URL that just ended
+    room.history.markEnded(room.video);
+  }
+  const next = room.playlist.shift();
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+  if (next) {
+    room.cmdHost(null, next.url, next.meta ?? null, {
+      via: "queue",
+      name: next.name,
+      duration: next.duration,
+    });
+    room.history.setHint(next.url, next);
+  }
+}
+
+/** Room.playlistAdd: adds a URL to the queue (CMD:playlistAdd, POST /createRoom's playlist) */
+export async function playlistAdd(
+  room: Room,
+  socket: Socket | null,
+  data: string,
+  extra?: { name: string | null; img: string | null; meta: VideoMeta | null },
+) {
+  if (typeof data !== "string" || !data || data.length > 20000) {
+    return;
+  }
+  data = canonicalYouTubeUrl(data);
+  const youtubeVideoId = getYoutubeVideoID(data);
+  const item: PlaylistVideo = {
+    name: extra?.name || data,
+    channel: extra?.meta ? "Movies & Shows" : "Video URL",
+    duration: 0,
+    url: data,
+    type: "file",
+    ...(extra?.img ? { img: extra.img } : {}),
+    ...(extra?.meta ? { meta: extra.meta } : {}),
+  };
+  let video: PlaylistVideo | null = null;
+  try {
+    if (youtubeVideoId) {
+      video = await fetchYoutubeVideo(youtubeVideoId);
+    }
+  } catch (e) {
+    // Failed to fetch YouTube video info but can still add the URL
+    console.warn(e);
+  }
+  if (room.destroyed) {
+    // Deleted or unloaded while the YouTube lookup ran
+    return;
+  }
+  if (video) {
+    room.playlist.push(video);
+  } else {
+    room.playlist.push(item);
+  }
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+  const clientId = socket?.clientId;
+  if (clientId) {
+    const chatMsg = {
+      id: clientId,
+      cmd: "playlistAdd",
+      msg: data,
+    };
+    room.addChatMessage(socket, chatMsg);
+  }
+  if (!room.video) {
+    playlistNext(room, null);
+  }
+}
+
+function playlistDelete(room: Room, index: unknown) {
+  // splice() treats NaN as 0 and negatives as offsets from the end, so be strict
+  if (
+    typeof index !== "number" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= room.playlist.length
+  ) {
+    return;
+  }
+  room.playlist.splice(index, 1);
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+}
+
+function playlistMove(room: Room, raw: unknown) {
+  const data = raw as { index: number; toIndex: number } | null;
+  if (!data) {
+    return;
+  }
+  const { index, toIndex } = data;
+  const len = room.playlist.length;
+  if (
+    !Number.isInteger(index) ||
+    !Number.isInteger(toIndex) ||
+    index < 0 ||
+    index >= len ||
+    toIndex < 0 ||
+    toIndex >= len
+  ) {
+    return;
+  }
+  const [item] = room.playlist.splice(index, 1);
+  room.playlist.splice(toIndex, 0, item);
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+}
+
+// CMD:playlistAdd: a URL string, or {url, name?, img?, meta?} from the source picker
+function playlistAddCommand(room: Room, socket: Socket, raw: unknown) {
+  const item = parsePlaylistAdd(raw);
+  if (item) {
+    return playlistAdd(room, socket, item.url, item);
+  }
+}
+
+/** The same video: the same URL, or the same YouTube video in another URL form */
+function isSameVideo(a: string, b: string) {
+  if (a === b) {
+    return true;
+  }
+  const aYt = getYoutubeVideoID(a);
+  return Boolean(aYt) && aYt === getYoutubeVideoID(b);
+}
