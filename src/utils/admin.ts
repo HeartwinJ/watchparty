@@ -94,7 +94,14 @@ export interface AdminOverview {
   /** MAX_ROOMS_PER_USER, null = no limit */
   roomLimit: number | null;
   ghostSpectate: boolean;
+  /** Size of the database on disk (watchparty.db + its write-ahead log) */
+  dbBytes: number;
+  /** When the newest backup in $DATA_DIR/backups was written (ms), null = none */
+  lastBackupAt: number | null;
 }
+
+/** A backup older than this is shown as a warning on the admin page */
+export const BACKUP_STALE_MS = 48 * 3_600_000;
 
 export type UsageRange = "7d" | "30d" | "all";
 export type UsageGrouping = "room" | "user";
@@ -297,6 +304,23 @@ export function formatAgo(ms: number | null, now = Date.now()): string {
     return days === 1 ? "Yesterday" : `${days} days ago`;
   }
   return formatDate(ms, now);
+}
+
+/** A file size: "0 B", "512 B", "4.2 KB", "12.4 MB", "1.1 GB" (1 KB = 1024 B) */
+export function formatBytes(bytes: number): string {
+  if (!(bytes > 0)) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0
+    ? `${Math.round(value)} B`
+    : `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
 /** Watch time from hours: "0 min", "< 1 min", "45 min", "3 h 20 min", "12 h" */

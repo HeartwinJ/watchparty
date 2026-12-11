@@ -114,9 +114,32 @@ Logs use the `json-file` driver capped at 3 × 10 MB per container.
 
 ## Backups and restore
 
-The `backup` service uses `sqlite3 .backup` (SQLite's online backup API), which takes a consistent snapshot while the app keeps writing (WAL mode). It runs right away if the newest backup is missing or more than a day old, then every night at 03:00 UTC (`BACKUP_HOUR` in `compose.yaml`), verifies each copy with `PRAGMA integrity_check` and keeps the newest 7 (`BACKUP_KEEP`) as `backups/watchparty-YYYYMMDD-HHMMSS.db` inside the `watchparty_data` volume.
+The `backup` service uses `sqlite3 .backup` (SQLite's online backup API), which takes a consistent snapshot while the app keeps writing (WAL mode). It runs right away if the newest backup is missing or more than a day old, then every night at 03:00 UTC (`BACKUP_HOUR` in `compose.yaml`), and keeps the newest 7 (`BACKUP_KEEP`) as `backups/watchparty-YYYYMMDD-HHMMSS.db` inside the `watchparty_data` volume.
+
+**Every copy is checked before it counts.** The new copy is written as a hidden `.partial` file and runs `PRAGMA integrity_check`; only an `ok` copy is renamed into place, and only then are old backups rotated out. If the copy or the check fails, the bad copy is deleted, nothing is rotated (the previous good backups all stay) and the log says so loudly:
+
+```text
+[backup] 2026-12-12T03:00:02Z ERROR: integrity_check of the new copy failed: ...
+[backup] !!!!!!!!!! BACKUP FAILED: the previous backups were kept, nothing was rotated !!!!!!!!!!
+```
+
+Check `docker compose logs backup` for `ERROR` now and then. The admin page shows the database size and when the last backup was written under **Database**; "Last backup …" turns yellow when it's more than 2 days old, and it says "No backups found" when `backups/` is empty (normal outside the compose stack).
 
 Take one now: `docker compose exec backup backup.sh once`
+
+**Check that a backup restores** (`restore-check`): it copies the backup to a temporary file, opens the copy, runs `PRAGMA integrity_check`, prints the row counts of the main tables and the backup's schema version next to the app's, and exits non-zero on a problem (failed integrity check, a schema newer than this app, tables missing). Without an argument it checks the newest backup; pass a path to check another one. It never modifies the backup.
+
+```bash
+# In the running stack (the image runs compiled JS, so call the script directly; there's no npm in it)
+docker compose exec app node dist-server/restoreCheck.js
+docker compose exec app node dist-server/restoreCheck.js /app/data/backups/watchparty-YYYYMMDD-HHMMSS.db
+# With the app stopped (e.g. before a restore)
+docker compose run --rm --no-deps app node dist-server/restoreCheck.js
+# From a checkout (uses $DATA_DIR, default ./data)
+npm run restore-check [-- path/to/backup.db]
+```
+
+A backup with an older schema version is fine: the app migrates it when it starts.
 
 The database also holds the admin page's usage data (who was in which room, for how long, and the titles played; never video links). It's in the backups like everything else and is pruned after `USAGE_RETENTION_DAYS` (default 365, `0` keeps it forever), so it stays small: about one row per visit and one per video.
 
@@ -130,12 +153,16 @@ docker compose cp backup:/data/backups ./backups
 
 ```bash
 docker compose stop app backup
-# List the backups, then copy the one you want over the live database (runs as uid 1000)
+# List the backups and check the one you want (exits non-zero if it isn't restorable)
 docker compose run --rm --no-deps --entrypoint sh backup -c 'ls /data/backups'
+docker compose run --rm --no-deps app node dist-server/restoreCheck.js /app/data/backups/watchparty-YYYYMMDD-HHMMSS.db
+# Copy it over the live database (runs as uid 1000)
 docker compose run --rm --no-deps --entrypoint sh backup -c \
   'cp /data/backups/watchparty-YYYYMMDD-HHMMSS.db /data/watchparty.db && rm -f /data/watchparty.db-wal /data/watchparty.db-shm'
 docker compose start app backup
 ```
+
+Outside the compose stack, stop the app, run `npm run restore-check -- <backup>`, copy the backup over `$DATA_DIR/watchparty.db`, delete `watchparty.db-wal` and `watchparty.db-shm` next to it, and start the app.
 
 ## Resource expectations
 

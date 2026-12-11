@@ -20,7 +20,8 @@
     "check": "npm run typecheck && npm run typecheckServer && npm test",
     "format:check": "prettier --check .",
     "coverage": "vitest run --coverage",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "restore-check": "node server/restoreCheck.ts"
   },
   "dependencies": {
     "compression": "^1.8.1",

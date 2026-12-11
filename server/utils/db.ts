@@ -137,6 +137,9 @@ const MIGRATIONS: string[] = [
   );`,
 ];
 
+/** The schema version a fully migrated database has (its PRAGMA user_version) */
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
 export function migrate(db: DatabaseSync) {
   const row = db.prepare("PRAGMA user_version").get() as {
     user_version: number;

@@ -13,7 +13,7 @@ const defaults = {
   SSL_KEY_FILE: "", // Optional, Filename of SSL key (to use https)
   SSL_CRT_FILE: "", // Optional, Filename of SSL cert (to use https)
   BUILD_DIRECTORY: "build", // Name of the directory where the built React UI is served from
-  DATA_DIR: "./data", // Directory holding the SQLite database (watchparty.db)
+  DATA_DIR: "./data", // Directory holding the SQLite database (watchparty.db); the compose stack's backup sidecar writes into backups/ inside it
   // The platform owner account, created on first start. Both are applied on every start: changing ADMIN_PASSWORD
   // resets the owner's password (and logs it out everywhere), changing ADMIN_USERNAME renames it.
   // If ADMIN_PASSWORD is blank, auth is disabled ("open mode") and everyone who can reach the server is the owner.

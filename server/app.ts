@@ -35,6 +35,7 @@ import { makeRoomName, makeUserName } from "./utils/moniker.ts";
 import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
 import { createAuth, type Account } from "./utils/auth.ts";
 import { createAdminRouter } from "./utils/adminRoutes.ts";
+import { storageInfo } from "./utils/backups.ts";
 import { getUserById, parseRoomLimit } from "./utils/users.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
@@ -479,6 +480,7 @@ export function createApp(
         roomLimitReached,
         roomLimit: maxRoomsPerUser,
         ghostSpectate: () => Room.ghostSpectate,
+        storage: () => storageInfo(path.resolve(config.DATA_DIR)),
       },
     }),
   );

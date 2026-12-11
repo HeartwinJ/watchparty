@@ -180,6 +180,19 @@ describe("formatting", () => {
   });
 
   it.each([
+    [0, "0 B"],
+    [-5, "0 B"],
+    [512, "512 B"],
+    [4300, "4.2 KB"],
+    [13_000_000, "12 MB"],
+    [9.5 * 1024 * 1024, "9.5 MB"],
+    [1.1 * 1024 ** 3, "1.1 GB"],
+    [3 * 1024 ** 5, "3072 TB"],
+  ])("formatBytes(%s) = %s", (bytes, text) => {
+    expect(admin.formatBytes(bytes)).toBe(text);
+  });
+
+  it.each([
     [now - 1, "now"],
     [now + 30_000, "in 1 min"],
     [now + 20 * 60_000, "in 20 min"],

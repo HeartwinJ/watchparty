@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Tabs } from "@mantine/core";
-import { IconChartBar, IconDoor, IconUsers } from "@tabler/icons-react";
-import { fetchOverview, formatDuration } from "../../utils/admin";
+import {
+  IconAlertTriangle,
+  IconChartBar,
+  IconDoor,
+  IconUsers,
+} from "@tabler/icons-react";
+import {
+  BACKUP_STALE_MS,
+  fetchOverview,
+  formatAgo,
+  formatBytes,
+  formatDuration,
+} from "../../utils/admin";
 import { AppBar } from "../AppBar/AppBar";
 import { PeopleTab } from "./PeopleTab";
 import { RoomsTab } from "./RoomsTab";
@@ -80,6 +91,12 @@ export const Admin = () => {
               value={o && formatDuration(o.watchHours7d)}
               onClick={() => show("usage")}
             />
+            <Stat
+              label="Database"
+              value={o && formatBytes(o.dbBytes)}
+              hint={o && backupHint(o.lastBackupAt)}
+              warn={Boolean(o && isBackupStale(o.lastBackupAt))}
+            />
           </div>
           <Tabs
             value={tab}
@@ -114,28 +131,59 @@ export const Admin = () => {
   );
 };
 
-/** One headline number; clicking it opens its section */
+/** The backup line under the database size: when the newest backup was written, or that there's none */
+const backupHint = (lastBackupAt: number | null) => {
+  if (lastBackupAt === null) {
+    return "No backups found";
+  }
+  const ago = formatAgo(lastBackupAt);
+  // "Last backup just now / yesterday / 5 h ago / Dec 3"
+  return `Last backup ${/^(Just now|Yesterday)$/.test(ago) ? ago.toLowerCase() : ago}`;
+};
+
+/** The newest backup is more than 2 days old (the sidecar writes one every night) */
+const isBackupStale = (lastBackupAt: number | null, now = Date.now()) =>
+  lastBackupAt !== null && now - lastBackupAt > BACKUP_STALE_MS;
+
+/** One headline number; clicking it opens its section (a stat without a section is plain text) */
 const Stat = ({
   label,
   value,
   hint,
   live = false,
+  warn = false,
   onClick,
 }: {
   label: string;
   value: number | string | undefined;
   hint?: string | false;
   live?: boolean;
-  onClick: () => void;
-}) => (
-  <button type="button" className={styles.statCard} onClick={onClick}>
-    <span className={styles.statLabel}>
-      {live && <span className={styles.liveDot} aria-hidden="true" />}
-      {label}
-    </span>
-    <strong className={styles.statValue}>{value ?? "–"}</strong>
-    {hint ? <span className={styles.statHint}>{hint}</span> : null}
-  </button>
-);
+  /** The hint is a warning (yellow) */
+  warn?: boolean;
+  onClick?: () => void;
+}) => {
+  const body = (
+    <>
+      <span className={styles.statLabel}>
+        {live && <span className={styles.liveDot} aria-hidden="true" />}
+        {label}
+      </span>
+      <strong className={styles.statValue}>{value ?? "–"}</strong>
+      {hint ? (
+        <span className={warn ? styles.statWarn : styles.statHint}>
+          {warn && <IconAlertTriangle size={12} aria-hidden="true" />}
+          {hint}
+        </span>
+      ) : null}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className={styles.statCard} onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <div className={`${styles.statCard} ${styles.statStatic}`}>{body}</div>
+  );
+};
 
 export default Admin;

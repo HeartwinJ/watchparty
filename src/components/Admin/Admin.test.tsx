@@ -188,6 +188,8 @@ const OVERVIEW = {
   pendingInvites: 1,
   roomLimit: 3,
   ghostSpectate: false,
+  dbBytes: 13_000_000,
+  lastBackupAt: Date.now() - 5 * 3_600_000,
 };
 
 const routes: Record<string, () => Response> = {};
@@ -328,6 +330,37 @@ describe("Overview", () => {
     expect(window.location.hash).toBe("#people");
   });
 
+  it("shows the database size and the last backup, as a warning after 2 days", async () => {
+    renderWith(<Admin />);
+    const overview = await screen.findByRole("group", { name: "Overview" });
+    expect(await within(overview).findByText("12 MB")).toBeTruthy();
+    const fresh = within(overview).getByText("Last backup 5 h ago");
+    expect(fresh.className).toMatch(/statHint/);
+    // Not a button: there's no section behind it
+    expect(fresh.closest("button")).toBeNull();
+    cleanup();
+
+    routes["GET /admin/overview"] = () =>
+      json({ ...OVERVIEW, lastBackupAt: Date.now() - 3 * 86_400_000 });
+    renderWith(<Admin />);
+    const stale = await screen.findByText("Last backup 3 days ago");
+    expect(stale.className).toMatch(/statWarn/);
+    cleanup();
+
+    routes["GET /admin/overview"] = () =>
+      json({ ...OVERVIEW, lastBackupAt: Date.now() - 1000 });
+    renderWith(<Admin />);
+    expect(await screen.findByText("Last backup just now")).toBeTruthy();
+    cleanup();
+
+    routes["GET /admin/overview"] = () =>
+      json({ ...OVERVIEW, dbBytes: 0, lastBackupAt: null });
+    renderWith(<Admin />);
+    const none = await screen.findByText("No backups found");
+    expect(none.className).toMatch(/statHint/);
+    expect(screen.getByText("0 B")).toBeTruthy();
+  });
+
   it("opens the section in the URL's hash, and says little while it loads", async () => {
     routes["GET /admin/overview"] = () =>
       json({ ...OVERVIEW, accountsOnline: 0, peopleNow: 1, liveRooms: 0 });
@@ -337,7 +370,7 @@ describe("Overview", () => {
       screen.getByRole("tab", { name: "Usage" }).getAttribute("aria-selected"),
     ).toBe("true");
     const overview = screen.getByRole("group", { name: "Overview" });
-    expect(within(overview).getAllByText("–")).toHaveLength(5);
+    expect(within(overview).getAllByText("–")).toHaveLength(6);
     expect(await within(overview).findByText("1 person")).toBeTruthy();
     expect(within(overview).queryByText(/online/)).toBeNull();
   });
