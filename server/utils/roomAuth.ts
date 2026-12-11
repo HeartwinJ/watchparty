@@ -28,7 +28,7 @@ import type { Account } from "./users.ts";
  *   the room's password is off). Guests reach that room's socket and the "member" HTTP APIs the room page uses, never
  *   Home, history, room creation or /admin.
  * Room controls (settings, password, kick, delete, call moderation) are for the room's host and the platform owner,
- * enforced in room.ts from socket.data.
+ * enforced in room.ts (hostOnly) from socket.data.
  */
 
 export interface RoomLookup {

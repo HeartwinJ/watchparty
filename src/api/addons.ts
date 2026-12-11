@@ -1,6 +1,6 @@
 /**
  * Typed client for the AIOStreams/Stremio addon routes (`/addon/*`, see server/addons/ and the Addon API section in
- * CLAUDE.md), plus the YouTube search used by the source picker. Everything goes through apiFetch (session cookie,
+ * docs/api.md), plus the YouTube search used by the source picker. Everything goes through apiFetch (session cookie,
  * 401 handling) and accepts an AbortSignal so a newer keystroke can cancel an older request.
  *
  * Stream playback URLs carry an encrypted debrid credential: never log them or put them in error messages.

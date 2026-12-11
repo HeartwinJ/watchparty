@@ -62,6 +62,8 @@ npm run dev            # server on :8080
 npm run ui             # client dev server (in a second shell)
 ```
 
+How it's built (socket protocol, HTTP API, data, client, tests) is documented in [`docs/`](docs/), starting from [`CLAUDE.md`](CLAUDE.md).
+
 Checks (the same ones CI runs):
 
 ```bash

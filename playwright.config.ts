@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { AUTH_PORT, E2E_PASSWORD, MEDIA_PORT, PORT } from "./e2e/env.ts";
 
 // End-to-end tests: the real server + built client (`npx vite build` first), driven by
-// headless Chromium with several browser contexts per test. See "E2E tests" in CLAUDE.md.
+// headless Chromium with several browser contexts per test. See docs/testing.md.
 export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,

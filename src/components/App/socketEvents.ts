@@ -1,4 +1,4 @@
-// Typed Socket.IO events for a room namespace. Names and payloads mirror server/room.ts; don't change them here
+// Typed Socket.IO events for a room namespace. Names and payloads mirror server/room.ts and server/room/*.ts (docs/protocol.md); don't change them here
 // without changing the server.
 import type { Socket } from "socket.io-client";
 

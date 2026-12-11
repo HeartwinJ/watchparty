@@ -5,7 +5,7 @@ import { authConfigProblems } from "./utils/auth.ts";
 import { parseRetentionDays } from "./usage.ts";
 
 // Last-resort safety net: a stray rejected promise shouldn't take down every room.
-// Socket handlers are individually guarded in room.ts, this catches anything we missed.
+// Socket handlers are individually guarded in room.ts (the wrapped on()), this catches anything we missed.
 process.on("unhandledRejection", (reason) => {
   console.error("[unhandledRejection]", reason);
 });
