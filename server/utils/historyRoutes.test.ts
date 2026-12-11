@@ -47,6 +47,9 @@ afterEach(async () => {
 
 async function setup() {
   const db = openDatabase(":memory:");
+  // The platform owner's rooms (history is only listed for rooms the caller hosts)
+  insertRoom(db, "/old-room", 1);
+  insertRoom(db, "/new-room", 1);
   const createRoom = vi.fn(
     (_opts: {
       user: { id: string; platformOwner: boolean };
@@ -171,22 +174,25 @@ describe("history routes", () => {
     expect((await call("POST", `/history/${latest}/resume`)).status).toBe(503);
   });
 
-  it("members only see and use the history of rooms they host", async () => {
+  it("everyone only sees and uses the history of rooms they host", async () => {
     const { call, add, createRoom, db } = await setup();
     insertRoom(db, "/sams-room", 1, "sam");
-    insertRoom(db, "/old-room", 1, "owner");
     add({ roomId: "/sams-room" });
     add({ roomId: "/old-room", itemKey: "other", groupKey: "other" });
-    // The platform owner sees everything
-    expect((await call("GET", "/history")).body).toHaveLength(2);
+    // The platform owner only sees their own rooms too, not a member's
+    const owners = (await call("GET", "/history")).body;
+    expect(owners.map((i: { roomId: string }) => i.roomId)).toEqual([
+      "/old-room",
+    ]);
+    const samsId = (await call("GET", "/history", "member:sam")).body[0].id;
+    expect((await call("DELETE", `/history/${samsId}`)).status).toBe(404);
+    expect((await call("POST", `/history/${samsId}/resume`)).status).toBe(404);
     const mine = (await call("GET", "/history", "member:sam")).body;
     expect(mine.map((i: { roomId: string }) => i.roomId)).toEqual([
       "/sams-room",
     ]);
     expect((await call("GET", "/history", "member:kim")).body).toEqual([]);
-    const othersId = (await call("GET", "/history")).body.find(
-      (i: { roomId: string }) => i.roomId === "/old-room",
-    ).id;
+    const othersId = owners[0].id;
     expect(
       (await call("DELETE", `/history/${othersId}`, "member:sam")).status,
     ).toBe(404);

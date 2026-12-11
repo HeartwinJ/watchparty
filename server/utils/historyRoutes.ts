@@ -1,6 +1,6 @@
 /**
- * /history routes, all behind requireAuth (a signed-in account, in res.locals.user). Members only see and use the
- * history of rooms they host (rooms.hostUserId); the platform owner sees everything.
+ * /history routes, all behind requireAuth (a signed-in account, in res.locals.user). Everyone, the platform owner
+ * included, only sees and uses the history of rooms they host (rooms.hostUserId).
  * - GET /history?limit= → HistoryItem[] (newest first, never any URL)
  * - DELETE /history/:id → 204 (404 when unknown)
  * - POST /history/:id/resume → {roomId}: a new room hosting the stored video (+ metadata), paused at the saved
@@ -55,13 +55,10 @@ export function parseLimit(raw: unknown): number {
 export function createHistoryRouter(opts: HistoryRouterOptions) {
   const { db, requireAuth } = opts;
   const router = express.Router();
-  /** The host whose rooms the caller may see, null = all (the platform owner) */
-  const scopeOf = (user: Account): string | null =>
-    user.platformOwner ? null : user.id;
-  const canUse = (user: Account, roomId: string) => {
-    const scope = scopeOf(user);
-    return scope === null || getRoomHost(db, roomId) === scope;
-  };
+  /** The host whose rooms the caller may see: always their own, also for the platform owner (id "owner") */
+  const scopeOf = (user: Account): string => user.id;
+  const canUse = (user: Account, roomId: string) =>
+    getRoomHost(db, roomId) === scopeOf(user);
 
   router.get("/history", requireAuth, (req, res) => {
     res.setHeader("Cache-Control", "no-store");
