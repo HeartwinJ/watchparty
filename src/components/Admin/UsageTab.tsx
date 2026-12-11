@@ -1,24 +1,29 @@
 import { useState } from "react";
-import { Badge, Drawer, SegmentedControl } from "@mantine/core";
+import { Badge, SegmentedControl } from "@mantine/core";
 import { IconChevronRight } from "@tabler/icons-react";
 import {
   fetchUsage,
   fetchUsageDetail,
+  fetchUsageSummary,
   formatAgo,
+  formatChange,
   formatDuration,
+  type Heatmap as HeatmapData,
   type RoomUsageRow,
+  type UsageDay,
   type UsageGrouping,
   type UsageRange,
   type UserUsageRow,
 } from "../../utils/admin";
 import { roomDisplayName } from "../../utils/rooms";
 import { BarChart } from "./BarChart";
-import { Empty, LoadState, useLoad } from "./shared";
+import { Heatmap } from "./Heatmap";
+import { Empty, LoadState, Pane, plural, useLoad } from "./shared";
 import styles from "./Admin.module.css";
 
 type Target = { roomId: string } | { userId: string | null };
 
-const rangeLabels: Record<UsageRange, string> = {
+export const rangeLabels: Record<UsageRange, string> = {
   "7d": "7 days",
   "30d": "30 days",
   all: "All time",
@@ -37,9 +42,6 @@ export const userLabel = (row: Pick<UserUsageRow, "userId" | "username">) =>
   row.userId === null
     ? "Without an account"
     : (row.username ?? "Deleted account");
-
-const count = (n: number, one: string, many = one + "s") =>
-  `${n} ${n === 1 ? one : many}`;
 
 /** "Dec 2" from "2026-12-02" (UTC days) */
 const dayLabel = (day: string) =>
@@ -67,9 +69,9 @@ function roomLine(row: RoomUsageRow, now: number): Line {
     deleted: row.deleted,
     watchHours: row.watchHours,
     details: [
-      count(row.uniqueViewers, "viewer"),
+      plural(row.uniqueViewers, "viewer"),
       row.peakViewers > 1 && `up to ${row.peakViewers} at once`,
-      count(row.videosPlayed, "video"),
+      plural(row.videosPlayed, "video"),
       `active ${formatAgo(row.lastActive, now).toLowerCase()}`,
     ]
       .filter(Boolean)
@@ -85,9 +87,9 @@ function userLine(row: UserUsageRow, now: number): Line {
     deleted: row.deleted,
     watchHours: row.watchHours,
     details: [
-      count(row.rooms, "room"),
+      plural(row.rooms, "room"),
       // Plays are only counted for accounts (who picked the video)
-      row.userId !== null && `picked ${count(row.videosPlayed, "video")}`,
+      row.userId !== null && `picked ${plural(row.videosPlayed, "video")}`,
       `active ${formatAgo(row.lastActive, now).toLowerCase()}`,
     ]
       .filter(Boolean)
@@ -95,7 +97,10 @@ function userLine(row: UserUsageRow, now: number): Line {
   };
 }
 
-/** Watch time per room or per person over a range, biggest first; a row opens its daily chart */
+const lineKey = (target: Target) =>
+  "roomId" in target ? `r:${target.roomId}` : `u:${target.userId ?? ""}`;
+
+/** Watch time per room or per person (left), and everything or the picked row in detail (right) */
 export const UsageTab = () => {
   const [range, setRange] = useState<UsageRange>("7d");
   const [by, setBy] = useState<UsageGrouping>("room");
@@ -106,6 +111,7 @@ export const UsageTab = () => {
     () =>
       by === "room" ? fetchUsage(range, "room") : fetchUsage(range, "user"),
     range + by,
+    { live: true },
   );
   const now = Date.now();
   // Rows of the other grouping can linger for a moment while the new ones load
@@ -115,57 +121,85 @@ export const UsageTab = () => {
       : by === "user" && usage.data?.every((r) => "rooms" in r)
         ? (usage.data as UserUsageRow[]).map((r) => userLine(r, now))
         : null;
-  const total = lines?.reduce((sum, l) => sum + l.watchHours, 0) ?? 0;
   const max = Math.max(0, ...(lines ?? []).map((l) => l.watchHours));
+  const openKey = open ? lineKey(open.target) : null;
 
   return (
-    <>
-      <div className={styles.sectionHead}>
-        <div>
-          <h2>Usage</h2>
-          <p className={styles.note}>
-            Watch time is how long people were in a room while it played. Days
-            are UTC.
-          </p>
-        </div>
-      </div>
-      <div className={styles.controls}>
-        <SegmentedControl
-          value={range}
-          onChange={(v) => setRange(v as UsageRange)}
-          data={(Object.keys(rangeLabels) as UsageRange[]).map((value) => ({
-            value,
-            label: rangeLabels[value],
-          }))}
-          aria-label="Range"
-        />
-        <SegmentedControl
-          value={by}
-          onChange={(v) => setBy(v as UsageGrouping)}
-          data={[
-            { value: "room", label: "Per room" },
-            { value: "user", label: "Per person" },
-          ]}
-          aria-label="Group by"
-        />
-      </div>
-      {!lines ? (
-        <LoadState error={usage.error} onRetry={usage.reload} />
-      ) : lines.length === 0 ? (
-        <Empty>{rangeEmpty[range]}</Empty>
-      ) : (
-        <section className={styles.section} aria-label="Watch time">
-          <p className={styles.total}>
-            <strong>{formatDuration(total)}</strong> watched
-            {by === "room" ? ` across ${count(lines.length, "room")}` : ""}
-          </p>
-          <ul className={styles.list}>
+    <div className={styles.split} data-layout="usage">
+      <Pane
+        title="Watch time"
+        actions={
+          <>
+            <SegmentedControl
+              size="xs"
+              value={range}
+              onChange={(v) => setRange(v as UsageRange)}
+              data={(Object.keys(rangeLabels) as UsageRange[]).map((value) => ({
+                value,
+                label: rangeLabels[value],
+              }))}
+              aria-label="Range"
+            />
+            <SegmentedControl
+              size="xs"
+              value={by}
+              onChange={(v) => {
+                setBy(v as UsageGrouping);
+                setOpen(null);
+              }}
+              data={[
+                { value: "room", label: "Per room" },
+                { value: "user", label: "Per person" },
+              ]}
+              aria-label="Group by"
+            />
+          </>
+        }
+      >
+        <p className={styles.hint}>
+          Watch time is how long people were in a room while it played. Days are
+          UTC.
+        </p>
+        {!lines ? (
+          <LoadState error={usage.error} onRetry={usage.reload} />
+        ) : lines.length === 0 ? (
+          <Empty>{rangeEmpty[range]}</Empty>
+        ) : (
+          <ul className={styles.list} aria-label="Watch time">
+            <li>
+              <button
+                type="button"
+                className={`${styles.row} ${styles.usageRow}`}
+                aria-pressed={open === null}
+                onClick={() => setOpen(null)}
+              >
+                <div className={styles.rowMain}>
+                  <div className={styles.name}>
+                    {by === "room" ? "All rooms" : "Everyone"}
+                  </div>
+                  <div className={styles.meta}>
+                    {plural(lines.length, by === "room" ? "room" : "row")}
+                  </div>
+                </div>
+                <div className={styles.rowSide}>
+                  {formatDuration(
+                    lines.reduce((sum, l) => sum + l.watchHours, 0),
+                  )}
+                </div>
+                <IconChevronRight
+                  size={16}
+                  className={styles.chevron}
+                  aria-hidden="true"
+                />
+              </button>
+            </li>
             {lines.map((line) => (
               <li key={line.key}>
                 <button
                   type="button"
                   className={`${styles.row} ${styles.usageRow}`}
                   data-usage-row
+                  aria-pressed={openKey === lineKey(line.target)}
                   onClick={() =>
                     setOpen({ target: line.target, label: line.label })
                   }
@@ -200,38 +234,23 @@ export const UsageTab = () => {
               </li>
             ))}
           </ul>
-        </section>
+        )}
+      </Pane>
+      {open ? (
+        <UsageDetailPane
+          target={open.target}
+          label={open.label}
+          range={range}
+        />
+      ) : (
+        <UsageSummaryPane range={range} />
       )}
-      <UsageDrawer
-        target={open?.target ?? null}
-        label={open?.label ?? ""}
-        range={range}
-        onClose={() => setOpen(null)}
-      />
-    </>
+    </div>
   );
 };
 
-/** One room's or person's daily watch time, totals and most played titles */
-export const UsageDrawer = ({
-  target,
-  label,
-  range,
-  onClose,
-}: {
-  target: Target | null;
-  label: string;
-  range: UsageRange;
-  onClose: () => void;
-}) => {
-  const key = target ? JSON.stringify(target) + range : "";
-  const detail = useLoad(
-    () =>
-      target ? fetchUsageDetail(target, range) : Promise.resolve(undefined),
-    key,
-  );
-  const data = detail.data;
-  const totals = data?.days.reduce(
+const totalsOf = (days: UsageDay[]) =>
+  days.reduce(
     (t, d) => ({
       hours: t.hours + d.watchHours,
       sessions: t.sessions + d.sessions,
@@ -239,15 +258,153 @@ export const UsageDrawer = ({
     }),
     { hours: 0, sessions: 0, videos: 0 },
   );
+
+/** Days, heatmap and top titles: the shared body of both detail panes */
+const UsageBody = ({
+  days,
+  heatmap,
+  topTitles,
+}: {
+  days: UsageDay[];
+  heatmap: HeatmapData;
+  topTitles: { title: string; plays: number }[];
+}) => (
+  <div className={styles.usageBody}>
+    <div className={styles.usageChart}>
+      <BarChart
+        label="Watch time per day"
+        bars={days.map((d) => ({
+          label: dayLabel(d.day),
+          value: d.watchHours,
+        }))}
+        format={formatDuration}
+      />
+    </div>
+    <div className={styles.usageHeat}>
+      <Heatmap data={heatmap} />
+    </div>
+    <div className={styles.usageTitles}>
+      <h3 className={styles.subhead}>Most played</h3>
+      {topTitles.length ? (
+        <ol className={styles.titles}>
+          {topTitles.map((t) => (
+            <li key={t.title}>
+              <span>{t.title}</span>
+              <span className={styles.muted}>{t.plays}×</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className={styles.note}>Nothing played.</p>
+      )}
+    </div>
+  </div>
+);
+
+/** Everything over the range, against the same length of time before it */
+export const UsageSummaryPane = ({ range }: { range: UsageRange }) => {
+  const summary = useLoad(() => fetchUsageSummary(range), range, {
+    live: true,
+  });
+  const s = summary.data;
+  const versus = (now: number, before: number | undefined) =>
+    before === undefined ? null : formatChange(now, before);
+  const prevLabel = range === "7d" ? "the 7 days before" : "the 30 days before";
   return (
-    <Drawer
-      opened={target !== null}
-      onClose={onClose}
-      title={`${label} · ${rangeLabels[range]}`}
-      position="right"
-      size="md"
-      zIndex={500}
-    >
+    <Pane title={`Everything · ${rangeLabels[range]}`}>
+      {!s ? (
+        <LoadState error={summary.error} onRetry={summary.reload} />
+      ) : (
+        <>
+          <div className={styles.stats}>
+            <Total
+              value={formatDuration(s.totals.watchHours)}
+              label="watched"
+              change={versus(s.totals.watchHours, s.previous?.watchHours)}
+              versus={prevLabel}
+            />
+            <Total
+              value={String(s.totals.viewers)}
+              label="viewers"
+              change={versus(s.totals.viewers, s.previous?.viewers)}
+              versus={prevLabel}
+            />
+            <Total
+              value={String(s.totals.sessions)}
+              label="visits"
+              change={versus(s.totals.sessions, s.previous?.sessions)}
+              versus={prevLabel}
+            />
+            <Total
+              value={String(s.totals.videosPlayed)}
+              label="videos played"
+              change={versus(s.totals.videosPlayed, s.previous?.videosPlayed)}
+              versus={prevLabel}
+            />
+          </div>
+          <UsageBody
+            days={s.days}
+            heatmap={s.heatmap}
+            topTitles={s.topTitles}
+          />
+        </>
+      )}
+    </Pane>
+  );
+};
+
+/** One headline total with its change against the previous period */
+const Total = ({
+  value,
+  label,
+  change,
+  versus,
+}: {
+  value: string;
+  label: string;
+  change: string | null;
+  versus: string;
+}) => (
+  <div className={styles.stat}>
+    <strong>{value}</strong>
+    <span>{label}</span>
+    {change && (
+      <span
+        className={styles.change}
+        data-trend={
+          change.startsWith("+") || change === "new"
+            ? "up"
+            : change.startsWith("−")
+              ? "down"
+              : undefined
+        }
+        title={`Compared with ${versus}`}
+      >
+        {change}
+      </span>
+    )}
+  </div>
+);
+
+/** One room's or person's daily watch time, when they're around, totals and most played titles */
+export const UsageDetailPane = ({
+  target,
+  label,
+  range,
+}: {
+  target: Target;
+  label: string;
+  range: UsageRange;
+}) => {
+  const detail = useLoad(
+    () => fetchUsageDetail(target, range),
+    JSON.stringify(target) + range,
+    { live: true },
+  );
+  const data = detail.data;
+  const totals = data && totalsOf(data.days);
+  return (
+    <Pane title={`${label} · ${rangeLabels[range]}`}>
       {data && totals ? (
         <>
           <div className={styles.stats}>
@@ -264,31 +421,15 @@ export const UsageDrawer = ({
               <span>videos played</span>
             </div>
           </div>
-          <BarChart
-            label="Watch time per day"
-            bars={data.days.map((d) => ({
-              label: dayLabel(d.day),
-              value: d.watchHours,
-            }))}
-            format={formatDuration}
+          <UsageBody
+            days={data.days}
+            heatmap={data.heatmap}
+            topTitles={data.topTitles}
           />
-          <h3 className={styles.subhead}>Most played</h3>
-          {data.topTitles.length ? (
-            <ul className={styles.titles}>
-              {data.topTitles.map((t) => (
-                <li key={t.title}>
-                  <span>{t.title}</span>
-                  <span className={styles.muted}>{t.plays}×</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={styles.note}>Nothing played.</p>
-          )}
         </>
       ) : (
         <LoadState error={detail.error} onRetry={detail.reload} />
       )}
-    </Drawer>
+    </Pane>
   );
 };

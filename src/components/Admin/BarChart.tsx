@@ -90,17 +90,19 @@ export const BarChart = ({
           <span>{bars[bars.length - 1].label}</span>
         </div>
       )}
-      <table className={styles.srOnly}>
-        <caption>{label}</caption>
-        <tbody>
-          {bars.map((bar, i) => (
-            <tr key={bar.label + i}>
-              <th scope="row">{bar.label}</th>
-              <td>{format(bar.value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className={styles.srOnly}>
+        <table>
+          <caption>{label}</caption>
+          <tbody>
+            {bars.map((bar, i) => (
+              <tr key={bar.label + i}>
+                <th scope="row">{bar.label}</th>
+                <td>{format(bar.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 };

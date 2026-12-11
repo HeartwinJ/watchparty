@@ -135,6 +135,23 @@ const MIGRATIONS: string[] = [
     at INTEGER NOT NULL,
     PRIMARY KEY (userId, itemId)
   );`,
+  // 9: the admin page: a per-account room limit (NULL = MAX_ROOMS_PER_USER), a note on invites, pinned rooms (never
+  // swept for inactivity) and the audit log (server/audit.ts: who changed what; never passwords, tokens or URLs)
+  `ALTER TABLE users ADD COLUMN maxRooms INTEGER;
+  ALTER TABLE invites ADD COLUMN note TEXT;
+  ALTER TABLE rooms ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    actorId TEXT,
+    roomId TEXT,
+    targetUserId TEXT,
+    ip TEXT,
+    detail TEXT
+  );
+  CREATE INDEX audit_events_at ON audit_events (at);
+  CREATE INDEX audit_events_kind ON audit_events (kind, at);`,
 ];
 
 /** The schema version a fully migrated database has (its PRAGMA user_version) */
@@ -261,12 +278,12 @@ export function deleteRoomData(db: DatabaseSync, roomId: string): boolean {
   }
 }
 
-/** Ids of rooms whose lastUpdateTime is older than `cutoff` (ms since epoch), oldest first */
+/** Ids of rooms whose lastUpdateTime is older than `cutoff` (ms since epoch), oldest first; pinned rooms never are */
 export function listRoomsIdleSince(db: DatabaseSync, cutoff: number): string[] {
   return (
     db
       .prepare(
-        "SELECT roomId FROM rooms WHERE lastUpdateTime < ? ORDER BY lastUpdateTime",
+        "SELECT roomId FROM rooms WHERE lastUpdateTime < ? AND pinned = 0 ORDER BY lastUpdateTime",
       )
       .all(cutoff) as { roomId: string }[]
   ).map((r) => r.roomId);
@@ -340,4 +357,19 @@ export function saveSubtitleTiming(
      ON CONFLICT(videoKey) DO UPDATE SET offset = excluded.offset, scale = excluded.scale,
        updatedAt = excluded.updatedAt`,
   ).run(videoKey, timing.offset, timing.scale, now);
+}
+
+/** Pins a room (the inactivity sweep skips it) or unpins it. False for an unknown room. */
+export function setRoomPinned(
+  db: DatabaseSync,
+  roomId: string,
+  pinned: boolean,
+): boolean {
+  return (
+    Number(
+      db
+        .prepare("UPDATE rooms SET pinned = ? WHERE roomId = ?")
+        .run(pinned ? 1 : 0, roomId).changes,
+    ) > 0
+  );
 }

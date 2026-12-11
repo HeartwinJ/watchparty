@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { Server } from "socket.io";
 import {
+  fetchYoutubeVideo,
   parseYoutubeQuery,
   searchYoutube,
   youtubePlaylist,
@@ -36,7 +37,13 @@ import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
 import { createAuth, type Account } from "./utils/auth.ts";
 import { createAdminRouter } from "./utils/adminRoutes.ts";
 import { storageInfo } from "./utils/backups.ts";
-import { getUserById, parseRoomLimit } from "./utils/users.ts";
+import {
+  effectiveRoomLimit,
+  getUserById,
+  parseRoomLimit,
+} from "./utils/users.ts";
+import { pruneAudit, recordAudit } from "./audit.ts";
+import { createHealth, type IntegrationDef } from "./health.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
@@ -52,7 +59,11 @@ import {
   createMyRoomsRouter,
   recordAccountRoom,
 } from "./utils/accountRooms.ts";
-import { persistRooms, sweepInactiveRooms } from "./roomLifecycle.ts";
+import {
+  parseMaxIdleDays,
+  persistRooms,
+  sweepInactiveRooms,
+} from "./roomLifecycle.ts";
 import { pruneUsage, usageFor } from "./usage.ts";
 import { createPasswordResetRouter } from "./utils/passwordResets.ts";
 import {
@@ -84,16 +95,20 @@ export function createApp(
     sessionSecret: config.SESSION_SECRET,
   });
   const maxRoomsPerUser = parseRoomLimit(config.MAX_ROOMS_PER_USER);
-  /** The room limit `user` has reached, or null while they may host another room (the platform owner: always) */
+  /**
+   * The room limit `user` has reached, or null while they may host another room (the platform owner: always). An
+   * account's own limit (set on the admin page) replaces MAX_ROOMS_PER_USER.
+   */
   const roomLimitReached = (user: {
     id: string;
     platformOwner: boolean;
-  }): number | null =>
-    !user.platformOwner &&
-    maxRoomsPerUser > 0 &&
-    countHostedRooms(db, user.id) >= maxRoomsPerUser
-      ? maxRoomsPerUser
-      : null;
+  }): number | null => {
+    if (user.platformOwner) {
+      return null;
+    }
+    const limit = effectiveRoomLimit(getUserById(db, user.id), maxRoomsPerUser);
+    return limit > 0 && countHostedRooms(db, user.id) >= limit ? limit : null;
+  };
   const iceServers = createIceServerProvider({
     keyId: config.CF_TURN_KEY_ID,
     apiToken: config.CF_TURN_API_TOKEN,
@@ -163,6 +178,7 @@ export function createApp(
         ? { access: room.access, title: room.roomSettings.title }
         : undefined;
     },
+    audit: (event) => recordAudit(db, event),
   });
   // Signed-in accounts: creating rooms, deleting them (host checked in the route) and the watch history
   const requireAccount = roomAuth.requireAccount;
@@ -441,6 +457,108 @@ export function createApp(
     : null;
 
   /**
+   * The Server tab's integrations (health.ts): whether each is set up, and a live check. Never a URL or key: details
+   * are fixed words, and a failed check is reduced to "failed" / "timeout".
+   */
+  function integrationChecks(): IntegrationDef[] {
+    const sample = "dQw4w9WgXcQ";
+    const custom = (url: string, fallback: string) =>
+      url === fallback ? "public" : "mirror";
+    return [
+      {
+        id: "accounts",
+        label: "Accounts",
+        configured: auth.authRequired,
+        detail: auth.authRequired ? null : "open mode",
+      },
+      {
+        id: "aiostreams",
+        label: "AIOStreams",
+        configured: Boolean(addonServices.aio),
+        test: async () => {
+          const streams = await addonServices.aio!.rawStreams(
+            "movie",
+            "tt0111161",
+          );
+          return `${streams.length} streams`;
+        },
+      },
+      {
+        id: "turn",
+        label: "TURN relay",
+        configured: Boolean(config.CF_TURN_KEY_ID && config.CF_TURN_API_TOKEN),
+        detail: config.CF_TURN_KEY_ID ? null : "STUN only",
+        test: async () => {
+          const servers = await iceServers.get();
+          const urls = servers.flatMap((s) =>
+            Array.isArray(s.urls) ? s.urls : [s.urls],
+          );
+          if (!urls.some((u) => /^turns?:/.test(String(u)))) {
+            throw new Error("no relay");
+          }
+        },
+      },
+      {
+        id: "youtube",
+        label: "YouTube search",
+        configured: Boolean(config.YOUTUBE_API_KEY),
+        test: async () => {
+          if (!(await fetchYoutubeVideo(sample))) {
+            throw new Error("no result");
+          }
+        },
+      },
+      {
+        id: "opensubtitles",
+        label: "OpenSubtitles.com",
+        configured: Boolean(config.OPENSUBTITLES_KEY),
+        test: async () => {
+          const resp = await fetch(
+            "https://api.opensubtitles.com/api/v1/infos/formats",
+            {
+              headers: openSubtitlesHeaders(),
+              signal: AbortSignal.timeout(8000),
+            },
+          );
+          await resp.body?.cancel();
+          if (!resp.ok) {
+            throw new Error("failed");
+          }
+        },
+      },
+      {
+        id: "sponsorblock",
+        label: "SponsorBlock",
+        configured: Room.sponsorBlock !== null,
+        detail: sponsorUrl ? custom(sponsorUrl, SPONSORBLOCK_URL) : null,
+        test: async () => {
+          const segments = await Room.sponsorBlock!.segments(sample);
+          return `${segments.length} segments`;
+        },
+      },
+      {
+        id: "catalog",
+        label: "Title search (Cinemeta, Kitsu)",
+        configured: true,
+        detail:
+          custom(cinemetaUrl, CINEMETA_URL) === "public" &&
+          custom(kitsuUrl, KITSU_URL) === "public"
+            ? "public"
+            : "mirror",
+        test: async () => {
+          const found = await addonServices.catalog.search("matrix");
+          return `${found.movies.length + found.series.length + found.anime.length} results`;
+        },
+      },
+      {
+        id: "ghost",
+        label: "Ghost spectate",
+        configured: Room.ghostSpectate,
+      },
+    ];
+  }
+
+  /**
    * Allocates a room name and loads a new Room hosted by `hostUserId`, or returns undefined if no free name was
    * found. The row is inserted with its host right away, so the room limit counts it at once.
    */
@@ -481,6 +599,16 @@ export function createApp(
         roomLimit: maxRoomsPerUser,
         ghostSpectate: () => Room.ghostSpectate,
         storage: () => storageInfo(path.resolve(config.DATA_DIR)),
+        maxIdleDays: parseMaxIdleDays(config.ROOM_MAX_IDLE_DAYS),
+        health: createHealth({
+          db,
+          dbFile: opts.db
+            ? null
+            : path.resolve(config.DATA_DIR, "watchparty.db"),
+          backupDir: path.resolve(config.DATA_DIR, "backups"),
+          loadedRooms: () => rooms.size,
+          integrations: integrationChecks(),
+        }),
       },
     }),
   );
@@ -709,10 +837,12 @@ export function createApp(
     return count;
   }
 
-  /** Deletes usage older than `retentionDays` (usage.ts; 0 keeps everything) */
+  /** Deletes usage and audit events older than `retentionDays` (usage.ts, audit.ts; 0 keeps them by age) */
   function pruneUsageData(retentionDays: number) {
     try {
-      const deleted = pruneUsage(db, retentionDays);
+      const deleted =
+        (retentionDays > 0 ? pruneUsage(db, retentionDays) : 0) +
+        pruneAudit(db, retentionDays);
       if (deleted) {
         console.log("deleted %d old usage rows", deleted);
       }

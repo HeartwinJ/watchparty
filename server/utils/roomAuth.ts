@@ -1,3 +1,4 @@
+import type { AuditInput } from "../audit.ts";
 import type {
   Express,
   NextFunction,
@@ -75,6 +76,8 @@ export function createRoomAuth(opts: {
   /** GET /rooms/:roomId/info requests per IP */
   infoMax?: number;
   now?: () => number;
+  /** The audit log (server/audit.ts): wrong room passwords and lockouts per IP */
+  audit?: (event: AuditInput) => void;
 }) {
   const { auth, guestKey, getRoom } = opts;
   const now = opts.now ?? Date.now;
@@ -236,6 +239,14 @@ export function createRoomAuth(opts: {
       if (!room.access.checkPassword(req.body?.password)) {
         ipLimiter.hit(ipKey, t);
         roomLimiter.hit(roomKey, t);
+        opts.audit?.({ kind: "join.failed", ip: ipKey, roomId });
+        // This failure used up the last attempt: the next ones get 429
+        if (
+          ipLimiter.blockedSec(ipKey, t) > 0 ||
+          roomLimiter.blockedSec(roomKey, t) > 0
+        ) {
+          opts.audit?.({ kind: "join.locked", ip: ipKey, roomId });
+        }
         res.status(401).json({ error: "invalid_password" });
         return;
       }

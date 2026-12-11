@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { deleteRoomData, listRoomsIdleSince } from "./utils/db.ts";
+import { recordAudit } from "./audit.ts";
 
 /** What the save loop and the inactivity sweep need from a loaded Room */
 export interface ManagedRoom {
@@ -13,7 +14,10 @@ export interface ManagedRoom {
   saveRoom(): void;
   destroy(): void;
   /** Deletes the room for good (database rows, sockets, namespace) */
-  deleteRoom(by: PlaybackActor | null): boolean;
+  deleteRoom(
+    by: PlaybackActor | null,
+    audit?: { actorId?: string | null; reason?: string },
+  ): boolean;
 }
 
 export const ROOM_IDLE_UNLOAD_MS = 8 * 60 * 60 * 1000;
@@ -86,11 +90,16 @@ export function sweepInactiveRooms(opts: {
       ) {
         continue;
       }
-      if (room.deleteRoom(null)) {
+      if (room.deleteRoom(null, { reason: "inactive" })) {
         rooms.delete(roomId);
         deleted++;
       }
     } else if (deleteRoomData(db, roomId)) {
+      recordAudit(
+        db,
+        { kind: "room.deleted", roomId, detail: "inactive" },
+        now,
+      );
       deleted++;
     }
   }

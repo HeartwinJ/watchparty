@@ -55,6 +55,10 @@ export interface AdminUser {
   disabled: boolean;
   createdAt: number;
   roomsHosted: number;
+  /** This account's own room limit (0 = none), null = the server's MAX_ROOMS_PER_USER */
+  maxRooms: number | null;
+  /** The limit that applies to it, null = none */
+  roomLimit: number | null;
   lastSeen: number | null;
   online: boolean;
 }
@@ -65,6 +69,8 @@ export interface AdminInvite {
   expiresAt: number;
   usedAt: number | null;
   usedBy: string | null;
+  /** Who it's for */
+  note: string | null;
 }
 
 export interface AdminRoom {
@@ -77,9 +83,29 @@ export interface AdminRoom {
   lastUpdateTime: number;
   createdAt: number;
   videosPlayed: number;
+  /** Who's in a loaded room (never ghosts) */
+  members: AdminRoomMember[];
+  /** People in its voice/video call */
+  inCall: number;
+  /** null when the room isn't loaded */
+  passwordEnabled: boolean | null;
+  /** Seconds into the current video, and its length when a player reported it */
+  position: number | null;
+  duration: number | null;
   /** A loaded room's current video as a readable title (never a URL) */
   nowPlaying: { title: string; episode: string | null } | null;
   playing: boolean;
+  /** Never deleted for inactivity */
+  pinned: boolean;
+  /** When the inactivity sweep deletes it, null = never */
+  expiresAt: number | null;
+}
+
+export interface AdminRoomMember {
+  clientId: string;
+  name: string | null;
+  account: boolean;
+  host: boolean;
 }
 
 /** GET /admin/overview: the admin page's headline numbers */
@@ -90,10 +116,14 @@ export interface AdminOverview {
   rooms: number;
   liveRooms: number;
   watchHours7d: number;
+  /** The 7 days before those */
+  watchHoursPrev7d: number;
   pendingInvites: number;
   /** MAX_ROOMS_PER_USER, null = no limit */
   roomLimit: number | null;
   ghostSpectate: boolean;
+  /** ROOM_MAX_IDLE_DAYS, 0 = rooms are never deleted for inactivity */
+  maxIdleDays: number;
   /** Size of the database on disk (watchparty.db + its write-ahead log) */
   dbBytes: number;
   /** When the newest backup in $DATA_DIR/backups was written (ms), null = none */
@@ -137,11 +167,113 @@ export interface UsageDay {
   peakViewers?: number;
 }
 
+/** Person-hours in rooms per weekday (Monday first) × hour, in this browser's time zone */
+export type Heatmap = number[][];
+
 export interface UsageDetail {
   range: UsageRange;
   days: UsageDay[];
   topTitles: { title: string; plays: number }[];
   deleted: boolean;
+  heatmap: Heatmap;
+}
+
+export interface UsageTotals {
+  watchHours: number;
+  sessions: number;
+  viewers: number;
+  videosPlayed: number;
+}
+
+export interface UsageSummary {
+  range: UsageRange;
+  days: UsageDay[];
+  topTitles: { title: string; plays: number }[];
+  heatmap: Heatmap;
+  totals: UsageTotals;
+  /** The same length of time just before; null for all time */
+  previous: UsageTotals | null;
+}
+
+export type AuditKind =
+  | "room.host"
+  | "room.password"
+  | "room.kick"
+  | "room.deleted"
+  | "room.pinned"
+  | "invite.created"
+  | "invite.used"
+  | "invite.revoked"
+  | "user.disabled"
+  | "user.enabled"
+  | "user.deleted"
+  | "user.renamed"
+  | "user.roomLimit"
+  | "user.signedOut"
+  | "user.resetLink"
+  | "user.passwordReset"
+  | "login.failed"
+  | "login.locked"
+  | "join.failed"
+  | "join.locked";
+
+export interface AuditEvent {
+  id: number;
+  at: number;
+  kind: AuditKind;
+  actor: { id: string; username: string | null } | null;
+  roomId: string | null;
+  target: { id: string; username: string | null } | null;
+  ip: string | null;
+  detail: string | null;
+}
+
+export interface IpFailures {
+  ip: string;
+  failures: number;
+  logins: number;
+  joins: number;
+  lockouts: number;
+  firstAt: number;
+  lastAt: number;
+  lockedNow: boolean;
+}
+
+export type FailureRange = "24h" | "7d" | "30d";
+
+export interface IntegrationInfo {
+  id: string;
+  label: string;
+  configured: boolean;
+  detail: string | null;
+  testable: boolean;
+}
+
+export interface HealthInfo {
+  version: string | null;
+  node: string;
+  startedAt: number;
+  uptimeSec: number;
+  memory: {
+    rssBytes: number;
+    heapUsedBytes: number;
+    limitBytes: number | null;
+  };
+  rooms: { loaded: number; stored: number; pinned: number };
+  database: { sizeBytes: number; walBytes: number | null };
+  backups: {
+    present: boolean;
+    count: number;
+    newestAt: number | null;
+    newestBytes: number | null;
+  };
+  integrations: IntegrationInfo[];
+}
+
+export interface IntegrationTestResult {
+  ok: boolean;
+  ms: number;
+  detail: string | null;
 }
 
 export const fetchOverview = () => request<AdminOverview>("/admin/overview");
@@ -149,10 +281,24 @@ export const fetchOverview = () => request<AdminOverview>("/admin/overview");
 export const fetchUsers = () => request<AdminUser[]>("/admin/users");
 
 export const setUserDisabled = (id: string, disabled: boolean) =>
+  updateUser(id, { disabled });
+
+/** PATCH /admin/users/:id: any of disabled, username, maxRooms (null = the default limit, 0 = none) */
+export const updateUser = (
+  id: string,
+  patch: { disabled?: boolean; username?: string; maxRooms?: number | null },
+) =>
   request<AdminUser>(`/admin/users/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: { disabled },
+    body: patch,
   });
+
+/** Logs an account out on every device without disabling it */
+export const signOutUser = (id: string) =>
+  request<{ disconnected: number }>(
+    `/admin/users/${encodeURIComponent(id)}/signout`,
+    { method: "POST" },
+  );
 
 export const deleteUser = (id: string) =>
   request<{ roomsMoved: number }>(`/admin/users/${encodeURIComponent(id)}`, {
@@ -182,6 +328,64 @@ export const deleteRoom = (roomId: string) =>
   request<void>(`/admin/rooms/${encodeURIComponent(roomId)}`, {
     method: "DELETE",
   });
+
+export const deleteRooms = (roomIds: string[]) =>
+  request<{ deleted: number; failed: number }>("/admin/rooms/delete", {
+    method: "POST",
+    body: { roomIds },
+  });
+
+export const pinRoom = (roomId: string, pinned: boolean) =>
+  request<{ pinned: boolean }>(
+    `/admin/rooms/${encodeURIComponent(roomId)}/pin`,
+    { method: "POST", body: { pinned } },
+  );
+
+export const kickFromRoom = (roomId: string, clientId: string) =>
+  request<void>(`/admin/rooms/${encodeURIComponent(roomId)}/kick`, {
+    method: "POST",
+    body: { clientId },
+  });
+
+export const setRoomPassword = (roomId: string, enabled: boolean) =>
+  request<{ enabled: boolean }>(
+    `/admin/rooms/${encodeURIComponent(roomId)}/password`,
+    { method: "POST", body: { enabled } },
+  );
+
+export const fetchActivity = (
+  opts: { before?: number; kinds?: AuditKind[]; limit?: number } = {},
+) => {
+  const q = new URLSearchParams({ limit: String(opts.limit ?? 100) });
+  if (opts.before !== undefined) {
+    q.set("before", String(opts.before));
+  }
+  if (opts.kinds?.length) {
+    q.set("kinds", opts.kinds.join(","));
+  }
+  return request<{ events: AuditEvent[]; more: boolean }>(
+    `/admin/activity?${q}`,
+  );
+};
+
+export const fetchFailures = (range: FailureRange) =>
+  request<{ range: FailureRange; rows: IpFailures[] }>(
+    `/admin/activity/failures?range=${range}`,
+  );
+
+export const fetchHealth = () => request<HealthInfo>("/admin/health");
+
+export const testIntegration = (id: string) =>
+  request<IntegrationTestResult>(
+    `/admin/health/test/${encodeURIComponent(id)}`,
+    { method: "POST" },
+  );
+
+/** This browser's offset for the heatmaps (getTimezoneOffset, minutes) */
+const tz = () => new Date().getTimezoneOffset();
+
+export const fetchUsageSummary = (range: UsageRange) =>
+  request<UsageSummary>(`/admin/usage/summary?range=${range}&tz=${tz()}`);
 
 export const transferHost = (roomId: string, userId: string, force = false) =>
   request<{ hostUserId: string }>(
@@ -213,7 +417,7 @@ export function fetchUsageDetail(
     "roomId" in target
       ? `/admin/usage/room/${encodeURIComponent(target.roomId)}`
       : `/admin/usage/user/${encodeURIComponent(target.userId ?? "anonymous")}`;
-  return request<UsageDetail>(`${path}?range=${range}`);
+  return request<UsageDetail>(`${path}?range=${range}&tz=${tz()}`);
 }
 
 // --- Password reset page (public) ---
@@ -367,4 +571,39 @@ export function formatUntil(ms: number, now = Date.now()): string {
   }
   const days = Math.round(diff / 86_400_000);
   return days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+/** Uptime: "45 s", "12 min", "3 h 20 min", "4 days 2 h" */
+export function formatUptime(seconds: number): string {
+  if (seconds < 60) {
+    return `${Math.floor(seconds)} s`;
+  }
+  const m = Math.floor(seconds / 60);
+  if (m < 60) {
+    return `${m} min`;
+  }
+  const h = Math.floor(m / 60);
+  if (h < 24) {
+    return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  }
+  const d = Math.floor(h / 24);
+  return `${d} ${d === 1 ? "day" : "days"}${h % 24 ? ` ${h % 24} h` : ""}`;
+}
+
+/** A video position: "4:05", "1:02:03" */
+export function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** Change against a previous value: "+20 %", "−5 %", "new" (from 0), null when both are 0 */
+export function formatChange(now: number, before: number): string | null {
+  if (before <= 0) {
+    return now > 0 ? "new" : null;
+  }
+  const pct = Math.round(((now - before) / before) * 100);
+  return pct === 0 ? "±0 %" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)} %`;
 }

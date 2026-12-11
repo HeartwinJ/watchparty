@@ -204,6 +204,7 @@ describe("invites", () => {
         expiresAt: invite.expiresAt,
         usedAt: null,
         usedBy: null,
+        note: null,
       },
     ]);
     // Tokens are never listed

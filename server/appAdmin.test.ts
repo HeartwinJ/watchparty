@@ -191,11 +191,13 @@ describe("overview", () => {
       rooms: 0,
       liveRooms: 0,
       watchHours7d: 0,
+      watchHoursPrev7d: 0,
       pendingInvites: 0,
       roomLimit: 3,
       ghostSpectate: true,
       dbBytes: 0,
       lastBackupAt: null,
+      maxIdleDays: 60,
     });
     await call("POST", "/admin/invites");
     const used = await call("POST", "/admin/invites");
@@ -620,5 +622,592 @@ describe("usage", () => {
       "[pruneUsage] failed:",
       expect.anything(),
     );
+  });
+});
+
+describe("invites with a note and expiry", () => {
+  it("stores the note, honours the expiry and logs both", async () => {
+    await start();
+    const made = await call("POST", "/admin/invites", {
+      body: { note: "  for Sam‮ ", expiresInDays: 2 },
+    });
+    expect(made.status).toBe(200);
+    const list = await call("GET", "/admin/invites");
+    expect(list.json[0]).toMatchObject({ note: "for Sam" });
+    expect(list.json[0].expiresAt - list.json[0].createdAt).toBe(
+      2 * 24 * 60 * 60 * 1000,
+    );
+    for (const body of [
+      { expiresInDays: 0 },
+      { expiresInDays: 31 },
+      { expiresInDays: 1.5 },
+      { note: 5 },
+    ]) {
+      expect((await call("POST", "/admin/invites", { body })).status).toBe(400);
+    }
+    await call("DELETE", `/admin/invites/${list.json[0].id}`);
+    const activity = await call("GET", "/admin/activity");
+    expect(activity.json.events.map((e: any) => [e.kind, e.detail])).toEqual([
+      ["invite.revoked", "for Sam"],
+      ["invite.created", "for Sam"],
+    ]);
+    expect(activity.json.events[0].actor).toEqual({
+      id: "owner",
+      username: "admin",
+    });
+  });
+});
+
+describe("account management", () => {
+  it("renames, sets a room limit and signs out, all logged", async () => {
+    await start();
+    addUser("u1", "alex");
+    addUser("u2", "blake");
+    const renamed = await call("PATCH", "/admin/users/u1", {
+      body: { username: "alexis" },
+    });
+    expect(renamed.json).toMatchObject({ username: "alexis", roomLimit: 3 });
+    expect(
+      (await call("PATCH", "/admin/users/u1", { body: { username: "BLAKE" } }))
+        .json,
+    ).toEqual({ error: "username_taken" });
+    // Same name again is a no-op
+    expect(
+      (await call("PATCH", "/admin/users/u1", { body: { username: "alexis" } }))
+        .status,
+    ).toBe(200);
+    const unlimited = await call("PATCH", "/admin/users/u1", {
+      body: { maxRooms: 0 },
+    });
+    expect(unlimited.json).toMatchObject({ maxRooms: 0, roomLimit: null });
+    const five = await call("PATCH", "/admin/users/u1", {
+      body: { maxRooms: 5 },
+    });
+    expect(five.json).toMatchObject({ maxRooms: 5, roomLimit: 5 });
+    const back = await call("PATCH", "/admin/users/u1", {
+      body: { maxRooms: null },
+    });
+    expect(back.json).toMatchObject({ maxRooms: null, roomLimit: 3 });
+    for (const body of [
+      {},
+      { maxRooms: -1 },
+      { maxRooms: 1001 },
+      { maxRooms: "3" },
+      { username: "a" },
+      { disabled: "yes" },
+    ]) {
+      expect(
+        (await call("PATCH", "/admin/users/u1", { body })).status,
+        JSON.stringify(body),
+      ).toBe(400);
+    }
+    expect(
+      (
+        await call("PATCH", "/admin/users/owner", {
+          body: { username: "boss" },
+        })
+      ).status,
+    ).toBe(409);
+
+    const cookie = await login("alexis", "alex-password");
+    const out = await call("POST", "/admin/users/u1/signout");
+    expect(out.json).toEqual({ disconnected: 0 });
+    expect((await call("GET", "/history", { cookie })).status).toBe(401);
+    expect((await call("POST", "/admin/users/owner/signout")).status).toBe(409);
+    expect((await call("POST", "/admin/users/nope/signout")).status).toBe(404);
+    expect((await call("POST", "/admin/users/b%20d/signout")).status).toBe(400);
+
+    const kinds = (await call("GET", "/admin/activity")).json.events.map(
+      (e: any) => [e.kind, e.detail, e.target?.username],
+    );
+    expect(kinds).toEqual([
+      ["user.signedOut", null, "alexis"],
+      ["user.roomLimit", "default", "alexis"],
+      ["user.roomLimit", "5", "alexis"],
+      ["user.roomLimit", "no limit", "alexis"],
+      ["user.renamed", "alex → alexis", "alexis"],
+    ]);
+  });
+
+  it("uses an account's own room limit for new rooms", async () => {
+    await start({ MAX_ROOMS_PER_USER: 1 });
+    addUser("u1", "alex");
+    const cookie = await login("alex", "alex-password");
+    expect((await call("POST", "/createRoom", { cookie })).status).toBe(200);
+    expect((await call("POST", "/createRoom", { cookie })).json).toEqual({
+      error: "room_limit",
+      limit: 1,
+    });
+    await call("PATCH", "/admin/users/u1", { body: { maxRooms: 2 } });
+    expect((await call("POST", "/createRoom", { cookie })).status).toBe(200);
+    expect((await call("POST", "/createRoom", { cookie })).json).toEqual({
+      error: "room_limit",
+      limit: 2,
+    });
+    await call("PATCH", "/admin/users/u1", { body: { maxRooms: 0 } });
+    expect((await call("POST", "/createRoom", { cookie })).status).toBe(200);
+  });
+});
+
+describe("room management", () => {
+  it("shows who is in a room, the call, the password and the position", async () => {
+    await start();
+    const roomId = await createRoom();
+    const socket = await joinRoom(roomId);
+    socket.emit("CMD:name", "Alex");
+    socket.emit("CMD:host", "https://x.example/a/film.mp4");
+    socket.emit("CMD:duration", 600);
+    socket.emit("CMD:seek", 42);
+    socket.emit("CMD:call", {
+      action: "join",
+      session: "session-1234",
+      muted: true,
+    });
+    await settle();
+    const [room] = (await call("GET", "/admin/rooms")).json;
+    expect(room).toMatchObject({
+      members: [
+        {
+          clientId: expect.any(String),
+          name: "Alex",
+          account: true,
+          host: true,
+        },
+      ],
+      inCall: 1,
+      passwordEnabled: true,
+      position: 42,
+      duration: 600,
+      pinned: false,
+      expiresAt: room.lastUpdateTime + 60 * 24 * 60 * 60 * 1000,
+    });
+    expect(JSON.stringify(room)).not.toMatch(/x\.example|password":"/);
+  });
+
+  it("turns the password off and on, kicks people and pins rooms", async () => {
+    await start({ ROOM_MAX_IDLE_DAYS: 0 });
+    const roomId = await createRoom();
+    const socket = await joinRoom(roomId);
+    await settle();
+    const id = roomId.slice(1);
+    const off = await call("POST", `/admin/rooms/${id}/password`, {
+      body: { enabled: false },
+    });
+    expect(off.json).toEqual({ enabled: false });
+    const on = await call("POST", `/admin/rooms/${id}/password`, {
+      body: { enabled: true },
+    });
+    expect(on.json).toEqual({ enabled: true });
+    expect(
+      (
+        await call("POST", `/admin/rooms/${id}/password`, {
+          body: { enabled: "no" },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call("POST", "/admin/rooms/missing/password", {
+          body: { enabled: true },
+        })
+      ).status,
+    ).toBe(404);
+
+    const [room] = (await call("GET", "/admin/rooms")).json;
+    expect(room.expiresAt).toBeNull();
+    const kicked = new Promise<void>((r) => socket.once("kicked", () => r()));
+    const kick = await call("POST", `/admin/rooms/${id}/kick`, {
+      body: { clientId: room.members[0].clientId },
+    });
+    expect(kick.status).toBe(204);
+    await kicked;
+    expect(
+      (
+        await call("POST", `/admin/rooms/${id}/kick`, {
+          body: { clientId: "nobody" },
+        })
+      ).json,
+    ).toEqual({ error: "not_in_room" });
+    expect(
+      (await call("POST", `/admin/rooms/${id}/kick`, { body: {} })).status,
+    ).toBe(400);
+
+    const pinned = await call("POST", `/admin/rooms/${id}/pin`, {
+      body: { pinned: true },
+    });
+    expect(pinned.json).toEqual({ pinned: true });
+    expect((await call("GET", "/admin/rooms")).json[0].pinned).toBe(true);
+    expect(
+      (
+        await call("POST", "/admin/rooms/missing/pin", {
+          body: { pinned: true },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call("POST", `/admin/rooms/${id}/pin`, { body: {} })).status,
+    ).toBe(400);
+
+    const kinds = (await call("GET", "/admin/activity")).json.events.map(
+      (e: any) => [e.kind, e.detail],
+    );
+    expect(kinds).toEqual([
+      ["room.pinned", "pinned"],
+      ["room.kick", null],
+      ["room.password", "on"],
+      ["room.password", "off"],
+    ]);
+  });
+
+  it("never sweeps a pinned room", async () => {
+    await start({ ROOM_MAX_IDLE_DAYS: 1 });
+    const a = await createRoom();
+    const b = await createRoom();
+    await call("POST", `/admin/rooms${a}/pin`, { body: { pinned: true } });
+    for (const room of ctx!.rooms.values()) {
+      room.destroy();
+    }
+    ctx!.rooms.clear();
+    ctx!.db.prepare("UPDATE rooms SET lastUpdateTime = 1").run();
+    ctx!.sweepRooms(1);
+    expect(getRoom(ctx!.db, a)).toBeDefined();
+    expect(getRoom(ctx!.db, b)).toBeUndefined();
+    const events = (await call("GET", "/admin/activity?kinds=room.deleted"))
+      .json.events;
+    expect(events).toEqual([
+      expect.objectContaining({ roomId: b.slice(1), detail: "inactive" }),
+    ]);
+  });
+
+  it("deletes several rooms at once", async () => {
+    await start();
+    const a = await createRoom();
+    const b = await createRoom();
+    const r = await call("POST", "/admin/rooms/delete", {
+      body: { roomIds: [a.slice(1), b.slice(1), "missing", a.slice(1)] },
+    });
+    expect(r.json).toEqual({ deleted: 2, failed: 0 });
+    expect((await call("GET", "/admin/rooms")).json).toEqual([]);
+    for (const body of [
+      {},
+      { roomIds: [] },
+      { roomIds: ["bad id"] },
+      { roomIds: Array(201).fill("x") },
+    ]) {
+      expect((await call("POST", "/admin/rooms/delete", { body })).status).toBe(
+        400,
+      );
+    }
+    const c = await createRoom();
+    ctx!.rooms.get(c)!.deleteRoom = () => false;
+    expect(
+      (
+        await call("POST", "/admin/rooms/delete", {
+          body: { roomIds: [c.slice(1)] },
+        })
+      ).json,
+    ).toEqual({ deleted: 0, failed: 1 });
+  });
+
+  it("logs room controls used from the room itself", async () => {
+    await start();
+    addUser("u1", "alex");
+    const roomId = await createRoom();
+    const host = await joinRoom(roomId);
+    const guest = await joinRoom(roomId);
+    for (const s of ctx!.io.of(roomId).sockets.values()) {
+      if (s.handshake.query.clientId === guest.io.opts.query!.clientId) {
+        s.data.userId = "u1";
+        s.data.platformOwner = false;
+      }
+    }
+    await settle();
+    host.emit("CMD:roomPassword", { action: "enable", enabled: false });
+    host.emit("CMD:transferHost", {
+      clientId: guest.io.opts.query!.clientId,
+    });
+    await settle();
+    host.emit("CMD:kickUser", {
+      userToBeKicked: guest.io.opts.query!.clientId,
+    });
+    await settle();
+    host.emit("CMD:deleteRoom");
+    await settle();
+    const events = (await call("GET", "/admin/activity")).json.events.map(
+      (e: any) => [e.kind, e.actor?.id ?? null, e.target?.id ?? null],
+    );
+    expect(events).toEqual([
+      ["room.deleted", "owner", null],
+      ["room.kick", "owner", "u1"],
+      ["room.host", "owner", "u1"],
+      ["room.password", "owner", null],
+    ]);
+  });
+});
+
+describe("usage summary", () => {
+  it("compares with the previous period and maps the hours people are in", async () => {
+    await start();
+    const db = ctx!.db;
+    const now = Date.now();
+    const insert = db.prepare(
+      "INSERT INTO usage_sessions (roomId, userId, guestId, joinedAt, leftAt, updatedAt, watchedSeconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    insert.run(
+      "/r",
+      "owner",
+      null,
+      now - 2 * 3600_000,
+      now - 3600_000,
+      now,
+      3600,
+    );
+    insert.run(
+      "/r",
+      null,
+      "g1",
+      now - 9 * 86400_000,
+      now - 9 * 86400_000 + 1800_000,
+      now,
+      1800,
+    );
+    const r = await call("GET", "/admin/usage/summary?range=7d&tz=-60");
+    expect(r.json).toMatchObject({
+      range: "7d",
+      totals: { watchHours: 1, sessions: 1, viewers: 1, videosPlayed: 0 },
+      previous: { watchHours: 0.5, sessions: 1 },
+    });
+    expect(r.json.heatmap).toHaveLength(7);
+    const cells = r.json.heatmap.flat() as number[];
+    expect(cells).toHaveLength(7 * 24);
+    expect(cells.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    const all = await call("GET", "/admin/usage/summary?range=all");
+    expect(all.json.previous).toBeNull();
+    expect(all.json.totals.sessions).toBe(2);
+    expect((await call("GET", "/admin/usage/summary?range=1y")).status).toBe(
+      400,
+    );
+    const room = await call("GET", "/admin/usage/room/r?range=30d&tz=x");
+    expect(
+      (room.json.heatmap.flat() as number[]).reduce((a, b) => a + b),
+    ).toBeCloseTo(1.5);
+    const user = await call("GET", "/admin/usage/user/anonymous?range=30d");
+    expect(
+      (user.json.heatmap.flat() as number[]).reduce((a, b) => a + b),
+    ).toBeCloseTo(0.5);
+    const overview = await call("GET", "/admin/overview");
+    expect(overview.json).toMatchObject({
+      watchHours7d: 1,
+      watchHoursPrev7d: 0.5,
+    });
+  });
+});
+
+describe("activity", () => {
+  it("logs failed logins and room passwords per IP, with lockouts", async () => {
+    await start();
+    addUser("u1", "alex");
+    const roomId = await createRoom();
+    for (let i = 0; i < 11; i++) {
+      await fetch(base + "/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: i === 0 ? "alex" : "nobody",
+          password: "wrong-password",
+        }),
+      });
+    }
+    for (let i = 0; i < 10; i++) {
+      await fetch(base + `/rooms${roomId}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "wrong" }),
+      });
+    }
+    // The 11th login was refused before checking anything (the login before the test counts too)
+    const events = (await call("GET", "/admin/activity?limit=500")).json
+      .events as any[];
+    const count = (kind: string) =>
+      events.filter((e) => e.kind === kind).length;
+    expect(count("login.failed")).toBe(9);
+    expect(count("login.locked")).toBe(1);
+    expect(count("join.failed")).toBe(10);
+    expect(count("join.locked")).toBe(1);
+    // Only an existing account's name is kept
+    expect(events.filter((e) => e.kind === "login.failed" && e.target)).toEqual(
+      [expect.objectContaining({ target: { id: "u1", username: "alex" } })],
+    );
+    const failures = await call("GET", "/admin/activity/failures?range=24h");
+    expect(failures.json).toMatchObject({
+      range: "24h",
+      rows: [
+        {
+          ip: expect.any(String),
+          failures: 19,
+          logins: 9,
+          joins: 10,
+          lockouts: 2,
+          lockedNow: true,
+        },
+      ],
+    });
+    expect(
+      (await call("GET", "/admin/activity/failures?range=1y")).status,
+    ).toBe(400);
+    expect((await call("GET", "/admin/activity/failures")).json.range).toBe(
+      "7d",
+    );
+  });
+
+  it("pages back, filters by kind and validates", async () => {
+    await start();
+    for (let i = 0; i < 3; i++) {
+      await call("POST", "/admin/invites");
+    }
+    const first = await call("GET", "/admin/activity?limit=2");
+    expect(first.json.events).toHaveLength(2);
+    expect(first.json.more).toBe(true);
+    const next = await call(
+      "GET",
+      `/admin/activity?limit=2&before=${first.json.events[1].id}`,
+    );
+    expect(next.json).toMatchObject({ more: false });
+    expect(next.json.events).toHaveLength(1);
+    expect(
+      (await call("GET", "/admin/activity?kinds=user.deleted")).json.events,
+    ).toEqual([]);
+    for (const q of [
+      "limit=0",
+      "limit=501",
+      "limit=x",
+      "before=x",
+      "kinds=nope",
+      "kinds=a&kinds=b",
+    ]) {
+      expect((await call("GET", `/admin/activity?${q}`)).status, q).toBe(400);
+    }
+  });
+});
+
+describe("server health", () => {
+  it("reports the process, rooms, database and integrations without secrets", async () => {
+    await start({
+      AIOSTREAMS_MANIFEST_URL:
+        "https://aio.example.com/stremio/u/secret/manifest.json",
+      YOUTUBE_API_KEY: "yt-secret",
+    });
+    await createRoom();
+    const r = await call("GET", "/admin/health");
+    expect(r.json).toMatchObject({
+      node: process.version,
+      uptimeSec: expect.any(Number),
+      memory: { rssBytes: expect.any(Number) },
+      rooms: { loaded: 1, stored: 1, pinned: 0 },
+      database: { sizeBytes: expect.any(Number), walBytes: null },
+    });
+    const ids = Object.fromEntries(
+      r.json.integrations.map((i: any) => [i.id, i]),
+    );
+    expect(ids.accounts).toMatchObject({ configured: true, testable: false });
+    expect(ids.aiostreams).toMatchObject({ configured: true, testable: true });
+    expect(ids.turn).toMatchObject({ configured: false, detail: "STUN only" });
+    expect(ids.sponsorblock).toMatchObject({
+      configured: false,
+      detail: null,
+    });
+    expect(ids.ghost).toMatchObject({ configured: false });
+    expect(JSON.stringify(r.json)).not.toMatch(/secret|aio\.example/);
+    const turn = await call("POST", "/admin/health/test/turn");
+    expect(turn.json).toEqual({ ok: false, ms: 0, detail: "not_configured" });
+    expect((await call("POST", "/admin/health/test/nope")).status).toBe(404);
+    expect((await call("POST", "/admin/health/test/BAD")).status).toBe(404);
+    // A failing upstream is reduced to a word
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).includes("aio.example.com")
+        ? Promise.reject(new Error("https://aio.example.com/secret failed"))
+        : realFetch(input, init),
+    );
+    const aio = await call("POST", "/admin/health/test/aiostreams");
+    expect(aio.json).toMatchObject({ ok: false, detail: "failed" });
+  });
+
+  it("tests each configured integration against its service", async () => {
+    const realFetch = globalThis.fetch;
+    const seen: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith("http://127.0.0.1")) {
+        return realFetch(input, init);
+      }
+      seen.push(new URL(url).host);
+      const body = (data: unknown, status = 200) =>
+        Promise.resolve(new Response(JSON.stringify(data), { status }));
+      if (url.includes("aio.example.com")) return body({ streams: [] });
+      if (url.includes("cloudflare.com"))
+        return body({ iceServers: { urls: ["turn:turn.example.com:3478"] } });
+      if (url.includes("googleapis.com")) return body({ items: [] });
+      if (url.includes("opensubtitles.com")) return body({ data: [] });
+      if (url.includes("sb.example.com")) return body("not found", 404);
+      return body({ metas: [] });
+    });
+    await start({
+      AIOSTREAMS_MANIFEST_URL:
+        "https://aio.example.com/stremio/u/secret/manifest.json",
+      YOUTUBE_API_KEY: "yt-secret",
+      OPENSUBTITLES_KEY: "os-secret",
+      CF_TURN_KEY_ID: "kid",
+      CF_TURN_API_TOKEN: "tok",
+      SPONSORBLOCK_URL: "https://sb.example.com",
+      CINEMETA_URL: "https://cm.example.com",
+      KITSU_URL: "https://kitsu.example.com",
+    });
+    const test = async (id: string) =>
+      (await call("POST", `/admin/health/test/${id}`)).json;
+    expect(await test("aiostreams")).toMatchObject({
+      ok: true,
+      detail: "0 streams",
+    });
+    expect(await test("turn")).toMatchObject({ ok: true });
+    // No video found for the sample id counts as not working
+    expect(await test("youtube")).toMatchObject({
+      ok: false,
+      detail: "failed",
+    });
+    expect(await test("opensubtitles")).toMatchObject({ ok: true });
+    expect(await test("sponsorblock")).toMatchObject({
+      ok: true,
+      detail: "0 segments",
+    });
+    expect(await test("catalog")).toMatchObject({
+      ok: true,
+      detail: "0 results",
+    });
+    expect(seen).toEqual(
+      expect.arrayContaining([
+        "aio.example.com",
+        "rtc.live.cloudflare.com",
+        "api.opensubtitles.com",
+        "sb.example.com",
+        "cm.example.com",
+      ]),
+    );
+    const ids = Object.fromEntries(
+      (await call("GET", "/admin/health")).json.integrations.map((i: any) => [
+        i.id,
+        i,
+      ]),
+    );
+    expect(ids.sponsorblock.detail).toBe("mirror");
+    expect(ids.catalog.detail).toBe("mirror");
+    expect(ids.turn.detail).toBeNull();
+    // A relay-less answer and a failing OpenSubtitles both fail
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      return Promise.resolve(new Response("{}", { status: 500 }));
+    });
+    expect(await test("opensubtitles")).toMatchObject({ ok: false });
   });
 });

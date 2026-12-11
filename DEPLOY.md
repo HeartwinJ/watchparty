@@ -123,7 +123,7 @@ The `backup` service uses `sqlite3 .backup` (SQLite's online backup API), which 
 [backup] !!!!!!!!!! BACKUP FAILED: the previous backups were kept, nothing was rotated !!!!!!!!!!
 ```
 
-Check `docker compose logs backup` for `ERROR` now and then. The admin page shows the database size and when the last backup was written under **Database**; "Last backup …" turns yellow when it's more than 2 days old, and it says "No backups found" when `backups/` is empty (normal outside the compose stack).
+Check `docker compose logs backup` for `ERROR` now and then. The admin page shows the database size and when the last backup was written under **Database**; "Last backup …" turns yellow when it's more than 2 days old, and it says "No backups found" when `backups/` is empty (normal outside the compose stack). Its **Server** tab also shows how many copies there are and the newest one's size.
 
 Take one now: `docker compose exec backup backup.sh once`
 
@@ -141,7 +141,7 @@ npm run restore-check [-- path/to/backup.db]
 
 A backup with an older schema version is fine: the app migrates it when it starts.
 
-The database also holds the admin page's usage data (who was in which room, for how long, and the titles played; never video links). It's in the backups like everything else and is pruned after `USAGE_RETENTION_DAYS` (default 365, `0` keeps it forever), so it stays small: about one row per visit and one per video.
+The database also holds the admin page's usage data (who was in which room, for how long, and the titles played; never video links) and its activity log (admin actions, host and password changes, failed sign-ins with their IP address). Both are in the backups like everything else and are pruned after `USAGE_RETENTION_DAYS` (default 365, `0` keeps them forever; the activity log never keeps more than 20,000 entries), so they stay small: about one row per visit, one per video and one per event.
 
 Copy the backups out of the volume to the host (e.g. from a cron job, then sync them off-site with restic, rclone, ...):
 

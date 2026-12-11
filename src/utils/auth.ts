@@ -432,8 +432,19 @@ export async function acceptInvite(
 /** Platform owner: POST /admin/invites. Returns the link to share (built for this page's origin). */
 export async function createInviteLink(
   origin: string = window.location.origin,
+  opts: { note?: string; expiresInDays?: number } = {},
 ): Promise<{ url: string; expiresAt: number }> {
-  const response = await apiFetch("/admin/invites", { method: "POST" });
+  const hasOpts = opts.note !== undefined || opts.expiresInDays !== undefined;
+  const response = await apiFetch(
+    "/admin/invites",
+    hasOpts
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(opts),
+        }
+      : { method: "POST" },
+  );
   if (!response.ok) {
     throw new Error(`Couldn't create an invite (${response.status})`);
   }
