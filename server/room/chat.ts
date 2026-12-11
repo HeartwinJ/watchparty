@@ -1,0 +1,173 @@
+// People and chat: names, pictures, chat messages (with replies), reactions, and deleting messages (room controls).
+import type { Socket } from "socket.io";
+import type { Room } from "../room.ts";
+import type { SocketHandlers } from "./types.ts";
+
+export function registerChatHandlers(
+  room: Room,
+  { socket, on, hostOnly }: SocketHandlers,
+) {
+  on("CMD:name", (data: unknown) => changeUserName(room, socket, String(data)));
+  on("CMD:picture", (data: unknown) =>
+    changeUserPicture(room, socket, String(data)),
+  );
+  on("CMD:chat", (data: unknown) =>
+    sendChatMessage(room, socket, String(data)),
+  );
+  on("CMD:chatV2", (data: unknown) => sendChatMessage(room, socket, data));
+  on("CMD:addReaction", (data: unknown) => addReaction(room, socket, data));
+  on("CMD:removeReaction", (data: unknown) => {
+    removeReaction(room, socket, data);
+  });
+  on(
+    "CMD:deleteChatMessages",
+    hostOnly((data) => deleteChatMessages(room, data)),
+  );
+}
+
+function changeUserName(room: Room, socket: Socket, data: string) {
+  if (!data) {
+    return;
+  }
+  if (data && data.length > 50) {
+    return;
+  }
+  room.nameMap[socket.clientId] = data;
+  room.usage.rename(socket.id, data);
+  room.io.of(room.roomId).emit("REC:nameMap", room.nameMap);
+}
+
+function changeUserPicture(room: Room, socket: Socket, data: string) {
+  if (data && data.length > 10000) {
+    return;
+  }
+  room.pictureMap[socket.clientId] = data;
+  room.io.of(room.roomId).emit("REC:pictureMap", room.pictureMap);
+}
+
+const isValidChatMessage = (msg: string | undefined) =>
+  Boolean(msg && msg.length <= 10000);
+
+function sendChatMessage(room: Room, socket: Socket, raw: unknown) {
+  // Support legacy string and V2 object chat payloads.
+  const payload = typeof raw === "string" ? { msg: raw } : raw;
+  if (!payload || typeof payload !== "object") {
+    return;
+  }
+
+  // Validate supported fields.
+  const data = payload as Record<string, unknown>;
+  const msg = typeof data.msg === "string" ? data.msg : undefined;
+  const replyToId =
+    typeof data.replyToId === "string" ? data.replyToId : undefined;
+  const replyToTimestamp =
+    typeof data.replyToTimestamp === "string"
+      ? data.replyToTimestamp
+      : undefined;
+
+  if (!msg || !isValidChatMessage(msg)) {
+    return;
+  }
+
+  // Require both reply fields or neither.
+  if (Boolean(replyToId) !== Boolean(replyToTimestamp)) {
+    return;
+  }
+
+  const baseMsg: ChatMessageBase = { id: socket.clientId, msg };
+  const emitChatMessage = (chatMsg: ChatMessageBase) => {
+    room.addChatMessage(socket, chatMsg);
+  };
+
+  // No reply metadata -> regular message.
+  if (!replyToId || !replyToTimestamp) {
+    emitChatMessage(baseMsg);
+    return;
+  }
+
+  const target = room.chat.find(
+    (m) => m.id === replyToId && m.timestamp === replyToTimestamp,
+  );
+  // Missing target -> fall back to regular message.
+  if (!target) {
+    emitChatMessage(baseMsg);
+    return;
+  }
+
+  emitChatMessage({
+    ...baseMsg,
+    replyToId,
+    replyToTimestamp,
+    replyToUserId: replyToId,
+    replyToMsg: target.msg || "",
+  });
+}
+
+function addReaction(room: Room, socket: Socket, raw: unknown) {
+  const data = raw as { value: string; msgId: string; msgTimestamp: string };
+  if (!data || !data.value || !data.msgId || !data.msgTimestamp) {
+    return;
+  }
+  // Emojis can be multiple bytes
+  if (data.value.length > 8) {
+    return;
+  }
+  const msg = room.chat.find(
+    (m) => m.id === data.msgId && m.timestamp === data.msgTimestamp,
+  );
+  if (!msg) {
+    return;
+  }
+  msg.reactions = msg.reactions || {};
+  msg.reactions[data.value] = msg.reactions[data.value] || [];
+
+  if (!msg.reactions[data.value].includes(socket.clientId)) {
+    msg.reactions[data.value].push(socket.clientId);
+    const reaction: Reaction = { user: socket.clientId, ...data };
+    room.io.of(room.roomId).emit("REC:addReaction", reaction);
+  }
+}
+
+function removeReaction(room: Room, socket: Socket, raw: unknown) {
+  const data = raw as { value: string; msgId: string; msgTimestamp: string };
+  if (!data || !data.value || !data.msgId || !data.msgTimestamp) {
+    return;
+  }
+  // Emojis can be multiple bytes
+  if (data.value.length > 8) {
+    return;
+  }
+  const msg = room.chat.find(
+    (m) => m.id === data.msgId && m.timestamp === data.msgTimestamp,
+  );
+  if (!msg || !msg.reactions?.[data.value]) {
+    return;
+  }
+  msg.reactions[data.value] = msg.reactions[data.value].filter(
+    (id) => id !== socket.clientId,
+  );
+  const reaction: Reaction = { user: socket.clientId, ...data };
+  room.io.of(room.roomId).emit("REC:removeReaction", reaction);
+}
+
+async function deleteChatMessages(room: Room, raw: unknown) {
+  const data = raw as {
+    author: string;
+    timestamp: string | undefined;
+  };
+  if (!data) {
+    return;
+  }
+  if (!data.timestamp && !data.author) {
+    room.chat.length = 0;
+  } else {
+    room.chat = room.chat.filter((msg) => {
+      if (data.timestamp) {
+        return msg.id !== data.author || msg.timestamp !== data.timestamp;
+      }
+      return msg.id !== data.author;
+    });
+  }
+  room.io.of(room.roomId).emit("chatinit", room.chat);
+  return;
+}

@@ -1,5 +1,5 @@
 // Call membership for one room: who's in the call, muted or not, camera on or not, and which socket speaks for them.
-// Pure (no Socket.IO): Room (room.ts) feeds it commands and broadcasts `snapshot()` as REC:callState. In memory only,
+// Pure (no Socket.IO): Room (room/call.ts) feeds it commands and broadcasts `snapshot()` as REC:callState. In memory only,
 // never serialized: a restart ends every call (clients rejoin on their own after a reload, see the grace period).
 //
 // The call is separate from the roster. A member whose socket drops stays in the call for `graceMs`

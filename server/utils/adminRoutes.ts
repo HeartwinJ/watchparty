@@ -58,6 +58,8 @@ export type AdminManageOptions = {
   roomLimit?: number;
   /** Whether ghost spectate is on (GHOST_SPECTATE, never in open mode) */
   ghostSpectate?: () => boolean;
+  /** The database's size on disk and when the newest backup was written (utils/backups.ts storageInfo) */
+  storage?: () => { dbBytes: number; lastBackupAt: number | null };
 };
 
 const ROOM_ID_RE = /^[\w.~-]{1,200}$/;
@@ -131,7 +133,8 @@ export function createAdminRouter(opts: AdminRouterOptions) {
  *   utils/passwordResets.ts).
  * Overview
  * - GET /admin/overview → {accounts, accountsOnline, peopleNow, rooms, liveRooms, watchHours7d, pendingInvites,
- *   roomLimit (null = no limit), ghostSpectate}: the admin page's headline numbers (people exclude ghosts)
+ *   roomLimit (null = no limit), ghostSpectate, dbBytes, lastBackupAt}: the admin page's headline numbers (people
+ *   exclude ghosts; dbBytes = watchparty.db + its WAL, lastBackupAt = ms of the newest $DATA_DIR/backups/*.db or null)
  * Rooms
  * - GET /admin/rooms → [{roomId, title, hostUserId, hostUsername, peopleNow, people: [name|null], lastUpdateTime,
  *   createdAt, videosPlayed, nowPlaying: {title, episode}|null, playing}] (people exclude ghosts; nowPlaying is a
@@ -318,6 +321,7 @@ function registerAdminManagement(
       ).length,
       roomLimit,
       ghostSpectate: opts.ghostSpectate?.() ?? false,
+      ...(opts.storage?.() ?? { dbBytes: 0, lastBackupAt: null }),
     });
   });
 

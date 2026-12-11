@@ -17,6 +17,8 @@ import { usageFor } from "./usage.ts";
 import { listTasteSwipes, recordTasteSwipe } from "./taste.ts";
 
 let buildDir: string;
+/** $DATA_DIR for the overview's storage numbers (the database itself is in memory) */
+let dataDir: string;
 let ctx: ReturnType<typeof createApp> | undefined;
 let base = "";
 /** The platform owner's session cookie (start() logs in) */
@@ -25,6 +27,7 @@ const clients: ClientSocket[] = [];
 
 beforeEach(() => {
   buildDir = fs.mkdtempSync(path.join(os.tmpdir(), "wp-build-"));
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "wp-data-"));
   fs.writeFileSync(path.join(buildDir, "index.html"), "<!doctype html>SPA");
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -48,6 +51,7 @@ afterEach(async () => {
   Room.onDeleted = null;
   Room.nextEpisodeResolver = null;
   fs.rmSync(buildDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
@@ -73,6 +77,7 @@ async function start(overrides: Partial<AppConfig> = {}) {
     AIOSTREAMS_MANIFEST_URL: "",
     NODE_ENV: "test",
     BUILD_DIRECTORY: buildDir,
+    DATA_DIR: dataDir,
     ...overrides,
   };
   ctx = createApp({ config, db: openDatabase(":memory:") });
@@ -189,6 +194,8 @@ describe("overview", () => {
       pendingInvites: 0,
       roomLimit: 3,
       ghostSpectate: true,
+      dbBytes: 0,
+      lastBackupAt: null,
     });
     await call("POST", "/admin/invites");
     const used = await call("POST", "/admin/invites");
@@ -216,6 +223,28 @@ describe("overview", () => {
     await start({ MAX_ROOMS_PER_USER: 0, GHOST_SPECTATE: "" });
     const r = await call("GET", "/admin/overview");
     expect(r.json).toMatchObject({ roomLimit: null, ghostSpectate: false });
+  });
+
+  it("reports the database size and the newest backup", async () => {
+    await start();
+    fs.writeFileSync(path.join(dataDir, "watchparty.db"), Buffer.alloc(3000));
+    fs.writeFileSync(path.join(dataDir, "watchparty.db-wal"), Buffer.alloc(72));
+    fs.mkdirSync(path.join(dataDir, "backups"));
+    for (const [name, at] of [
+      ["watchparty-20261210-030000.db", 1_700_000_000_000],
+      ["watchparty-20261211-030000.db", 1_700_086_400_000],
+      // The sidecar's unfinished copy isn't a backup
+      [".watchparty-20261212-030000.db.partial", 1_700_172_800_000],
+    ] as const) {
+      const file = path.join(dataDir, "backups", name);
+      fs.writeFileSync(file, "x");
+      fs.utimesSync(file, at / 1000, at / 1000);
+    }
+    const r = await call("GET", "/admin/overview");
+    expect(r.json).toMatchObject({
+      dbBytes: 3072,
+      lastBackupAt: 1_700_086_400_000,
+    });
   });
 });
 

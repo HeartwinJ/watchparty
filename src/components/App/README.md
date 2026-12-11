@@ -27,7 +27,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   read state with `store.get()` (always current, even right after `store.set()`) instead of a stale closure. Rendering
   uses the `state` snapshot. `store.set(patch)` shallow-merges and re-renders.
 - **Socket** (`socketEvents.ts`): `ServerToClientEvents`/`ClientToServerEvents` type every event. Names and payloads
-  match `server/room.ts` exactly. Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
+  match `server/room.ts` and `server/room/*.ts` exactly (see `docs/protocol.md`). Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
   never emit raw strings. Child components get `cmd` (or one function from it), not the socket.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
@@ -631,7 +631,7 @@ Voice, plus an optional camera (see **Camera** below).
 
 ## Pick together (`pick/`)
 
-- The server decides everything (`server/pickController.ts`, see CLAUDE.md); the client shows it. `usePickTogether`
+- The server decides everything (`server/pickController.ts`, see `docs/protocol.md`); the client shows it. `usePickTogether`
   (`room.pick`) keeps `REC:pick` in `state.pick` and our own cards (`REC:pickDeck`) in `state.pickDeck`
   (`applyDeck`: appended, or replaced for `replace` / a new session id), and `state.pickOpen` for the dialog. A swipe
   takes the card off at once (`removeCard`) and sends `CMD:pick {action: "swipe"}`; the server deals more.

@@ -1,0 +1,64 @@
+// Pick together wiring (the session is ../pickTogether.ts, the controller ../pickController.ts): CMD:pick and what
+// the controller needs from the room (queue, history, chat, catalogs, taste).
+import { Room } from "../room.ts";
+import { PickController } from "../pickController.ts";
+import { buildTasteProfile, recordTasteSwipe } from "../taste.ts";
+import { listRoomHistory } from "../utils/history.ts";
+import { playQueueItem } from "./queue.ts";
+import type { SocketHandlers } from "./types.ts";
+
+export function registerPickHandlers(
+  room: Room,
+  { socket, on }: SocketHandlers,
+) {
+  // Open to accounts and guests, never ghosts (on() drops it for them)
+  on("CMD:pick", (data: unknown) =>
+    room.pick.command(
+      {
+        clientId: socket.clientId,
+        userId:
+          typeof socket.data?.userId === "string" ? socket.data.userId : null,
+        name: room.nameMap[socket.clientId],
+        reply: (message) => socket.emit("errorMessage", message),
+      },
+      data,
+    ),
+  );
+}
+
+/** The room's Pick together controller (in memory only) */
+export function createPickController(room: Room) {
+  return new PickController({
+    broadcast: (state) => {
+      if (!room.destroyed) {
+        room.io.of(room.roomId).emit("REC:pick", state);
+      }
+    },
+    sendDeck: (clientId, deck) =>
+      room.socketOf(clientId)?.emit("REC:pickDeck", deck),
+    chat: (line) => room.addChatMessage(null, line),
+    roomSize: () => room.roster.length,
+    queue: () => room.playlist,
+    history: () => listRoomHistory(room.db, room.roomId),
+    playQueueItem: (url, by) => playQueueItem(room, url, by),
+    playHistoryItem: (entry, by) =>
+      room.cmdHost(
+        room.socketOf(by) ?? null,
+        entry.url,
+        entry.meta,
+        undefined,
+        {
+          start: entry.position,
+        },
+      ),
+    discover: () => Room.pickServices?.discover ?? null,
+    catalog: () => Room.pickServices?.catalog ?? null,
+    loadTaste: (userId) =>
+      buildTasteProfile(room.db, userId, async (type, id) => {
+        const catalog = Room.pickServices?.catalog;
+        return catalog ? (await catalog.meta(type, id)).genres : [];
+      }),
+    recordSwipe: (userId, swipe) => recordTasteSwipe(room.db, userId, swipe),
+    log: (msg) => console.warn(msg),
+  });
+}
