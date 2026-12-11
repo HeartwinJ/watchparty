@@ -385,9 +385,24 @@ describe("auth wiring", () => {
     });
     expect(r.status).toBe(403);
     expect(r.json).toEqual({ error: "room_limit", limit: 1 });
-    // The platform owner resumes it into a room of their own
+    // The platform owner can't use a member's history, only their own, and is never limited
     const owner = await login();
-    const resumed = await call("POST", `/history/${item.id}/resume`, {
+    expect(
+      (await call("POST", `/history/${item.id}/resume`, { cookie: owner }))
+        .status,
+    ).toBe(404);
+    const ownRoom = await call("POST", "/createRoom", { cookie: owner });
+    upsertHistory(app.db, {
+      ...describeHistoryItem("https://example.com/b.mp4", null)!,
+      roomId: ownRoom.json.name,
+      url: "https://example.com/b.mp4",
+      meta: null,
+      position: 100,
+      duration: 1000,
+      finished: false,
+    });
+    const [own] = (await call("GET", "/history", { cookie: owner })).json;
+    const resumed = await call("POST", `/history/${own.id}/resume`, {
       cookie: owner,
     });
     expect(resumed.status).toBe(200);
