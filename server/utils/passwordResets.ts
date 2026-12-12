@@ -47,6 +47,13 @@ export function createPasswordReset(
   return { token, expiresAt };
 }
 
+/** Cancels the account's unused reset links (after it changed its own password, an old link must not undo that) */
+export function cancelPendingPasswordResets(db: DatabaseSync, userId: string) {
+  db.prepare(
+    "DELETE FROM password_resets WHERE userId = ? AND usedAt IS NULL",
+  ).run(userId);
+}
+
 export function deletePasswordResets(db: DatabaseSync, userId: string) {
   db.prepare("DELETE FROM password_resets WHERE userId = ?").run(userId);
 }

@@ -18,6 +18,7 @@ import {
 } from "./session.ts";
 import { deriveGuestKey } from "./guestToken.ts";
 import { getDummyHash, hashPassword, verifyPassword } from "./passwords.ts";
+import { cancelPendingPasswordResets } from "./passwordResets.ts";
 import {
   PLATFORM_OWNER_ID,
   getUserById,
@@ -373,6 +374,7 @@ export function createAuth(opts: {
           res.status(401).json({ error: "unauthorized" });
           return;
         }
+        cancelPendingPasswordResets(db, user.id);
         accountLimiter.reset(userKey);
         recordAudit(
           db,

@@ -4,6 +4,7 @@ import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authConfigProblems, createAuth } from "./auth.ts";
 import { listAudit } from "../audit.ts";
+import { createPasswordReset, passwordResetState } from "./passwordResets.ts";
 import { openDatabase } from "./db.ts";
 import { createAdminRouter } from "./adminRoutes.ts";
 import {
@@ -427,6 +428,21 @@ describe("account settings", () => {
     // Only the new password logs in
     expect((await t.login("sam", "sam-password")).resp.status).toBe(401);
     expect((await t.login("sam", "brand-new-pw")).resp.status).toBe(204);
+  });
+
+  it("cancels the account's unused reset links when it changes its password", async () => {
+    const t = await startApp();
+    const cookie = await sam(t);
+    const id = getUserByUsername(t.db, "sam")!.id;
+    const { token } = createPasswordReset(t.db, id);
+    expect(passwordResetState(t.db, token).state).toBe("valid");
+    const resp = await t.post(
+      "/account/password",
+      { currentPassword: "sam-password", newPassword: "brand-new-pw" },
+      cookie,
+    );
+    expect(resp.status).toBe(204);
+    expect(passwordResetState(t.db, token).state).toBe("not_found");
   });
 
   it("refuses a wrong current password or a short new one, and rate limits failures per account and per IP", async () => {
