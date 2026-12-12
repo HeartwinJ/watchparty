@@ -126,9 +126,9 @@ describe("describeAccountRoom", () => {
 
   it("carries the notifications setting from memory or the saved data", () => {
     const saved = JSON.stringify({ roomSettings: { notifications: true } });
-    expect(describeAccountRoom({ ...row, data: saved }, undefined)).toMatchObject(
-      { notifications: true },
-    );
+    expect(
+      describeAccountRoom({ ...row, data: saved }, undefined),
+    ).toMatchObject({ notifications: true });
     expect(
       describeAccountRoom(
         { ...row, data: saved },
