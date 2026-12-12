@@ -99,6 +99,19 @@ describe("the host's form", () => {
     expect(room.cmd.setSchedule).toHaveBeenLastCalledWith(null);
   });
 
+  it("Escape in the note discards the edit; submitting an invalid time doesn't send", () => {
+    const { room } = setup("owner", {
+      schedule: { at: Date.now() + 26 * HOUR, note: "Fri film" },
+    });
+    fireEvent.change(input("Note"), { target: { value: "Other" } });
+    fireEvent.keyDown(input("Note"), { key: "Escape" });
+    expect(input("Note").value).toBe("Fri film");
+    fireEvent.change(input("Date"), { target: { value: "" } });
+    fireEvent.submit(input("Date").closest("form")!);
+    expect(room.cmd.setSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText("Pick a date and a time.")).toBeTruthy();
+  });
+
   it("warns instead of sending while disconnected", () => {
     const { room } = setup("owner", { socketConnected: false });
     fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
@@ -125,14 +138,39 @@ describe("everyone else", () => {
     expect(url.searchParams.get("details")).toBe(
       `Watch together: ${window.location.origin}/watch/${ROOM_ID}`,
     );
-    expect(
-      screen.getByRole("menuitem", { name: /Download .ics/ }),
-    ).toBeTruthy();
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation(() => "blob:x");
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Download .ics/ }));
+    expect(create).toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(revoke).toHaveBeenCalledWith("blob:x");
+    create.mockRestore();
+    revoke.mockRestore();
+    click.mockRestore();
   });
 
   it("sees nothing when there's no schedule", () => {
     setup("guest");
     expect(screen.queryByText("Scheduled")).toBeNull();
+  });
+});
+
+describe("useNow", () => {
+  it("ticks", async () => {
+    vi.useFakeTimers();
+    const { useNow } = await import("../../../utils/useNow");
+    const { result } = renderHook(() => useNow(1000));
+    const first = result.current;
+    act(() => vi.advanceTimersByTime(1000));
+    expect(result.current).toBeGreaterThan(first);
   });
 });
 
