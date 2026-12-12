@@ -18,6 +18,8 @@ function setup() {
     paused: false,
     share: false,
     youtube: false,
+    /** YouTube has the video (cued, paused, playing) */
+    ytLoaded: true,
     noElement: false,
   };
   const player = {
@@ -35,6 +37,7 @@ function setup() {
     }),
     isWebRTCShare: () => media.share,
     usingYoutube: () => media.youtube,
+    youtube: () => ({ hasVideo: () => media.ytLoaded }),
     toRoomTime: (t: number) => t,
   } as unknown as PlayerApi;
   const cmd = {
@@ -170,6 +173,23 @@ describe("useReadyCheck", () => {
       expect.objectContaining({ ready: false, buffering: false }),
     );
     act(() => result.current.store.set({ buffering: false }));
+    act(() => vi.advanceTimersByTime(500));
+    expect(cmd.reportReadyState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ready: true, buffering: false }),
+    );
+  });
+
+  it("YouTube: a joiner's cued video counts as ready (nothing is buffered until it plays)", () => {
+    const { result, media, cmd } = setup();
+    media.youtube = true;
+    media.ranges = [{ start: 0, end: 0 }];
+    media.ytLoaded = false;
+    act(() => result.current.store.set({ roomPaused: true }));
+    act(() => vi.advanceTimersByTime(500));
+    expect(cmd.reportReadyState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ready: false }),
+    );
+    media.ytLoaded = true;
     act(() => vi.advanceTimersByTime(500));
     expect(cmd.reportReadyState).toHaveBeenLastCalledWith(
       expect.objectContaining({ ready: true, buffering: false }),

@@ -86,6 +86,23 @@ describe("isReadyToPlay", () => {
       false,
     );
   });
+
+  it("YouTube: ready once it has the video, though a cued video has nothing buffered", () => {
+    expect(isReadyToPlay({ ...base, ytLoaded: true })).toBe(true);
+    expect(
+      isReadyToPlay({
+        ...base,
+        ranges: [{ start: 0, end: 100 }],
+        ytLoaded: false,
+      }),
+    ).toBe(false);
+    expect(isReadyToPlay({ ...base, ytLoaded: true, ytBuffering: true })).toBe(
+      false,
+    );
+    expect(isReadyToPlay({ ...base, ytLoaded: true, loading: true })).toBe(
+      false,
+    );
+  });
 });
 
 describe("StallDebounce", () => {

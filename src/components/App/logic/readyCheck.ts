@@ -31,6 +31,11 @@ export interface ReadinessInput {
   readyState?: number;
   /** YouTube reports BUFFERING */
   ytBuffering?: boolean;
+  /**
+   * YouTube only: it has the video (cued, paused, playing or ended). YouTube doesn't buffer a cued or paused video, so
+   * nothing is ever "buffered ahead" there; a loaded player that isn't buffering is ready.
+   */
+  ytLoaded?: boolean;
   /** Played through the in-browser converter: readyState isn't trusted, only what's actually converted */
   converting?: boolean;
   /** The previous answer (hysteresis) */
@@ -44,6 +49,9 @@ export function isReadyToPlay(input: ReadinessInput): boolean {
   }
   if (input.loading || input.ytBuffering) {
     return false;
+  }
+  if (input.ytLoaded !== undefined) {
+    return input.ytLoaded;
   }
   const ahead = bufferedAhead(input.ranges, input.currentTime);
   const { duration } = input;

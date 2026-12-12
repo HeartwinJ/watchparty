@@ -82,6 +82,12 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   controls, and the gesture layer covers it), so a player that pauses itself (autoplay blocked, background tab) can't
   pause everyone: one that starts on its own is paused again, one that pauses on its own shows "Press play to catch
   up". Play/pause (`roomTogglePlay`) on a device that's paused while the room plays only resumes that device.
+  YouTube cues a video in two steps, and a `playVideo` between them is undone (the video stays CUED): so a CUED state
+  while the room plays starts the video again (`localPlay`, up to `CUED_RETRIES` per video). Without it a queue
+  advance sometimes needed a click. A seek past the end (a SponsorBlock segment that runs to the end usually ends a bit
+  after it) leaves YouTube ENDED but reporting the old position, so `YouTube.getCurrentTime()` is the duration while
+  ENDED (else `onVideoEnded` took the end for a stale one and the queue didn't advance), and `seekVideo` caps at the
+  duration (YouTube restarts a video seeked well past its end).
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
   state. `state.isPublishing` drives the UI.
 
@@ -707,7 +713,8 @@ Voice, plus an optional camera (see **Camera** below).
   only when `ready`/`buffering` change (and again on a new video, reconnect or when a check starts). Ready = no media
   / share / live / can't play, or ≥ 6 s buffered ahead (stays ready down to 2 s), buffered to the end, or
   `readyState >= HAVE_ENOUGH_DATA` (not while converting: the converter's MediaSource buffer is measured instead).
-  YouTube uses its BUFFERING state and loaded fraction. `buffering` = stalled > 1.5 s while the room plays (stalled =
+  YouTube is ready once it has the video (`YouTube.hasVideo()`: cued, paused, playing or ended) and isn't BUFFERING:
+  it buffers nothing while cued or paused, so a joiner waiting on a check never had anything "buffered ahead". `buffering` = stalled > 1.5 s while the room plays (stalled =
   `state.buffering` (above: includes a frozen playhead) or a playing `<video>` with `readyState < HAVE_FUTURE_DATA`;
   `StallTracker`). Such a
   stall also makes this device not ready, whatever `buffered` says (Chromium estimates it from bytes for plain `src=`

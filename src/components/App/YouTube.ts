@@ -13,7 +13,14 @@ export class YouTube implements Player {
   setDashState = (player: MediaPlayerClass) => {};
 
   getCurrentTime = () => {
-    return this.watchPartyYTPlayer?.getCurrentTime() ?? 0;
+    const player = this.watchPartyYTPlayer;
+    // Seeked past the end (a SponsorBlock skip of the last part: segments often end after the real end), YouTube ends
+    // but keeps reporting the position before the seek, so the end looked stale and the queue didn't advance
+    const ended = window.YT?.PlayerState?.ENDED;
+    if (player && ended !== undefined && player.getPlayerState?.() === ended) {
+      return player.getDuration();
+    }
+    return player?.getCurrentTime() ?? 0;
   };
 
   getDuration = () => {
@@ -65,7 +72,12 @@ export class YouTube implements Player {
   };
 
   seekVideo = (time: number) => {
-    this.watchPartyYTPlayer?.seekTo(time, true);
+    // YouTube restarts a video that's seeked well past its end: end it instead (its duration is rounded up)
+    const duration = this.watchPartyYTPlayer?.getDuration?.() ?? 0;
+    this.watchPartyYTPlayer?.seekTo(
+      duration > 0 ? Math.min(time, duration) : time,
+      true,
+    );
   };
 
   /** Play unless it's playing or loading: also for a video that's cued or never started (only PAUSED used to count) */
@@ -170,6 +182,19 @@ export class YouTube implements Player {
   /** Rates this video supports (the drift controller only nudges to these) */
   getAvailablePlaybackRates = (): number[] => {
     return this.watchPartyYTPlayer?.getAvailablePlaybackRates?.() ?? [1];
+  };
+
+  /** The video is loaded: cued, paused, playing or ended (not unstarted or buffering) */
+  hasVideo = () => {
+    const states = window.YT?.PlayerState;
+    const state = this.watchPartyYTPlayer?.getPlayerState?.();
+    return (
+      states !== undefined &&
+      (state === states.CUED ||
+        state === states.PAUSED ||
+        state === states.PLAYING ||
+        state === states.ENDED)
+    );
   };
 
   isBuffering = () =>

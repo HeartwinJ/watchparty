@@ -71,6 +71,7 @@ export function useReadyCheck(opts: {
           ranges: p.getTimeRanges(),
           readyState: el?.readyState,
           ytBuffering: youtube && s.buffering,
+          ytLoaded: youtube ? Boolean(player.youtube()?.hasVideo()) : undefined,
           converting: s.playback?.mode === "convert",
           wasReady: wasReady.current,
         });

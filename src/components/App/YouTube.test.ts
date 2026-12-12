@@ -113,6 +113,12 @@ describe("YouTube player", () => {
     expect(yt.pauseVideo).toHaveBeenCalled();
     p.seekVideo(42);
     expect(yt.seekTo).toHaveBeenCalledWith(42, true);
+    // Well past the end of the 100 s video: its end (YouTube would restart it)
+    p.seekVideo(260);
+    expect(yt.seekTo).toHaveBeenLastCalledWith(100, true);
+    yt.getDuration.mockReturnValue(0);
+    p.seekVideo(260);
+    expect(yt.seekTo).toHaveBeenLastCalledWith(260, true);
     p.stopVideo();
     expect(yt.stopVideo).toHaveBeenCalled();
   });
@@ -134,6 +140,44 @@ describe("YouTube player", () => {
     yt.getPlayerState.mockReturnValue(1);
     yt.getCurrentTime.mockReturnValue(100);
     expect(p.shouldPlay()).toBe(true);
+  });
+
+  it("has the video once it's cued, paused, playing or ended", () => {
+    (window as any).YT.PlayerState = {
+      ENDED: 0,
+      PLAYING: 1,
+      PAUSED: 2,
+      BUFFERING: 3,
+      CUED: 5,
+    };
+    const yt = fakeYT();
+    const player = new YouTube(yt as any);
+    for (const [state, loaded] of [
+      [5, true],
+      [2, true],
+      [1, true],
+      [0, true],
+      [3, false],
+      [-1, false],
+    ] as const) {
+      yt.getPlayerState.mockReturnValue(state);
+      expect(player.hasVideo()).toBe(loaded);
+    }
+    expect(new YouTube(null).hasVideo()).toBe(false);
+    delete (window as any).YT;
+    expect(player.hasVideo()).toBe(false);
+  });
+
+  it("is at the end once ended, also after a seek past the end (which keeps the old position)", () => {
+    (window as any).YT.PlayerState = { ENDED: 0, PLAYING: 1 };
+    const yt = fakeYT({ getPlayerState: vi.fn(() => 0) });
+    const player = new YouTube(yt as any);
+    expect(player.getCurrentTime()).toBe(100);
+    yt.getPlayerState.mockReturnValue(1);
+    expect(player.getCurrentTime()).toBe(12);
+    // Before the API has loaded
+    delete (window as any).YT;
+    expect(player.getCurrentTime()).toBe(12);
   });
 
   it("reports buffering from the player state", () => {
