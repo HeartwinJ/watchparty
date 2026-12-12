@@ -778,11 +778,8 @@ describe("PickController", () => {
     expect(cards.filter((c) => c.id === "tt2")).toEqual([
       expect.objectContaining({ source: "watchlist", note: "On Watch later" }),
     ]);
-    // The room's own items come first
-    expect(cards.slice(0, 2).map((c) => c.source)).toEqual([
-      "watchlist",
-      "watchlist",
-    ]);
+    // Both saved items are dealt (their order against the catalog depends on the per-person jitter)
+    expect(cards.filter((c) => c.source === "watchlist")).toHaveLength(2);
     t.pick.command(a, { action: "swipe", id: "tt2", vote: "yes" });
     await flush();
     expect(t.last()).toMatchObject({
