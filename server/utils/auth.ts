@@ -25,8 +25,10 @@ import {
   inviteState,
   isValidNewPassword,
   normalizeUsername,
+  bumpSessionEpoch,
   redeemInvite,
   seedPlatformOwner,
+  setUserPassword,
   USERNAME_RE,
   type Account,
 } from "./users.ts";
@@ -104,6 +106,11 @@ export function createAuth(opts: {
   const limiter = createRateLimiter({ max: opts.loginMax ?? 10, windowMs });
   // Wrong/unknown invite tokens per IP
   const inviteLimiter = createRateLimiter({ max: 20, windowMs });
+  // Wrong current passwords on POST /account/password, per account and per IP
+  const accountLimiter = createRateLimiter({
+    max: opts.loginMax ?? 10,
+    windowMs,
+  });
   const openOwner = openModeOwner(opts.adminUsername);
 
   if (authRequired) {
@@ -209,7 +216,17 @@ export function createAuth(opts: {
    */
   const register = (
     app: Express,
-    extra: { guestRooms?: (cookieHeader: string | undefined) => string[] } = {},
+    extra: {
+      guestRooms?: (cookieHeader: string | undefined) => string[];
+      /**
+       * Drops the account's open sockets except those opened with `keepToken` (this browser's session cookie), so
+       * "sign out other devices" also ends rooms they're in right now.
+       */
+      disconnectOtherSessions?: (
+        userId: string,
+        keepToken: string | undefined,
+      ) => void;
+    } = {},
   ) => {
     app.get("/session", (req, res) => {
       res.setHeader("Cache-Control", "no-store");
@@ -262,6 +279,142 @@ export function createAuth(opts: {
       setSessionCookie(req, res, user);
       res.status(204).end();
     });
+
+    /** The account routes refuse open mode (no logins) before the guard, which would let everyone through */
+    const refuseOpenMode: RequestHandler = (_req, res, next) => {
+      res.setHeader("Cache-Control", "no-store");
+      if (!authRequired) {
+        res.status(409).json({ error: "open_mode" });
+        return;
+      }
+      next();
+    };
+
+    /**
+     * Ends every other session of the account (the epoch moves on) and gives this browser a fresh cookie with the
+     * new epoch, so the caller stays signed in.
+     */
+    const keepOnlyThisSession = (
+      req: Request,
+      res: Response,
+      userId: string,
+    ) => {
+      setSessionCookie(req, res, getUserById(db, userId)!);
+      extra.disconnectOtherSessions?.(
+        userId,
+        parseCookies(req.headers.cookie)[SESSION_COOKIE],
+      );
+    };
+
+    // The Account dialog: who am I, and since when
+    app.get("/account", refuseOpenMode, requireAccount, (_req, res) => {
+      // requireAccount just found the row
+      const user = getUserById(db, (res.locals.user as Account).id)!;
+      res.json({
+        id: user.id,
+        username: user.username,
+        platformOwner: user.platformOwner,
+        createdAt: user.createdAt,
+      });
+    });
+
+    // Change your own password (members only: the platform owner's comes from ADMIN_PASSWORD)
+    app.post(
+      "/account/password",
+      refuseOpenMode,
+      requireAccount,
+      async (req, res) => {
+        const account = res.locals.user as Account;
+        if (account.platformOwner) {
+          res.status(409).json({ error: "platform_owner" });
+          return;
+        }
+        const userKey = `user:${account.id}`;
+        const ipKey = `ip:${req.ip ?? "unknown"}`;
+        const t = now();
+        const wait = Math.max(
+          accountLimiter.blockedSec(userKey, t),
+          accountLimiter.blockedSec(ipKey, t),
+        );
+        if (wait > 0) {
+          res.setHeader("Retry-After", String(wait));
+          res.status(429).json({ error: "rate_limited", retryAfter: wait });
+          return;
+        }
+        const newPassword: unknown = req.body?.newPassword;
+        if (!isValidNewPassword(newPassword)) {
+          res.status(400).json({ error: "invalid_password" });
+          return;
+        }
+        const user = getUserById(db, account.id)!;
+        // scrypt + timingSafeEqual: a constant-time check
+        const ok = await verifyPassword(
+          req.body?.currentPassword,
+          user.passwordHash,
+        );
+        if (!ok) {
+          accountLimiter.hit(userKey, now());
+          accountLimiter.hit(ipKey, now());
+          recordAudit(
+            db,
+            {
+              kind: "login.failed",
+              ip: req.ip ?? "unknown",
+              targetUserId: user.id,
+            },
+            now(),
+          );
+          res.status(401).json({ error: "invalid_credentials" });
+          return;
+        }
+        const hash = await hashPassword(newPassword);
+        // Null if the account was deleted meanwhile
+        if (setUserPassword(db, user.id, hash) == null) {
+          res.status(401).json({ error: "unauthorized" });
+          return;
+        }
+        accountLimiter.reset(userKey);
+        recordAudit(
+          db,
+          {
+            kind: "user.passwordChanged",
+            actorId: user.id,
+            targetUserId: user.id,
+            ip: req.ip ?? null,
+          },
+          now(),
+        );
+        keepOnlyThisSession(req, res, user.id);
+        res.status(204).end();
+      },
+    );
+
+    // Sign out every other device (this browser stays signed in)
+    app.post(
+      "/account/signOutOthers",
+      refuseOpenMode,
+      requireAccount,
+      (req, res) => {
+        const { id } = res.locals.user as Account;
+        if (!bumpSessionEpoch(db, id)) {
+          res.status(401).json({ error: "unauthorized" });
+          return;
+        }
+        recordAudit(
+          db,
+          {
+            kind: "user.signedOut",
+            actorId: id,
+            targetUserId: id,
+            ip: req.ip ?? null,
+            detail: "others",
+          },
+          now(),
+        );
+        keepOnlyThisSession(req, res, id);
+        res.status(204).end();
+      },
+    );
 
     app.post("/logout", (req, res) => {
       res.clearCookie(SESSION_COOKIE, {

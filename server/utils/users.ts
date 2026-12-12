@@ -193,6 +193,23 @@ export function bumpSessionEpoch(db: DatabaseSync, id: string): boolean {
 }
 
 /**
+ * Sets a member's password and bumps its session epoch (every session ends; the caller re-issues its own cookie).
+ * Returns the new epoch, or null for an unknown account or the platform owner (ADMIN_PASSWORD is its password).
+ */
+export function setUserPassword(
+  db: DatabaseSync,
+  id: string,
+  passwordHash: string,
+): number | null {
+  const row = db
+    .prepare(
+      "UPDATE users SET passwordHash = ?, sessionEpoch = sessionEpoch + 1 WHERE id = ? AND platformOwner = 0 RETURNING sessionEpoch",
+    )
+    .get(passwordHash, id) as { sessionEpoch: number } | undefined;
+  return row ? Number(row.sessionEpoch) : null;
+}
+
+/**
  * Disables (or re-enables) an account. Disabling also bumps the session epoch, so it stays logged out after being
  * enabled again. The platform owner can't be disabled.
  */

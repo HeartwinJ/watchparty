@@ -255,3 +255,66 @@ test("a member's rooms follow them to another device", async ({ join }) => {
   await waitForRoom(phone.page);
   expect(new URL(phone.page.url()).pathname).toBe(`/watch/${roomId}`);
 });
+
+test("a member changes their password from the Account dialog: the other device is signed out, this one stays", async ({
+  join,
+}) => {
+  const owner = await join(null, "Owner");
+  await login(owner.page);
+  const invite = await owner.page.request.post("/admin/invites");
+  const { token } = (await invite.json()) as { token: string };
+  const username = `kim${Date.now() % 1_000_000}`;
+
+  // Device A creates the account from the invite and opens a room
+  const laptop = await join(null, "Laptop");
+  await laptop.page.goto(`/invite/${token}`);
+  await laptop.page.getByLabel("Username", { exact: true }).fill(username);
+  await laptop.page
+    .getByLabel("Password", { exact: true })
+    .fill("first-password");
+  await laptop.page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    laptop.page.getByRole("heading", { name: "Watch together." }),
+  ).toBeVisible();
+  const room = await createRoom(laptop.page);
+
+  // Device B is signed in too, sitting in the room
+  const phone = await join(null, "Phone");
+  await login(phone.page, username, "first-password");
+  await phone.page.goto(`/watch${room}`);
+  await waitForRoom(phone.page);
+
+  await laptop.page.goto(`/watch${room}`);
+  await waitForRoom(laptop.page);
+  await laptop.page.getByRole("button", { name: "More options" }).click();
+  await laptop.page.getByRole("menuitem", { name: "Account" }).click();
+  const dialog = laptop.page.getByRole("dialog", { name: "Account" });
+  await expect(dialog.getByText(username, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Member since/)).toBeVisible();
+
+  // A wrong current password is shown next to the field and keeps the session
+  await dialog.getByLabel("Current password").fill("not-my-password");
+  await dialog.getByLabel(/^New password/).fill("second-password");
+  await dialog.getByLabel("Repeat the new password").fill("second-password");
+  await dialog.getByRole("button", { name: "Change password" }).click();
+  await expect(
+    dialog.getByText("That isn't your current password."),
+  ).toBeVisible();
+
+  await dialog.getByLabel("Current password").fill("first-password");
+  await dialog.getByRole("button", { name: "Change password" }).click();
+  await expect(laptop.page.getByText(/Password changed/)).toBeVisible();
+
+  // The phone is dropped from the room and its session is gone
+  await expect(phone.page.getByText("Disconnected from server.")).toBeVisible();
+  await phone.page.goto("/");
+  await expect(
+    phone.page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+
+  // The laptop stays signed in, in the room and after a reload
+  await laptop.page.keyboard.press("Escape");
+  await laptop.page.reload();
+  await waitForRoom(laptop.page);
+  await login(phone.page, username, "second-password");
+});

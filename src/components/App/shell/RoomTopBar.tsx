@@ -22,9 +22,11 @@ import {
   IconSearch,
   IconSettings,
   IconTrash,
+  IconUser,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { DeleteRoomModal } from "../../DeleteRoomModal/DeleteRoomModal";
+import { AccountModal } from "../../Account/AccountModal";
 import { navigate } from "../../../router";
 import { roomDisplayName } from "../../../utils/rooms";
 import { useAuth } from "../../AuthGate/AuthGate";
@@ -82,6 +84,7 @@ export const RoomTopBar = ({
   }));
   const unread = ui.sidebarCollapsed && state.unreadCount > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   return (
     <header className={styles.topbar}>
@@ -262,6 +265,17 @@ export const RoomTopBar = ({
               </>
             )}
             {authRequired && hasAccount && (
+              <>
+                <Menu.Divider />
+                <Menu.Item
+                  leftSection={<IconUser size={16} />}
+                  onClick={() => setAccountOpen(true)}
+                >
+                  Account
+                </Menu.Item>
+              </>
+            )}
+            {authRequired && hasAccount && (
               <Menu.Item
                 color="var(--wp-danger)"
                 leftSection={<IconLogout size={16} />}
@@ -283,6 +297,12 @@ export const RoomTopBar = ({
             room.cmd.deleteRoom();
             setConfirmDelete(false);
           }}
+        />
+      )}
+      {authRequired && hasAccount && (
+        <AccountModal
+          opened={accountOpen}
+          onClose={() => setAccountOpen(false)}
         />
       )}
     </header>

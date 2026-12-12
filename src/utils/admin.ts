@@ -212,6 +212,7 @@ export type AuditKind =
   | "user.signedOut"
   | "user.resetLink"
   | "user.passwordReset"
+  | "user.passwordChanged"
   | "login.failed"
   | "login.locked"
   | "join.failed"

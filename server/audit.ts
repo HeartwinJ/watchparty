@@ -26,6 +26,7 @@ export const AUDIT_KINDS = [
   "user.signedOut",
   "user.resetLink",
   "user.passwordReset",
+  "user.passwordChanged",
   // Failures (per IP)
   "login.failed",
   "login.locked",
