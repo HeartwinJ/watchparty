@@ -44,7 +44,7 @@ Non-room pages: `Home` (start a room (a `RoomLimitError` toast at the limit, whi
 
 ## Never show AIOStreams playback URLs
 
-**Never show AIOStreams playback URLs** in the UI or logs: the picker hosts them with a readable name in the URL fragment (`withDisplayName` in `components/App/logic/media.ts`), and every title helper (`getMediaDisplayName`, `shortMediaTitle`) prefers it. `src/components/App/noUrlLeak.test.tsx` guards this.
+**Never show AIOStreams playback URLs** in the UI or logs: the picker hosts them with a readable name in the URL fragment (`withDisplayName` in `components/App/logic/media.ts`), and every title helper (`getMediaDisplayName`, `shortMediaTitle`) prefers it. The Media Session metadata (lock screen, media keys) follows the same rule. `src/components/App/noUrlLeak.test.tsx` guards this.
 
 ## Requests, config and styling
 

@@ -197,6 +197,25 @@ describe("usePlayer playback", () => {
     expect(video.pause).toHaveBeenCalled();
   });
 
+  it("roomPlay only catches up when the room already plays; roomPause always pauses the room", async () => {
+    const { api, cmd, get, set } = setup();
+    set({ roomPaused: false });
+    await act(async () => api().roomPlay());
+    expect(cmd.play).not.toHaveBeenCalled();
+    expect(video.play).toHaveBeenCalled();
+    act(() => api().roomPause());
+    expect(cmd.pause).toHaveBeenCalledTimes(1);
+    expect(get().roomPaused).toBe(true);
+    await act(async () => api().roomPlay());
+    expect(cmd.play).toHaveBeenCalledTimes(1);
+    // A ghost only watches
+    set({ ghost: true });
+    await act(async () => api().roomPlay());
+    act(() => api().roomPause());
+    expect(cmd.play).toHaveBeenCalledTimes(1);
+    expect(cmd.pause).toHaveBeenCalledTimes(1);
+  });
+
   it("roomTogglePlay is disabled for screen shares", () => {
     const { api, cmd, set } = setup();
     set({ roomMedia: "screenshare://alex" });

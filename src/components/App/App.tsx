@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
 import { useRoom, type Room } from "./hooks/useRoom";
+import { useMediaSession } from "./hooks/useMediaSession";
 import { RoomMessages } from "./RoomMessages";
 import { PlayerArea } from "./PlayerArea";
 import { RoomUiProvider, useRoomUi } from "./ui/RoomUi";
@@ -68,6 +69,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
   useRoomDocumentTitle(room, roomId);
+  useMediaSession(room, roomDisplayName(roomId, state.roomSettings.title));
   // "It's time: …" at the scheduled start
   useScheduleAlarm(room, roomId);
 

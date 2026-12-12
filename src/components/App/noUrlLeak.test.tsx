@@ -62,11 +62,41 @@ const RAW = `https://${SECRET_HOST}/api/v1/debrid/playback/eyFAKEBLOB/file.mkv`;
 const NAME = "Example Show · S02E04";
 const HOSTED = withDisplayName(RAW, NAME);
 
+/** Everything the room told the OS's media controls (lock screen, media keys): every metadata it set */
+let sessionMetadata: unknown[] = [];
+
 beforeEach(() => {
   sockets.length = 0;
   window.localStorage.clear();
+  sessionMetadata = [];
+  vi.stubGlobal(
+    "MediaMetadata",
+    class {
+      constructor(init: object) {
+        Object.assign(this, init);
+      }
+    },
+  );
+  Object.defineProperty(navigator, "mediaSession", {
+    configurable: true,
+    value: {
+      set metadata(value: unknown) {
+        sessionMetadata.push(value);
+      },
+      get metadata() {
+        return sessionMetadata.at(-1) ?? null;
+      },
+      playbackState: "none",
+      setActionHandler: () => {},
+      setPositionState: () => {},
+    },
+  });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (navigator as any).mediaSession;
+});
 
 /** All text a person could see or hear: text content plus titles/labels/alt text */
 function visibleStrings(root: HTMLElement): string {
@@ -193,6 +223,16 @@ describe("room page", () => {
     const seenInSearch = visibleStrings(document.body);
     expect(seenInSearch).not.toContain(SECRET_HOST);
     expect(seenInSearch).not.toContain("eyFAKEBLOB");
+    // Nor do the OS's media controls (Media Session metadata), before or after the metadata arrived
+    expect(sessionMetadata.length).toBeGreaterThan(0);
+    expect(navigator.mediaSession.metadata).toMatchObject({
+      title: "Example Show",
+      artist: "S02E04 · Four",
+    });
+    const told = JSON.stringify(sessionMetadata);
+    expect(told).toContain("Example Show");
+    expect(told).not.toContain(SECRET_HOST);
+    expect(told).not.toContain("eyFAKEBLOB");
     // The <video> element does get the real URL, of course
     expect(
       (document.getElementById("leftVideo") as HTMLVideoElement | null)?.src ??

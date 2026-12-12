@@ -107,6 +107,12 @@ export function createFakePlayer(media: FakeMedia) {
     roomTogglePlay: vi.fn(() => {
       media.paused = !media.paused;
     }),
+    roomPlay: vi.fn(() => {
+      media.paused = false;
+    }),
+    roomPause: vi.fn(() => {
+      media.paused = true;
+    }),
     roomSeek: vi.fn(),
     roomSeekBy: vi.fn(),
     roomSetLoop: vi.fn(),
