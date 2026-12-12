@@ -2,19 +2,21 @@
   position: sticky;
   top: 0;
   z-index: var(--wp-z-topbar);
-  height: 60px;
+  height: calc(60px + var(--wp-safe-top));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--wp-sp-5);
+  padding: var(--wp-safe-top) calc(var(--wp-sp-5) + var(--wp-safe-right)) 0
+    calc(var(--wp-sp-5) + var(--wp-safe-left));
   background: var(--wp-surface-1);
   border-bottom: 1px solid var(--wp-border);
 }
 
 @media (max-width: 768px) {
   .appbar {
-    height: 56px;
-    padding: 0 var(--wp-sp-4);
+    height: calc(56px + var(--wp-safe-top));
+    padding: var(--wp-safe-top) calc(var(--wp-sp-4) + var(--wp-safe-right)) 0
+      calc(var(--wp-sp-4) + var(--wp-safe-left));
   }
 }
 

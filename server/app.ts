@@ -71,6 +71,7 @@ import {
   openSubtitlesError,
   openSubtitlesHeaders,
 } from "./utils/opensubtitles.ts";
+import { NO_SPA_FALLBACK, staticCacheControl } from "./utils/staticFiles.ts";
 
 export type AppConfig = typeof defaultConfig;
 
@@ -804,9 +805,26 @@ export function createApp(
   });
 
   // Static assets and the SPA shell are public, the login screen is part of the app
-  app.use(express.static(config.BUILD_DIRECTORY));
+  const buildRoot = path.resolve(config.BUILD_DIRECTORY);
+  app.use(
+    express.static(config.BUILD_DIRECTORY, {
+      setHeaders: (res, filePath) => {
+        const cacheControl = staticCacheControl(
+          path.relative(buildRoot, filePath),
+        );
+        if (cacheControl) {
+          res.setHeader("Cache-Control", cacheControl);
+        }
+      },
+    }),
+  );
+  // Build files that must never get the SPA shell instead (a missing chunk or service worker is a plain 404)
+  app.use(NO_SPA_FALLBACK, (_req, res) => {
+    res.status(404).end();
+  });
   // Send index.html for all other requests (SPA)
   app.use("/*splat", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
     // root keeps send's dotfile check to the relative path only
     res.sendFile("index.html", {
       root: path.resolve(import.meta.dirname, "..", config.BUILD_DIRECTORY),

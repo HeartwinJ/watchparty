@@ -8,3 +8,14 @@ html body {
 ::-webkit-scrollbar-corner {
   background: rgba(0, 0, 0, 0);
 }
+
+/* Installed as an app on a phone (viewport-fit=cover): toasts and full-screen modals stay below the status bar */
+.mantine-Notifications-root[data-position="top-center"] {
+  top: calc(var(--mantine-spacing-md) + var(--wp-safe-top));
+}
+
+.mantine-Modal-content[data-full-screen] {
+  padding-top: var(--wp-safe-top);
+  padding-left: var(--wp-safe-left);
+  padding-right: var(--wp-safe-right);
+}

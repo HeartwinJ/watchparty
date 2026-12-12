@@ -193,8 +193,10 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   can arrive; `videoTitle` never returns a URL), a ready check that starts waiting for us and a call starting while we're
   not in it, plus the scheduled start (`useScheduleAlarm`'s `onAlarm`). Tags are `wp:<roomId>:<kind>`, so each kind
   replaces the last; `createNotifyLimiter` allows one per kind per 8 s and 6 a minute, chat and joins held back are
-  collapsed into the next one ("3 new messages · Room"), the rest dropped. Clicking focuses the tab; coming back clears
-  everything. The tab title gets `(n)` for unread chat while hidden (`titleWithBadge`), which needs no permission.
+  collapsed into the next one ("3 new messages · Room"), the rest dropped. With the service worker (production builds)
+  `showNotification` goes through `registration.showNotification` (the only way Android Chrome allows) and the
+  worker's `notificationclick` focuses the room's tab or opens it again; without one, `new Notification`. Clicking
+  focuses the tab; coming back clears everything. The tab title gets `(n)` for unread chat while hidden (`titleWithBadge`), which needs no permission.
   Per device (`localStorage` `wp-notifications`: on/off, unset = not asked): `useNotificationPrompt` shows one toast per
   page load ("Get notified…? Turn on / Not now"); only Turn on calls `Notification.requestPermission()`. The settings
   modal's "Notify me on this device" switch (shown while the room has them on) turns it on/off and explains a blocked
@@ -752,3 +754,11 @@ Voice, plus an optional camera (see **Camera** below).
   `room.call`, `room.chatRef` (plus `clientId`, `socket`, `showError`, `updateName`, `getMediaDisplayName`).
 - The player depends on the element ids `leftVideo`/`leftYt` (`VIDEO_ELEMENT_ID`/`YOUTUBE_ELEMENT_ID` in
   `usePlayer.ts`). Keep them, or switch `HTML.ts` to a ref.
+
+## Install as an app
+
+The room page reports `setRoomActivity({playing, ghost})` (`pwa/pwa.ts`, from `App.tsx`) so the install nudge
+(`pwa/PwaPrompts.tsx`) never shows over a playing video or to a ghost; it hides when the room starts playing and comes
+back once paused. The "A newer version is available · Reload" toast never reloads by itself; reloading the room is safe
+(it rejoins and keeps the call marker). The layout pads for `--wp-safe-top/left/right` (notches and the status bar when
+installed on a phone, `viewport-fit=cover`); the phone bottom sheet keeps clear of the side insets.

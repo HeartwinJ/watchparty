@@ -2,7 +2,10 @@
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: var(--wp-sp-4);
+  padding: calc(var(--wp-sp-4) + var(--wp-safe-top))
+    calc(var(--wp-sp-4) + var(--wp-safe-right))
+    calc(var(--wp-sp-4) + var(--wp-safe-bottom))
+    calc(var(--wp-sp-4) + var(--wp-safe-left));
   background: var(--wp-bg);
 }
 

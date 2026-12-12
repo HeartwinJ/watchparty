@@ -227,6 +227,29 @@ describe("AuthGate", () => {
     });
     expect(await screen.findByText("app content true")).toBeTruthy();
   });
+
+  it("shows the offline card and tries again when the connection is back", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    mockedSession.mockRejectedValueOnce(new Error("offline"));
+    mockedSession.mockRejectedValueOnce(new Error("offline"));
+    mockedSession.mockResolvedValueOnce(signedIn);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    wrap(
+      <AuthGate>
+        <Child />
+      </AuthGate>,
+    );
+    expect(await screen.findByText("You're offline")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(await screen.findByText("You're offline")).toBeTruthy();
+    onLine.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(await screen.findByText("app content true")).toBeTruthy();
+  });
 });
 
 describe("AuthGate on a room page (guests)", () => {
