@@ -384,7 +384,7 @@ export function shouldPollHome(opts: {
   hidden: boolean;
   permission: NotifyPermission;
   pref: NotifyPref;
-  hosted: AccountRoom[];
+  hosted: readonly AccountRoom[];
 }): boolean {
   return (
     opts.hidden &&
