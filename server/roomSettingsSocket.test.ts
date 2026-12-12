@@ -90,6 +90,7 @@ describe("Room settings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
   });
 
@@ -113,6 +114,7 @@ describe("Room settings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     };
     expect(await toA).toEqual(expected);
     expect(await toB).toEqual(expected);
@@ -188,6 +190,7 @@ describe("Room settings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
     loaded.destroy();
 
@@ -202,6 +205,7 @@ describe("Room settings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
     legacy.destroy();
   });

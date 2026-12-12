@@ -71,6 +71,7 @@ describe("describeAccountRoom", () => {
       // Rooms from before room passwords get a required one
       passwordEnabled: true,
       schedule: null,
+      notifications: false,
     };
     expect(describeAccountRoom({ ...row, data: null }, undefined)).toEqual(
       expected,
@@ -106,6 +107,7 @@ describe("describeAccountRoom", () => {
       nowPlaying: "Example Show · S02E04 · Pilot",
       passwordEnabled: false,
       schedule: { at: 123_000, note: "Movie night" },
+      notifications: false,
     });
   });
 
@@ -120,5 +122,26 @@ describe("describeAccountRoom", () => {
     expect(saved({ at: Date.now() - 7 * 3_600_000 })).toBeNull();
     expect(saved({ at: "soon" })).toBeNull();
     expect(saved(undefined)).toBeNull();
+  });
+
+  it("carries the notifications setting from memory or the saved data", () => {
+    const saved = JSON.stringify({ roomSettings: { notifications: true } });
+    expect(describeAccountRoom({ ...row, data: saved }, undefined)).toMatchObject(
+      { notifications: true },
+    );
+    expect(
+      describeAccountRoom(
+        { ...row, data: saved },
+        {
+          roster: [],
+          video: null,
+          videoMeta: null,
+          roomSettings: { title: "", notifications: false },
+          access: { enabled: true },
+          schedule: null,
+          lastUpdateTime: 1,
+        },
+      ),
+    ).toMatchObject({ notifications: false });
   });
 });

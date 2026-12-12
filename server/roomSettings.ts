@@ -17,6 +17,7 @@ export const DEFAULT_ROOM_SETTINGS: Readonly<RoomSettings> = Object.freeze({
   autoSyncSubtitles: false,
   skipIntro: 0,
   sponsorBlock: DEFAULT_SPONSOR_CATEGORIES as SponsorCategory[],
+  notifications: false,
 });
 
 /** The settings keys, in the order they're announced in chat */
@@ -27,6 +28,7 @@ export const ROOM_SETTINGS_KEYS = [
   "autoSyncSubtitles",
   "skipIntro",
   "sponsorBlock",
+  "notifications",
 ] as const satisfies readonly (keyof RoomSettings)[];
 
 // C0/C1 control characters, plus line/paragraph separators and bidi overrides/isolates (they can reorder the
@@ -88,6 +90,9 @@ export function parseRoomSettingsPatch(
   }
   if (typeof data.autoSyncSubtitles === "boolean") {
     patch.autoSyncSubtitles = data.autoSyncSubtitles;
+  }
+  if (typeof data.notifications === "boolean") {
+    patch.notifications = data.notifications;
   }
   const offset = normalizeNextEpisodeOffset(data.nextEpisodeOffset);
   if (offset !== undefined) {
