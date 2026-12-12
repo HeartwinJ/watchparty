@@ -210,6 +210,9 @@ function describeRoomSettingsChange(msg: string | undefined) {
       ? `set skip intro to ${formatSkipIntro(change.skipIntro)}`
       : "turned off skip intro";
   }
+  if (typeof change.notifications === "boolean") {
+    return `turned notifications ${change.notifications ? "on" : "off"}`;
+  }
   if (Array.isArray(change.sponsorBlock)) {
     return change.sponsorBlock.length
       ? `set SponsorBlock to skip ${describeSponsorCategories(change.sponsorBlock as SponsorCategory[])}`

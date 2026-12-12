@@ -88,6 +88,7 @@ describe("SponsorBlock", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 0,
+        notifications: false,
         sponsorBlock: ["sponsor"],
       },
     });
@@ -114,6 +115,7 @@ describe("guests", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 90,
+        notifications: false,
         sponsorBlock: [],
       },
     });
@@ -242,6 +244,7 @@ describe("owners", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 75,
+        notifications: false,
         sponsorBlock: [],
       },
     });

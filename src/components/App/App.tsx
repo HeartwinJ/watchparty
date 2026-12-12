@@ -10,6 +10,9 @@ import { SidePanels } from "./shell/SidePanels";
 import { NowPlayingStrip } from "./shell/NowPlayingStrip";
 import { RoomSettingsModal } from "./shell/RoomSettingsModal";
 import { useScheduleAlarm } from "./shell/Schedule";
+import { useRoomNotifications } from "./hooks/useRoomNotifications";
+import { useNotificationPrompt } from "./shell/Notifications";
+import { titleWithBadge } from "../../utils/notifications";
 import { GuestNamePrompt } from "./shell/GuestNamePrompt";
 import { BottomSheetHandle, useBottomSheet } from "./shell/BottomSheet";
 import { SidebarResizeHandle, useSidebarWidth } from "./shell/SidebarResize";
@@ -68,10 +71,14 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
   // A ghost (view only) can't change what's playing
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
-  useRoomDocumentTitle(room, roomId);
-  useMediaSession(room, roomDisplayName(roomId, state.roomSettings.title));
+  const roomName = roomDisplayName(roomId, state.roomSettings.title);
+  // Background notifications and the tab title's unread count (room setting, each person opts in)
+  const notify = useRoomNotifications(room, roomId, roomName);
+  useNotificationPrompt(notify.status, state.connection === "connected");
+  useRoomDocumentTitle(room, roomId, notify.unread);
+  useMediaSession(room, roomName);
   // "It's time: …" at the scheduled start
-  useScheduleAlarm(room, roomId);
+  useScheduleAlarm(room, roomId, notify.notifySchedule);
 
   // Unread chat counts while the chat isn't visible (collapsed sidebar, minimised sheet or another tab)
   const panelsVisible = isPhone ? sheet.snap !== "min" : !ui.sidebarCollapsed;
@@ -126,7 +133,11 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
         </div>
       </aside>
       <RoomMessages room={room} />
-      <RoomSettingsModal room={room} roomId={roomId} />
+      <RoomSettingsModal
+        room={room}
+        roomId={roomId}
+        notifyStatus={notify.status}
+      />
       {/* A ghost never names itself (it's never listed) */}
       {!state.ghost && <GuestNamePrompt room={room} />}
       <SourcePicker room={room} />
@@ -169,14 +180,20 @@ function useRecentRoom(room: Room, roomId: string) {
   }, [connected, roomMedia, title, record]);
 }
 
-/** The tab title: the room's title (room settings) or its generated name. */
-function useRoomDocumentTitle(room: Room, roomId: string) {
+/** The tab title: the room's title (room settings) or its generated name, with "(3) " while there's unread chat. */
+function useRoomDocumentTitle(room: Room, roomId: string, unread = 0) {
   const name = roomDisplayName(roomId, room.state.roomSettings.title);
+  const previous = useRef<string | null>(null);
   useEffect(() => {
-    const previous = document.title;
-    document.title = `${name} · WatchParty`;
+    previous.current ??= document.title;
     return () => {
-      document.title = previous;
+      if (previous.current !== null) {
+        document.title = previous.current;
+        previous.current = null;
+      }
     };
-  }, [name]);
+  }, []);
+  useEffect(() => {
+    document.title = titleWithBadge(`${name} · WatchParty`, unread);
+  }, [name, unread]);
 }
