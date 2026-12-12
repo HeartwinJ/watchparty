@@ -6,7 +6,7 @@ import {
   expectMedia,
   playUrl,
   playing,
-  seekBarTo,
+  showControls,
   test,
 } from "./helpers.ts";
 
@@ -21,13 +21,13 @@ test("the History tab lists what the room watched and plays it again where it le
   const first = `${LONG}#wp-name=First%20video`;
   await playUrl(a.page, first);
   await expectMedia(b.page, playing(LONG), "B plays the first video");
-  // A seek is saved to the history right away
-  await seekBarTo(a.page, 120);
-  await expectMedia(
-    b.page,
-    (m) => m.time > 100,
-    "B follows the seek to about 2 min",
-  );
+  // A seek is saved to the history right away (PageUp on the seek bar: +30 s)
+  await expectMedia(a.page, (m) => m.time > 1, "A is playing");
+  await showControls(a.page);
+  const bar = a.page.getByRole("slider", { name: "Seek" });
+  await bar.focus();
+  await bar.press("PageUp");
+  await expectMedia(b.page, (m) => m.time > 25, "B follows the seek past 25 s");
 
   // B opens the History tab: the entry is there, with what's left (no URL anywhere)
   await b.page.getByRole("tab", { name: /History/ }).click();
@@ -49,8 +49,8 @@ test("the History tab lists what the room watched and plays it again where it le
   for (const v of [a, b]) {
     await expectMedia(
       v.page,
-      (m) => playing(LONG)(m) && m.time > 100,
-      `${v.label} resumes the first video near 2 min`,
+      (m) => playing(LONG)(m) && m.time > 25,
+      `${v.label} resumes the first video where the room left it`,
     );
   }
   await b.page.getByRole("tab", { name: /Chat/ }).click();
