@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
+import { DEFAULT_ROOM_SETTINGS } from "../roomState";
 
 const transcodeSupported = vi.fn(() => true);
 vi.mock("../../../utils/clientTranscode", () => ({
@@ -76,6 +77,24 @@ describe("on this device", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText("On this device")).toBeNull();
+  });
+});
+
+describe("notifications", () => {
+  it("the host turns them on for the room; guests see whether they're on", () => {
+    const { room, unmount } = setup("owner");
+    expect(sw("^Notifications").checked).toBe(false);
+    fireEvent.click(sw("^Notifications"));
+    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({
+      notifications: true,
+    });
+    // The per-device switch only shows while the room has them on
+    expect(screen.queryByRole("switch", { name: /Notify me/ })).toBeNull();
+    unmount();
+    setup("guest", {
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS, notifications: true },
+    });
+    expect(screen.getByText("Notifications: on")).toBeTruthy();
   });
 });
 

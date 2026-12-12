@@ -67,7 +67,7 @@ export const NotificationSetting = ({ status }: { status: NotifyStatus }) => {
     <Switch
       labelPosition="left"
       classNames={{ root: styles.switchRow, body: styles.switchBody }}
-      label="Notifications"
+      label="Notify me on this device"
       description={description}
       checked={
         status === "on" || status === "denied" || status === "unsupported"

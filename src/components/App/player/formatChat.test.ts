@@ -16,6 +16,8 @@ describe("describeChatCommand roomSettings", () => {
     expect(settings({ title: "" })).toBe("reset the room name");
     expect(settings({ readyCheck: true })).toBe("turned the ready check on");
     expect(settings({ readyCheck: false })).toBe("turned the ready check off");
+    expect(settings({ notifications: true })).toBe("turned notifications on");
+    expect(settings({ notifications: false })).toBe("turned notifications off");
     expect(settings({ nextEpisodeOffset: 30 })).toBe(
       "set the next-episode card to 30s before the end",
     );

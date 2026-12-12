@@ -156,6 +156,30 @@ describe("Room settings", () => {
     ]);
   });
 
+  it("turns notifications on for everyone and announces it", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const a = await t.join();
+    const b = await t.join();
+    const chat: ChatMessage[] = [];
+    a.on("REC:chat", (m: ChatMessage) => chat.push(m));
+    const toB = next<RoomSettings>(
+      b,
+      "REC:roomSettings",
+      (s) => s.notifications,
+    );
+    a.emit("CMD:roomSettings", { notifications: true });
+    expect((await toB).notifications).toBe(true);
+    expect(t.room.roomSettings.notifications).toBe(true);
+    expect(JSON.parse(t.room.serialize()).roomSettings.notifications).toBe(
+      true,
+    );
+    await settle(300);
+    expect(chat.map((m) => [m.cmd, JSON.parse(m.msg ?? "")])).toEqual([
+      ["roomSettings", { notifications: true }],
+    ]);
+  });
+
   it("credits each person only with their own edits", async () => {
     const t = await setup();
     cleanups.push(t.close);
