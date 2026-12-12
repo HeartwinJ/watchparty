@@ -84,7 +84,9 @@ export function continueWatching(
 }
 
 /** 0–1, or null when the duration is unknown */
-export function historyProgress(item: HistoryItem): number | null {
+export function historyProgress(
+  item: Pick<HistoryItem, "position" | "duration">,
+): number | null {
   if (!item.duration || item.duration <= 0) {
     return null;
   }
@@ -92,7 +94,9 @@ export function historyProgress(item: HistoryItem): number | null {
 }
 
 /** "42 min left", "1 h 5 min left", "<1 min left"; or "At 12:34" when the duration is unknown */
-export function formatTimeLeft(item: HistoryItem): string {
+export function formatTimeLeft(
+  item: Pick<HistoryItem, "position" | "duration">,
+): string {
   if (!item.duration || item.duration <= 0) {
     return "At " + formatClock(item.position);
   }

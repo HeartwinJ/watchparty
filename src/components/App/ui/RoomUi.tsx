@@ -33,7 +33,7 @@ export interface RoomUi {
   openPickerAt: (target: PickerTarget) => void;
   /** Set by openPickerAt until the picker closes or is opened plainly */
   pickerTarget: PickerTarget | null;
-  /** Desktop sidebar (Chat / Queue / People) */
+  /** Desktop sidebar (Chat / Queue / History / People) */
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;

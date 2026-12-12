@@ -95,7 +95,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
       {isPhone && <NowPlayingStrip room={room} ref={nowStripRef} />}
       <aside
         className={styles.sidebar}
-        aria-label="Chat, queue and people"
+        aria-label="Chat, queue, history and people"
         data-snap={isPhone ? sheet.snap : undefined}
         data-dragging={sheet.dragging || undefined}
         style={isPhone ? sheet.style : undefined}

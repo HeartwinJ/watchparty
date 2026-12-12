@@ -75,6 +75,8 @@ export interface ServerToClientEvents {
   "REC:callSignal": (signal: CallSignalEvent) => void;
   /** The host asked us to mute, or removed us from the call */
   "REC:callModerated": (event: CallModeratedEvent) => void;
+  /** The room's History tab (after CMD:historyList, then on every change): titles only, never URLs */
+  "REC:history": (info: RoomHistoryInfo) => void;
   /** Only to a ghost's own socket (GHOST_SPECTATE): we're an invisible, read-only spectator */
   "REC:ghost": (info: GhostInfo) => void;
   /** Pick together: the session's status and progress (to everyone, also on connect; never anyone's votes) */
@@ -167,6 +169,14 @@ export interface ClientToServerEvents {
   "CMD:playlistAdd": (item: string | PlaylistAddItem) => void;
   "CMD:playlistMove": (data: { index: number; toIndex: number }) => void;
   "CMD:playlistDelete": (index: number) => void;
+  /** History tab: send REC:history now and on every change (a read; ghosts may send it) */
+  "CMD:historyList": () => void;
+  /** Host this history entry for the room (where it was left off, or from 0 when finished) */
+  "CMD:historyPlay": (data: { id: number }) => void;
+  /** Add this history entry to the queue */
+  "CMD:historyQueue": (data: { id: number }) => void;
+  /** Host only: take this entry out of the room's history */
+  "CMD:historyRemove": (data: { id: number }) => void;
   /** Ignored by the server unless `url` is still the room's video */
   "CMD:videoMeta": (data: { url: string; meta: VideoMeta | null }) => void;
   /** Rate limited server-side; broadcast as REC:playbackIssue */
@@ -215,7 +225,7 @@ export type RoomSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 /** What a ghost may still send (mirrors GHOST_ALLOWED_EVENTS in server/ghost.ts): pure reads */
 export const GHOST_ALLOWED_COMMANDS: ReadonlySet<keyof ClientToServerEvents> =
-  new Set<keyof ClientToServerEvents>(["CMD:askHost"]);
+  new Set<keyof ClientToServerEvents>(["CMD:askHost", "CMD:historyList"]);
 
 /**
  * Typed emitters for every client→server command. They're no-ops before the socket exists, and while `isGhost()`
@@ -275,6 +285,10 @@ export function createRoomCommands(
     playlistMove: (index: number, toIndex: number) =>
       emit("CMD:playlistMove", { index, toIndex }),
     playlistDelete: (index: number) => emit("CMD:playlistDelete", index),
+    historyList: () => emit("CMD:historyList"),
+    historyPlay: (id: number) => emit("CMD:historyPlay", { id }),
+    historyQueue: (id: number) => emit("CMD:historyQueue", { id }),
+    historyRemove: (id: number) => emit("CMD:historyRemove", { id }),
     setVideoMeta: (url: string, meta: VideoMeta | null) =>
       emit("CMD:videoMeta", { url, meta }),
     reportPlaybackIssue: (reason: string) =>

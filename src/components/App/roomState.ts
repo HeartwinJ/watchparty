@@ -50,6 +50,8 @@ export interface RoomState {
   nameMap: StringDict;
   pictureMap: StringDict;
   playlist: PlaylistVideo[];
+  /** The History tab's list (REC:history), null until the tab first asks for it */
+  history: RoomHistoryItem[] | null;
   // Chat
   chat: ChatMessage[];
   /** Changes when the chat should scroll to the bottom (if the user is near it) */
@@ -57,7 +59,7 @@ export interface RoomState {
   unreadCount: number;
   /** Bumped by every REC:chatinit (history load), so views counting new messages can tell history from arrivals */
   chatInitCount: number;
-  /** The visible sidebar tab ("chat" | "queue" | "people"), or "none" when the sidebar/sheet is hidden */
+  /** The visible sidebar tab ("chat" | "queue" | "history" | "people"), or "none" when the sidebar/sheet is hidden */
   currentTab: string;
   myName: string;
   // Local player state
@@ -220,6 +222,7 @@ export function createInitialRoomState(): RoomState {
     nameMap: {},
     pictureMap: {},
     playlist: [],
+    history: null,
     chat: [],
     scrollTimestamp: 0,
     unreadCount: 0,
