@@ -71,6 +71,7 @@ function setup(
     discover?: boolean;
     catalog?: Partial<Catalog> | null;
     taste?: (userId: string) => Promise<TasteProfile>;
+    seriesProgress?: PickDeps["seriesProgress"];
   } = {},
 ) {
   const states: PickState[] = [];
@@ -95,6 +96,7 @@ function setup(
     roomSize: () => opts.roomSize ?? 2,
     queue: () => opts.queue ?? [],
     history: () => opts.history ?? [],
+    seriesProgress: opts.seriesProgress,
     playQueueItem: vi.fn(() => true),
     playHistoryItem: vi.fn(),
     discover: () => (opts.discover === false ? null : discover),
@@ -621,6 +623,54 @@ describe("PickController", () => {
     });
     catalog.meta.mockRejectedValueOnce(new Error("down"));
     expect(await run({ catalog })).toMatchObject({ meta: null });
+  });
+
+  it("a series continues from the furthest of the room's history and its accounts' progress", async () => {
+    const show = disc("tt50", { type: "series", movie: false, name: "Show" });
+    const at = (season: number, ep: number): VideoMeta => ({
+      ...pickVideoMeta(
+        catalogPoolItem(show, 0, 1).card,
+        episode(season, ep),
+        "tt50",
+      ),
+      bingeGroup: null,
+    });
+    const catalog = {
+      meta: vi.fn(),
+      nextEpisode: vi.fn(async () => episode(2, 4)),
+    };
+    const seriesProgress = vi.fn((userIds: string[], seriesId: string) =>
+      seriesId === "meta:tt50" && userIds.includes("u-b")
+        ? [{ meta: at(2, 3), finished: true, updatedAt: 1 }]
+        : [],
+    );
+    const t = setup({
+      roomSize: 3,
+      lists: { "series:": [show] },
+      catalog,
+      seriesProgress,
+      history: [
+        entry(1, { finished: true, meta: at(1, 2), group: "meta:tt50" }),
+      ],
+    });
+    const a = t.actor("a", "u-a");
+    const b = t.actor("b", "u-b");
+    const guest = t.actor("c");
+    t.pick.command(a, { action: "start", types: ["series"] });
+    t.pick.command(b, { action: "join" });
+    t.pick.command(guest, { action: "join" });
+    await flush();
+    for (const p of [a, b, guest]) {
+      t.pick.command(p, { action: "genres", genres: [], types: ["series"] });
+      t.pick.command(p, { action: "swipe", id: "tt50", vote: "yes" });
+    }
+    await flush();
+    expect(seriesProgress).toHaveBeenCalledWith(["u-a", "u-b"], "meta:tt50");
+    // b finished S02E03 elsewhere, further than the room's S01E02: the episode after it
+    expect(catalog.nextEpisode).toHaveBeenCalledWith("series", "tt50:2:3");
+    expect(
+      (t.last() as Extract<PickState, { status: "matched" }>).result.play,
+    ).toMatchObject({ meta: { id: "tt50:2:4" } });
   });
 
   it("plays a picked queue or history item for the room", async () => {

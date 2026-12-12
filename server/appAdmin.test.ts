@@ -15,6 +15,10 @@ import { Room } from "./room.ts";
 import { hashPasswordSync } from "./utils/passwords.ts";
 import { usageFor } from "./usage.ts";
 import { listTasteSwipes, recordTasteSwipe } from "./taste.ts";
+import {
+  listSeriesProgress,
+  recordSeriesProgress,
+} from "./utils/seriesProgress.ts";
 
 let buildDir: string;
 /** $DATA_DIR for the overview's storage numbers (the database itself is in memory) */
@@ -356,10 +360,32 @@ describe("users", () => {
       vote: "yes",
       genres: ["Drama"],
     });
+    recordSeriesProgress(ctx!.db, ["u1"], {
+      meta: {
+        source: "aiostreams",
+        type: "series",
+        id: "tt1:1:1",
+        imdbId: "tt1",
+        season: 1,
+        episode: 1,
+        title: "Show",
+        episodeTitle: null,
+        poster: null,
+        bingeGroup: null,
+      },
+      url: "https://aio.example.com/x",
+      title: "Show",
+      poster: null,
+      position: 100,
+      duration: null,
+      finished: false,
+    });
     const r = await call("DELETE", "/admin/users/u1");
     expect(r.json).toEqual({ roomsMoved: 2 });
     // Their Pick together taste goes with them
     expect(listTasteSwipes(ctx!.db, "u1")).toEqual([]);
+    // And their series progress
+    expect(listSeriesProgress(ctx!.db, "u1")).toEqual([]);
     expect(getUserById(ctx!.db, "u1")).toBeUndefined();
     expect(ctx!.rooms.get(loaded)!.hostUserId).toBe("owner");
     expect(getRoom(ctx!.db, stored)!.hostUserId).toBe("owner");
