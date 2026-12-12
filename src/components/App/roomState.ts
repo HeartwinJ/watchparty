@@ -182,6 +182,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   autoSyncSubtitles: false,
   skipIntro: 0,
   sponsorBlock: [...DEFAULT_SPONSOR_CATEGORIES],
+  notifications: false,
 };
 
 export type RoomStore = Store<RoomState>;

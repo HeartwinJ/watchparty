@@ -4,7 +4,8 @@
  * - the rooms it recently joined without hosting them (account_rooms, written when one of its visible sockets joins)
  *
  * GET /rooms/mine (requireAccount) → MyRooms: {hosted, hostedTotal, joined, limit}. Each entry is an AccountRoom
- * {roomId (no slash), title, lastUpdateTime, createdAt, peopleNow, nowPlaying, passwordEnabled, schedule}; loaded rooms
+ * {roomId (no slash), title, lastUpdateTime, createdAt, peopleNow, nowPlaying, passwordEnabled, notifications (the
+ * room setting), schedule}; loaded rooms
  * answer from memory (people right now, newer settings), the rest from their saved JSON. nowPlaying is a readable
  * title (describePlay), never a URL. The platform owner gets their own lists too (the admin page has every room).
  */
@@ -24,7 +25,7 @@ export type LoadedRoomView = {
   roster: unknown[];
   video: string | null;
   videoMeta: VideoMeta | null;
-  roomSettings: { title: string };
+  roomSettings: { title: string; notifications?: boolean };
   access: { enabled: boolean };
   schedule: RoomSchedule | null;
   lastUpdateTime: Date | number | null | undefined;
@@ -94,6 +95,7 @@ export function describeAccountRoom(
       peopleNow: loaded.roster.length,
       nowPlaying: nowPlayingOf(loaded.video, loaded.videoMeta),
       passwordEnabled: loaded.access.enabled,
+      notifications: loaded.roomSettings.notifications === true,
       schedule: loaded.schedule,
     };
   }
@@ -117,6 +119,7 @@ export function describeAccountRoom(
     // Rooms saved before room passwords get a required one when they load (roomAccess.ts)
     passwordEnabled:
       access && typeof access === "object" ? access.enabled !== false : true,
+    notifications: data.roomSettings?.notifications === true,
     // Expired ones read as none (the room clears it once it's loaded again)
     schedule: normalizeStoredSchedule(data.schedule),
   };

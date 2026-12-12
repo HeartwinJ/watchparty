@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
+import { DEFAULT_ROOM_SETTINGS } from "../roomState";
 
 const transcodeSupported = vi.fn(() => true);
 vi.mock("../../../utils/clientTranscode", () => ({
@@ -79,6 +80,24 @@ describe("on this device", () => {
   });
 });
 
+describe("notifications", () => {
+  it("the host turns them on for the room; guests see whether they're on", () => {
+    const { room, unmount } = setup("owner");
+    expect(sw("^Notifications").checked).toBe(false);
+    fireEvent.click(sw("^Notifications"));
+    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({
+      notifications: true,
+    });
+    // The per-device switch only shows while the room has them on
+    expect(screen.queryByRole("switch", { name: /Notify me/ })).toBeNull();
+    unmount();
+    setup("guest", {
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS, notifications: true },
+    });
+    expect(screen.getByText("Notifications: on")).toBeTruthy();
+  });
+});
+
 describe("SponsorBlock", () => {
   it("owners toggle categories; guests see a summary", () => {
     const { room, unmount } = setup("owner", {
@@ -88,6 +107,7 @@ describe("SponsorBlock", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 0,
+        notifications: false,
         sponsorBlock: ["sponsor"],
       },
     });
@@ -114,6 +134,7 @@ describe("guests", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 90,
+        notifications: false,
         sponsorBlock: [],
       },
     });
@@ -242,6 +263,7 @@ describe("owners", () => {
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
         skipIntro: 75,
+        notifications: false,
         sponsorBlock: [],
       },
     });

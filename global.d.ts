@@ -193,6 +193,9 @@ interface RoomSettings {
   skipIntro: number;
   /** SponsorBlock: the segment categories YouTube videos skip for everyone ([] = off), see server/sponsorBlock.ts */
   sponsorBlock: SponsorCategory[];
+  /** Browser notifications and the tab title's unread count while the tab is hidden (each person still opts in on
+   * their own device); off by default */
+  notifications: boolean;
 }
 
 /** SponsorBlock's categories with the "skip" action */
@@ -260,6 +263,8 @@ interface AccountRoom {
   /** A readable title of the current video (never a URL), null when nothing is playing */
   nowPlaying: string | null;
   passwordEnabled: boolean;
+  /** The room's notifications setting (Home notifies its host when someone joins while it's in the background) */
+  notifications: boolean;
   /** When the room plans to watch (null = not scheduled or over) */
   schedule: RoomSchedule | null;
 }

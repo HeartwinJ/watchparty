@@ -1,7 +1,7 @@
 // Scheduled watch sessions on the room page ("Movie night, Fri 21:00"): the host's form in the room settings, what
 // everyone else sees there, Add to calendar, the top bar's countdown chip, the empty player's countdown and the
 // "It's time" toast. Times come from REC:schedule (absolute) and are shown in this device's timezone.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNow } from "../../../utils/useNow";
 import { Button, Group, Menu, TextInput, Tooltip } from "@mantine/core";
 import {
@@ -368,7 +368,14 @@ const ALARM_LATE_MS = 60_000;
  * "It's time: Movie night" for everyone in the room at the start: a toast plus the player's on-screen notice
  * (toasts are invisible in fullscreen). Nothing plays by itself.
  */
-export function useScheduleAlarm(room: Room, roomId: string) {
+export function useScheduleAlarm(
+  room: Room,
+  roomId: string,
+  /** Also tell a background tab (room notifications) */
+  onAlarm?: (text: string) => void,
+) {
+  const onAlarmRef = useRef(onAlarm);
+  onAlarmRef.current = onAlarm;
   const at = room.state.schedule?.at;
   const note = room.state.schedule?.note;
   const title = room.state.roomSettings.title;
@@ -389,6 +396,7 @@ export function useScheduleAlarm(room: Room, roomId: string) {
       const text = `It's time: ${scheduleTitle({ note }, roomDisplayName(roomId, title))}`;
       toast(text, { id: "wp-schedule", tone: "success", duration: 15_000 });
       room.store.set({ playerNotice: { text, at: Date.now() } });
+      onAlarmRef.current?.(text);
     };
     arm();
     return () => window.clearTimeout(timer);

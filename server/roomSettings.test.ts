@@ -68,6 +68,25 @@ describe("parseRoomSettingsPatch", () => {
     expect(parseRoomSettingsPatch({ autoSyncSubtitles: "on" })).toBeUndefined();
   });
 
+  it("accepts notifications only as a boolean", () => {
+    expect(parseRoomSettingsPatch({ notifications: true })).toEqual({
+      notifications: true,
+    });
+    expect(parseRoomSettingsPatch({ notifications: false })).toEqual({
+      notifications: false,
+    });
+    expect(parseRoomSettingsPatch({ notifications: "on" })).toBeUndefined();
+    expect(parseRoomSettingsPatch({ notifications: 1 })).toBeUndefined();
+    // Old rooms (no key) get it off
+    expect(normalizeRoomSettings({ title: "x" }).notifications).toBe(false);
+    expect(
+      diffRoomSettings(DEFAULT_ROOM_SETTINGS, {
+        ...DEFAULT_ROOM_SETTINGS,
+        notifications: true,
+      }),
+    ).toEqual(["notifications"]);
+  });
+
   it("normalizes skip intro to whole seconds in 0–600", () => {
     expect(parseRoomSettingsPatch({ skipIntro: 90 })).toEqual({
       skipIntro: 90,
@@ -104,6 +123,7 @@ describe("normalizeRoomSettings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
     expect(normalizeRoomSettings({ title: "Friday", junk: true })).toEqual({
       title: "Friday",
@@ -112,6 +132,7 @@ describe("normalizeRoomSettings", () => {
       autoSyncSubtitles: false,
       skipIntro: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
   });
 });
@@ -147,6 +168,7 @@ describe("sponsorBlock setting", () => {
     const current = { ...DEFAULT_ROOM_SETTINGS };
     const same = applyRoomSettingsPatch(current, {
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
+      notifications: false,
     });
     expect(same.changed).toEqual([]);
     const off = applyRoomSettingsPatch(current, { sponsorBlock: [] });
