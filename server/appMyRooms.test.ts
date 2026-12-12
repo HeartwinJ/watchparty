@@ -222,6 +222,8 @@ describe("GET /rooms/mine", () => {
     const room = ctx!.rooms.get(roomId)!;
     room.roomSettings.title = "Saved title";
     room.access.enabled = false;
+    const at = Date.now() + 86_400_000;
+    room.schedule = { at, note: "Movie night" };
     unload(roomId);
     const r = await call("GET", "/rooms/mine", sam);
     expect(r.text).not.toMatch(/aio\.example\.com|SECRETBLOB/);
@@ -232,6 +234,7 @@ describe("GET /rooms/mine", () => {
         peopleNow: 0,
         nowPlaying: "Big Movie",
         passwordEnabled: false,
+        schedule: { at, note: "Movie night" },
       }),
     ]);
     // Listing it doesn't load it

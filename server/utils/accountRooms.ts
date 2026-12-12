@@ -4,7 +4,7 @@
  * - the rooms it recently joined without hosting them (account_rooms, written when one of its visible sockets joins)
  *
  * GET /rooms/mine (requireAccount) → MyRooms: {hosted, hostedTotal, joined, limit}. Each entry is an AccountRoom
- * {roomId (no slash), title, lastUpdateTime, createdAt, peopleNow, nowPlaying, passwordEnabled}; loaded rooms
+ * {roomId (no slash), title, lastUpdateTime, createdAt, peopleNow, nowPlaying, passwordEnabled, schedule}; loaded rooms
  * answer from memory (people right now, newer settings), the rest from their saved JSON. nowPlaying is a readable
  * title (describePlay), never a URL. The platform owner gets their own lists too (the admin page has every room).
  */
@@ -12,6 +12,7 @@ import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { Account } from "./users.ts";
 import { describePlay } from "../usage.ts";
+import { normalizeStoredSchedule } from "../schedule.ts";
 
 /** Joined rooms kept per account (the oldest are dropped) */
 export const ACCOUNT_ROOMS_MAX = 20;
@@ -25,6 +26,7 @@ export type LoadedRoomView = {
   videoMeta: VideoMeta | null;
   roomSettings: { title: string };
   access: { enabled: boolean };
+  schedule: RoomSchedule | null;
   lastUpdateTime: Date | number | null | undefined;
 };
 
@@ -92,6 +94,7 @@ export function describeAccountRoom(
       peopleNow: loaded.roster.length,
       nowPlaying: nowPlayingOf(loaded.video, loaded.videoMeta),
       passwordEnabled: loaded.access.enabled,
+      schedule: loaded.schedule,
     };
   }
   let data: Record<string, any> = {};
@@ -114,6 +117,8 @@ export function describeAccountRoom(
     // Rooms saved before room passwords get a required one when they load (roomAccess.ts)
     passwordEnabled:
       access && typeof access === "object" ? access.enabled !== false : true,
+    // Expired ones read as none (the room clears it once it's loaded again)
+    schedule: normalizeStoredSchedule(data.schedule),
   };
 }
 

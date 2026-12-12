@@ -39,7 +39,13 @@ async function setup() {
     guestKey: auth.guestKey,
     getRoom: (id) => {
       const r = rooms.get(id);
-      return r ? { access: r.access, title: r.roomSettings.title } : undefined;
+      return r
+        ? {
+            access: r.access,
+            title: r.roomSettings.title,
+            schedule: r.schedule,
+          }
+        : undefined;
     },
   });
   // Must run before any room's namespace exists, like in app.ts

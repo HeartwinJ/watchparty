@@ -30,6 +30,7 @@ import {
 } from "./sponsorBlock.ts";
 import { RoomAccess, type RoomPasswordCommand } from "./roomAccess.ts";
 import { recordAudit } from "./audit.ts";
+import { normalizeStoredSchedule } from "./schedule.ts";
 import { nowPlayingChatLine, type NowPlayingVia } from "./nowPlaying.ts";
 import { SubtitleAutoSync } from "./subtitleAutoSync.ts";
 import {
@@ -67,6 +68,7 @@ import {
 import { registerScreenShareHandlers } from "./room/screenShare.ts";
 import {
   applyRoomPassword,
+  expireSchedule,
   kickPerson,
   registerRoomControlHandlers,
 } from "./room/controls.ts";
@@ -166,6 +168,8 @@ export class Room {
   public hostUserId: string | null = PLATFORM_OWNER_ID;
   /** The room's Watch later list (watchlist.ts, room/watchlist.ts); links keep their URL here, server-side only */
   public watchlist = new Watchlist();
+  /** A scheduled watch session (room/controls.ts, schedule.ts), null = none; cleared 6 h after it starts */
+  public schedule: RoomSchedule | null = null;
 
   // Non-serialized state (the fields without `private` are shared with the feature modules in room/)
   public roomId: string;
@@ -198,6 +202,8 @@ export class Room {
   public static SUBTITLE_OFFSET_CHAT_DELAY_MS = 1500;
   public issueLimiter = createIssueLimiter();
   public settingsLimiter = createSettingsLimiter();
+  /** CMD:schedule changes: 10 per minute per room */
+  public scheduleLimiter = createSettingsLimiter({ max: 10, windowMs: 60_000 });
   /** Pending chat announcement of settings changes: who changed them and what they were before */
   public settingsChat:
     | { actorId: string; before: RoomSettings; timer: NodeJS.Timeout }
@@ -325,6 +331,7 @@ export class Room {
       // Auto-sync claims that never sent a result: announce the end so "X is syncing…" clears everywhere
       announceSubtitleSyncEnds(this, this.subtitleSync.expireStale(Date.now()));
       this.pick.tick();
+      expireSchedule(this);
     }, 1000);
 
     // clientId identifies a user within rooms (chat, names, signaling). See claimClientId.
@@ -430,6 +437,7 @@ export class Room {
       socket.emit("REC:pick", this.pick.snapshot());
       socket.emit("REC:sponsorSegments", this.sponsor.snapshot());
       socket.emit("REC:watchlist", this.watchlist.snapshot());
+      socket.emit("REC:schedule", this.schedule);
       if (!ghost) {
         // Ghosts never see the call (and the roster didn't change)
         socket.emit("REC:callState", this.call.snapshot());
@@ -526,6 +534,7 @@ export class Room {
       roomSettings: this.roomSettings,
       access: this.access.serialize(),
       hostUserId: this.hostUserId,
+      schedule: this.schedule,
     });
   };
 
@@ -568,6 +577,8 @@ export class Room {
     this.roomSettings = normalizeRoomSettings(roomObj.roomSettings);
     this.subtitleSync.reset(this.video, hasSubtitleTiming(this));
     this.access = RoomAccess.from(roomObj.access);
+    // Old rooms have none; one that's over is dropped
+    this.schedule = normalizeStoredSchedule(roomObj.schedule);
     // Rooms from before accounts belong to the platform owner
     this.hostUserId =
       typeof roomObj.hostUserId === "string" && roomObj.hostUserId

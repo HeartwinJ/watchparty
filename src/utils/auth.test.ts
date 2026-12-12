@@ -359,10 +359,22 @@ describe("room guests API", () => {
     expect(await fetchRoomInfo("brave-otter-sings")).toEqual({
       title: "Movie night",
       passwordRequired: true,
+      schedule: null,
     });
     expect(fetch.mock.calls[0][0]).toBe(
       serverPath + "/rooms/brave-otter-sings/info",
     );
+    mockFetch(200, {
+      title: "",
+      passwordRequired: false,
+      schedule: { at: 1_800_000_000_000, note: "Movie night" },
+    });
+    expect((await fetchRoomInfo("calm-fox"))?.schedule).toEqual({
+      at: 1_800_000_000_000,
+      note: "Movie night",
+    });
+    mockFetch(200, { title: "", schedule: { at: "soon" } });
+    expect((await fetchRoomInfo("calm-fox"))?.schedule).toBeNull();
     mockFetch(404, { error: "not_found" });
     expect(await fetchRoomInfo("nope")).toBeNull();
     mockFetch(500);

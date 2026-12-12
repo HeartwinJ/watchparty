@@ -49,3 +49,23 @@
   font-family: var(--wp-font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* The join screen's scheduled time (RoomJoinScreen) */
+.schedule {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--wp-sp-2);
+  margin: 0 auto var(--wp-sp-2);
+  padding: var(--wp-sp-2) var(--wp-sp-3);
+  border-radius: var(--wp-r-md);
+  background: var(--wp-accent-soft);
+  color: var(--wp-text);
+  font-size: var(--wp-fs-sm);
+  text-align: left;
+}
+
+.schedule svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--wp-accent);
+}

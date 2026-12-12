@@ -70,6 +70,7 @@ describe("describeAccountRoom", () => {
       nowPlaying: null,
       // Rooms from before room passwords get a required one
       passwordEnabled: true,
+      schedule: null,
     };
     expect(describeAccountRoom({ ...row, data: null }, undefined)).toEqual(
       expected,
@@ -92,6 +93,7 @@ describe("describeAccountRoom", () => {
           videoMeta: meta,
           roomSettings: { title: "New" },
           access: { enabled: false },
+          schedule: { at: 123_000, note: "Movie night" },
           lastUpdateTime: new Date(99),
         },
       ),
@@ -103,6 +105,20 @@ describe("describeAccountRoom", () => {
       peopleNow: 2,
       nowPlaying: "Example Show · S02E04 · Pilot",
       passwordEnabled: false,
+      schedule: { at: 123_000, note: "Movie night" },
     });
+  });
+
+  it("reads the schedule from saved data, without an expired one", () => {
+    const at = Date.now() + 3_600_000;
+    const saved = (schedule: unknown) =>
+      describeAccountRoom(
+        { ...row, data: JSON.stringify({ schedule }) },
+        undefined,
+      ).schedule;
+    expect(saved({ at, note: "Fri" })).toEqual({ at, note: "Fri" });
+    expect(saved({ at: Date.now() - 7 * 3_600_000 })).toBeNull();
+    expect(saved({ at: "soon" })).toBeNull();
+    expect(saved(undefined)).toBeNull();
   });
 });

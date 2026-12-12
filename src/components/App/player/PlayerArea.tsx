@@ -46,6 +46,7 @@ import { VideoTiles } from "../call/VideoTiles";
 import { MeetingView } from "../call/MeetingView";
 import { showMeeting } from "../call/meeting";
 import { openPickTogether } from "../pick/PickTogether";
+import { ScheduleCountdown } from "../shell/Schedule";
 
 /** Fired by the overflow menu to open the shortcuts overlay (shell/shortcuts.ts requestShortcutsOverlay) */
 const SHOW_SHORTCUTS_EVENT = "wp:show-shortcuts";
@@ -57,7 +58,14 @@ type Tap = { x: number; width: number; touch: boolean };
  * keyboard shortcuts and gestures. It fills its `position: relative` parent and is the fullscreen target (so controls,
  * menus and chat keep working in fullscreen).
  */
-export const PlayerArea = ({ room }: { room: Room }) => {
+export const PlayerArea = ({
+  room,
+  roomName = "The watch party",
+}: {
+  room: Room;
+  /** The room's display name (a scheduled session without a note is called this) */
+  roomName?: string;
+}) => {
   const { state, store, player, subtitles, cmd } = room;
   const ui = useRoomUi();
   const phone = useMediaQuery("(max-width: 48em)") ?? false;
@@ -661,6 +669,10 @@ export const PlayerArea = ({ room }: { room: Room }) => {
             )}
             {!hasMedia && !state.loading && !meeting && (
               <div className={styles.emptyCard}>
+                <ScheduleCountdown
+                  schedule={state.schedule}
+                  roomName={roomName}
+                />
                 <h3>Nothing playing</h3>
                 {state.ghost ? (
                   <span>

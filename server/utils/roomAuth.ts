@@ -35,6 +35,8 @@ import type { Account } from "./users.ts";
 export interface RoomLookup {
   access: RoomAccess;
   title: string;
+  /** The scheduled watch session (public, like the title) */
+  schedule: RoomSchedule | null;
 }
 
 /**
@@ -181,10 +183,12 @@ export function createRoomAuth(opts: {
         res.status(404).json({ error: "not_found" });
         return;
       }
-      res.json({
+      const info: RoomPublicInfo = {
         title: room.title,
         passwordRequired: auth.authRequired && room.access.enabled,
-      });
+        schedule: room.schedule,
+      };
+      res.json(info);
     });
 
     app.post("/rooms/:roomId/join", (req, res) => {

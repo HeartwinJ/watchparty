@@ -31,14 +31,18 @@ async function setup(
     adminPassword: opts.password ?? "instance-pw",
     sessionSecret: "test-secret",
   });
-  const rooms = new Map<string, { access: RoomAccess; title: string }>();
+  const rooms = new Map<
+    string,
+    { access: RoomAccess; title: string; schedule: RoomSchedule | null }
+  >();
   rooms.set("/locked-room-here", {
     access: RoomAccess.create(() => "otter-maple-42"),
     title: "Movie night",
+    schedule: { at: 1_700_000_000_000, note: "Fri film" },
   });
   const open = RoomAccess.create(() => "open-sesame-11");
   open.apply({ action: "enable", enabled: false });
-  rooms.set("/open-room-here", { access: open, title: "" });
+  rooms.set("/open-room-here", { access: open, title: "", schedule: null });
   let now = 1_000_000;
   const roomAuth = createRoomAuth({
     auth,
@@ -135,15 +139,20 @@ async function setup(
 }
 
 describe("GET /rooms/:roomId/info", () => {
-  it("says whether a password is needed, with the title and nothing else", async () => {
+  it("says whether a password is needed, with the title, the schedule and nothing else", async () => {
     const t = await setup();
-    expect((await t.call("GET", "/rooms/locked-room-here/info")).body).toEqual({
+    const locked = await t.call("GET", "/rooms/locked-room-here/info");
+    expect(locked.body).toEqual({
       title: "Movie night",
       passwordRequired: true,
+      schedule: { at: 1_700_000_000_000, note: "Fri film" },
     });
+    // Never the password
+    expect(JSON.stringify(locked.body)).not.toContain("otter-maple-42");
     expect((await t.call("GET", "/rooms/open-room-here/info")).body).toEqual({
       title: "",
       passwordRequired: false,
+      schedule: null,
     });
     expect((await t.call("GET", "/rooms/nope-nope-nope/info")).status).toBe(
       404,
@@ -514,7 +523,7 @@ describe("admitSocket", () => {
     expect(admitted).toEqual({ kind: "guest", guestId: expect.any(String) });
     // A guest of one room isn't a guest of another
     const third = RoomAccess.create(() => "third-pass-03");
-    t.rooms.set("/third-room-x", { access: third, title: "" });
+    t.rooms.set("/third-room-x", { access: third, title: "", schedule: null });
     expect(t.roomAuth.admitSocket(guest, "/third-room-x")).toBeNull();
 
     // Kicked from an open room: refused while the grant is revoked
@@ -546,6 +555,7 @@ describe("admitSocket", () => {
     expect((await t.call("GET", "/rooms/locked-room-here/info")).body).toEqual({
       title: "Movie night",
       passwordRequired: false,
+      schedule: { at: 1_700_000_000_000, note: "Fri film" },
     });
     const joined = await t.join("locked-room-here");
     expect(joined.status).toBe(200);

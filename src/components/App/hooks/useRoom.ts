@@ -488,6 +488,7 @@ export function useRoom(roomId: string) {
           subsync.evaluate();
         }
       },
+      "REC:schedule": (schedule) => store.set({ schedule }),
       "REC:readyCheck": readyCheck.onState,
       "REC:nextEpisode": (nextEpisode) =>
         store.set({ nextEpisode: { ...nextEpisode, at: Date.now() } }),

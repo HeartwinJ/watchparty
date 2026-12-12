@@ -46,6 +46,7 @@ const room = (over: Partial<AccountRoom>): AccountRoom => ({
   peopleNow: 0,
   nowPlaying: null,
   passwordEnabled: true,
+  schedule: null,
   ...over,
 });
 
@@ -97,7 +98,11 @@ beforeEach(() => {
         peopleNow: 2,
         nowPlaying: "Example Show · S01E02",
       }),
-      room({ roomId: "calm-fox", passwordEnabled: false }),
+      room({
+        roomId: "calm-fox",
+        passwordEnabled: false,
+        schedule: { at: Date.now() + 3 * 3_600_000 + 60_000, note: "Fri film" },
+      }),
     ],
     hostedTotal: 2,
     joined: [room({ roomId: "kind-owl", nowPlaying: "Big Movie" })],
@@ -122,6 +127,8 @@ describe("your rooms", () => {
     renderHome();
     expect(await screen.findByText("Movie night")).toBeTruthy();
     expect(screen.queryByText("Recent rooms")).toBeNull();
+    // The scheduled time, in this device's timezone
+    expect(document.body.textContent).toMatch(/Fri film · .+ · in 3 h 1 min/);
     expect(screen.queryByText("Local only")).toBeNull();
 
     const hosted = within(yourRooms());

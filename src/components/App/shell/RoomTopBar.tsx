@@ -43,6 +43,8 @@ import { CallControl } from "../call/CallControl";
 import { openPickTogether, PickPill } from "../pick/PickTogether";
 import { isWebRTCShare } from "../logic/media";
 import { GhostIndicator } from "./GhostIndicator";
+import { ScheduleChip } from "./Schedule";
+import { showMeeting } from "../call/meeting";
 
 /**
  * The room's top bar: home link, room name, the source-picker trigger, sync status, avatars, invite,
@@ -127,6 +129,15 @@ export const RoomTopBar = ({
 
       <div className={styles.topbarRight}>
         <GhostIndicator room={room} isPhone={isPhone} />
+        {/* The empty player shows the countdown itself; the chip is for when something else is on screen */}
+        {(state.roomMedia || showMeeting(state)) && (
+          <ScheduleChip
+            schedule={state.schedule}
+            roomName={roomName}
+            isPhone={isPhone}
+            onClick={ui.openSettings}
+          />
+        )}
         <ConvertStatus status={room.convert.status} />
         <SyncIndicator room={room} />
         {!isPhone && people.length > 0 && (

@@ -90,6 +90,31 @@ describe("RoomJoinScreen", () => {
     expect(screen.getByText("Join Brave otter")).toBeTruthy();
   });
 
+  it("shows when the room plans to watch, in this device's time", async () => {
+    const at = Date.now() + 2 * 24 * 3_600_000 + 60_000;
+    fetchRoomInfo.mockResolvedValue({
+      title: "",
+      passwordRequired: true,
+      schedule: { at, note: "Movie night" },
+    });
+    renderScreen();
+    await screen.findByText("Join Brave otter");
+    expect(document.body.textContent).toMatch(
+      /Movie night · Starts .+ · in 2 days/,
+    );
+  });
+
+  it("leaves out a schedule that's over", async () => {
+    fetchRoomInfo.mockResolvedValue({
+      title: "",
+      passwordRequired: true,
+      schedule: { at: Date.now() - 7 * 3_600_000 },
+    });
+    renderScreen();
+    await screen.findByText("Join Brave otter");
+    expect(document.body.textContent).not.toMatch(/Start/);
+  });
+
   it("a wrong typed password shows an error that typing clears; success joins", async () => {
     fetchRoomInfo.mockResolvedValue({ title: "", passwordRequired: true });
     renderScreen();

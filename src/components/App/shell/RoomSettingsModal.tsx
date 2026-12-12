@@ -54,6 +54,7 @@ import {
   SPONSOR_CATEGORIES,
   SPONSOR_CATEGORY_LABELS,
 } from "../logic/sponsorBlock";
+import { ScheduleSetting, ScheduleSummary } from "./Schedule";
 import styles from "./Shell.module.css";
 
 /**
@@ -141,7 +142,7 @@ export const RoomSettingsModal = ({
           <p className={styles.settingsNote}>
             {state.ghost
               ? "You're watching invisibly, so you can't change the room. Join visibly to change its settings."
-              : "Only the room's host can change the title, the ready check, the next-episode card, skip intro, SponsorBlock and the room password."}
+              : "Only the room's host can change the title, the watch time, the ready check, the next-episode card, skip intro, SponsorBlock and the room password."}
           </p>
           <p className={styles.settingsNote}>
             Skip intro:{" "}
@@ -155,6 +156,7 @@ export const RoomSettingsModal = ({
               ? `skips ${describeSponsorCategories(state.roomSettings.sponsorBlock)}`
               : "off"}
           </p>
+          <ScheduleSummary room={room} roomId={roomId} />
         </div>
       )}
 
@@ -238,6 +240,7 @@ const RoomWideSettings = ({ room, roomId }: { room: Room; roomId: string }) => {
           }
         }}
       />
+      <ScheduleSetting room={room} roomId={roomId} />
       <Switch
         labelPosition="left"
         classNames={{ root: styles.switchRow, body: styles.switchBody }}

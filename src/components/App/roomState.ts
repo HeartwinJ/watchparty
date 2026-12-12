@@ -162,6 +162,8 @@ export interface RoomState {
   playerNotice: { text: string; at: number } | null;
   /** Room-wide settings (REC:roomSettings), the default until the server sends them */
   roomSettings: RoomSettings;
+  /** The scheduled watch session (REC:schedule), null = none */
+  schedule: RoomSchedule | null;
   /** REC:roomAccess: whether the room password is on, and (host only) the password. Null until it arrives. */
   roomAccess: RoomAccessInfo | null;
   /** REC:roomHost: whether we're the host / may use the room controls. Null until it arrives (= no controls). */
@@ -279,6 +281,7 @@ export function createInitialRoomState(): RoomState {
     subtitleScope: "everyone",
     playerNotice: null,
     roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+    schedule: null,
     subtitleSyncJob: null,
     subtitleSyncRemote: null,
     subtitleSyncOutcome: null,

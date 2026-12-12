@@ -51,6 +51,7 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:sponsorSkip": true,
   signalSS: true,
   "REC:roomSettings": true,
+  "REC:schedule": true,
   "REC:readyCheck": true,
   "REC:roomAccess": true,
   "REC:roomHost": true,

@@ -285,6 +285,20 @@ export function authView(state: AuthState, roomId: string | null): AuthView {
 export interface RoomInfo {
   title: string;
   passwordRequired: boolean;
+  /** When the room plans to watch (public, like the title) */
+  schedule?: RoomSchedule | null;
+}
+
+/** A schedule from the server, or null when it's missing or malformed */
+export function parseSchedule(raw: unknown): RoomSchedule | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const { at, note } = raw as { at?: unknown; note?: unknown };
+  if (typeof at !== "number" || !Number.isFinite(at)) {
+    return null;
+  }
+  return typeof note === "string" && note ? { at, note } : { at };
 }
 
 /** GET /rooms/:roomId/info: the join screen's heading. Null for an unknown room; throws on other errors. */
@@ -304,6 +318,7 @@ export async function fetchRoomInfo(roomId: string): Promise<RoomInfo | null> {
   return {
     title: typeof data?.title === "string" ? data.title : "",
     passwordRequired: Boolean(data?.passwordRequired),
+    schedule: parseSchedule(data?.schedule),
   };
 }
 
