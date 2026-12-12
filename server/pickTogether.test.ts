@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cardGenres,
+  isCatalogTitle,
   jitter,
   parsePickCommand,
   PICK_LIMITS,
@@ -76,6 +77,40 @@ function swipeAll(
   }
   return outcomes;
 }
+
+describe("isCatalogTitle", () => {
+  it("catalog titles and saved titles open the picker; room items and saved links don't", () => {
+    const card = (c: Partial<PickCard>): PickCard => ({
+      id: "tt1",
+      source: "catalog",
+      type: "movie",
+      movie: true,
+      name: "X",
+      year: null,
+      poster: null,
+      description: null,
+      genres: [],
+      rating: null,
+      runtime: null,
+      note: null,
+      ...c,
+    });
+    expect(isCatalogTitle(card({}))).toBe(true);
+    expect(isCatalogTitle(card({ source: "watchlist" }))).toBe(true);
+    expect(
+      isCatalogTitle(card({ source: "watchlist", id: "watch:a", type: null })),
+    ).toBe(false);
+    expect(
+      isCatalogTitle(
+        card({ source: "watchlist", id: "watch:a", type: "movie" }),
+      ),
+    ).toBe(false);
+    expect(isCatalogTitle(card({ source: "queue", id: "queue:1" }))).toBe(
+      false,
+    );
+    expect(isCatalogTitle(card({ type: null }))).toBe(false);
+  });
+});
 
 describe("parsePickCommand", () => {
   it("accepts valid commands", () => {
@@ -197,6 +232,7 @@ describe("ranking", () => {
     expect(score(taste, horror)).toBe(-3);
 
     expect(score(base, item("q", { source: "queue" }, 0))).toBe(3);
+    expect(score(base, item("w", { source: "watchlist" }, 0))).toBe(3);
     expect(score(base, item("r", { source: "continue" }, 0))).toBe(2.5);
     expect(score(base, item("top", {}, 1))).toBe(2);
     expect(score(base, item("great", { rating: 10 }, 0))).toBeCloseTo(1.4);

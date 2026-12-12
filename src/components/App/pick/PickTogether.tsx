@@ -14,7 +14,8 @@ import {
   timeLeft,
 } from "./logic";
 import { Deck } from "./Deck";
-import { MatchReveal, Shortlist } from "./Outcome";
+import { MatchReveal, Shortlist, type SaveForLater } from "./Outcome";
+import { savedItemFor } from "../watchlist/logic";
 import styles from "./Pick.module.css";
 
 const PHONE_QUERY = "(max-width: 768px)";
@@ -183,6 +184,18 @@ function StatusLine({ session }: { session: PickSessionInfo }) {
  */
 export function PickTogether({ room }: { room: Room }) {
   const { state, clientId, pick } = room;
+  // Watch later on the reveal and the shortlist (catalog titles only)
+  const later: SaveForLater = {
+    isSaved: (catalogId) => Boolean(savedItemFor(state.watchlist, catalogId)),
+    toggle: (title) => {
+      const saved = savedItemFor(room.store.get().watchlist, title.catalogId);
+      room.cmd.watchlist(
+        saved
+          ? { action: "remove", id: saved.id }
+          : { action: "add", item: title },
+      );
+    },
+  };
   const isPhone = useMediaQuery(PHONE_QUERY, false, {
     getInitialValueInEffect: false,
   });
@@ -251,10 +264,18 @@ export function PickTogether({ room }: { room: Room }) {
         pick={pick}
         canAct={!state.ghost}
         nameOf={nameOf}
+        later={later}
       />
     );
   } else if (session.status === "shortlist") {
-    content = <Shortlist state={session} pick={pick} canAct={!state.ghost} />;
+    content = (
+      <Shortlist
+        state={session}
+        pick={pick}
+        canAct={!state.ghost}
+        later={later}
+      />
+    );
   }
 
   // Not while invited or picking genres (that step has its own "Not now")

@@ -54,6 +54,9 @@ export function describeChatCommand(
     }
     case "playlistAdd":
       return `added ${mediaName(msg)} to the queue`;
+    case "watchlistAdd":
+      // msg is the saved title (never a URL)
+      return `saved ${msg} for later`;
     case "seek":
       return `jumped to ${formatTimestamp(msg)}`;
     case "play":

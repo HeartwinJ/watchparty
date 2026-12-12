@@ -14,6 +14,8 @@ Rooms with no users and 8h of idle time are unloaded from memory and reloaded fr
 
 New room fields must be added to `serialize`/`deserialize` in `server/room.ts` or they'll be lost.
 
+The room's Watch later list is part of the room's JSON (`watchlist`: up to 100 items, see [protocol.md](protocol.md#watch-later-serverroomwatchlistts-serverwatchlistts)); saved links keep their URL there, server-side only, like the queue. No table of its own: it's deleted with the room.
+
 ## Usage
 
 **Usage** (`usage.ts` write side, `usageReports.ts` read side; tables in the Data section): `usageFor(db)` is the one `UsageTracker` per database (creating it closes sessions a crash left open, at their last flush). Each Room calls it from a few lines: `join` on connection (never for `socket.data.ghost === true`; reads `socket.data.userId`/`guestId`), `rename` on `CMD:name`, `leave` on disconnect, `tick(roomId, playing)` from the 1 s timer (adds the elapsed time to everyone in a playing room, gaps over 5 s don't count), `play` in `cmdHost` (who chose it from `socket.data.userId`, null for automatic changes and ghosts; title via `describePlay` = `describeHistoryItem`, YouTube titles looked up later, never the URL), `metaAttached` on `CMD:videoMeta` (retitles the current play) and `closeRoom` in `destroy()`. Watched time, names and daily peaks stay in memory and are written in one transaction by `flush()` (every 60 s from the ticks, before every admin report, at shutdown): no per-second writes. Deleting a room or an account keeps its usage (reported as deleted). `pruneUsage` (daily) deletes closed sessions, plays and day rows older than `USAGE_RETENTION_DAYS`.

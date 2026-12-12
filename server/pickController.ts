@@ -1,6 +1,6 @@
 /**
  * Runs a room's Pick together session (pickTogether.ts): CMD:pick, building the shared pool (catalogs, the room's
- * queue and half-watched history), dealing each person's private deck (REC:pickDeck to them only), taste, the match
+ * queue, Watch later list and half-watched history), dealing each person's private deck (REC:pickDeck to them only), taste, the match
  * and how to play it. The Room provides the side effects (PickDeps). In memory only: a restart ends the session.
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -16,6 +16,7 @@ import { nowPlayingTitle } from "./nowPlaying.ts";
 import {
   PICK_LIMITS,
   PickSession,
+  isCatalogTitle,
   parsePickCommand,
   type PoolItem,
   type TasteProfile,
@@ -28,6 +29,7 @@ import {
   safeUrlName,
   type HistoryEntry,
 } from "./utils/history.ts";
+import type { StoredWatchlistItem } from "./watchlist.ts";
 
 /** Titles per catalog list when the session starts, and per genre a person picks */
 const INITIAL_PER_TYPE = 20;
@@ -58,8 +60,12 @@ export interface PickDeps {
   queue: () => PlaylistVideo[];
   /** This room's history, newest first (server-only: has URLs) */
   history: () => HistoryEntry[];
+  /** The room's Watch later list (server-only: links have URLs) */
+  watchlist: () => StoredWatchlistItem[];
   /** Plays a queue item (and takes it out of the queue); false when it isn't there anymore */
   playQueueItem: (url: string, by: string) => boolean;
+  /** Plays a Watch later link (and takes it off the list); false when it isn't there anymore */
+  playWatchlistItem: (id: string, by: string) => boolean;
   playHistoryItem: (entry: HistoryEntry, by: string) => void;
   /**
    * These accounts' progress in a series, across every room they watched it in (utils/seriesProgress.ts). Optional:
@@ -81,7 +87,7 @@ export interface PickDeps {
 const hashUrl = (url: string) =>
   createHash("sha1").update(url).digest("hex").slice(0, 16);
 
-const baseOf = (meta: VideoMeta | null | undefined): string | null => {
+export const baseOf = (meta: VideoMeta | null | undefined): string | null => {
   if (!meta || typeof meta.id !== "string") {
     return null;
   }
@@ -191,9 +197,34 @@ export function continuePoolItems(history: HistoryEntry[]): PoolItem[] {
   return items;
 }
 
+/**
+ * The room's Watch later list as pool items: titles keep their addon id (they play like catalog titles), links get
+ * an opaque "watch:…" id (the server hosts them, their URLs stay here)
+ */
+export function watchlistPoolItems(items: StoredWatchlistItem[]): PoolItem[] {
+  return items.map((w) => ({
+    card: {
+      id: w.kind === "title" && w.catalogId ? w.catalogId : `watch:${w.id}`,
+      source: "watchlist",
+      type: w.kind === "title" ? w.type : null,
+      movie: w.kind !== "title" || w.type === "movie",
+      name: w.title,
+      year: w.year,
+      poster: w.poster,
+      description: null,
+      genres: [],
+      rating: null,
+      runtime: null,
+      note: "On Watch later",
+    },
+    rank: 0.5,
+    catalogId: w.kind === "title" ? w.catalogId : null,
+  }));
+}
+
 /** The VideoMeta the source picker opens on for a catalog title (+ episode for a series) */
 export function pickVideoMeta(
-  card: PickCard,
+  card: Pick<PickCard, "id" | "type" | "name" | "poster">,
   episode: Episode | null,
   imdbId: string | null,
 ): VideoMeta {
@@ -211,6 +242,39 @@ export function pickVideoMeta(
   };
 }
 
+/**
+ * Where a series starts for the room: the episode it's in the middle of, the one after the last it finished, else
+ * the first episode (S1E1, specials last). Null without a catalog or when the title has no episodes.
+ */
+export async function seriesStartMeta(
+  card: Pick<PickCard, "id" | "type" | "name" | "poster">,
+  catalog: Catalog | null,
+  watchedList: {
+    meta: VideoMeta | null;
+    updatedAt: number;
+    finished: boolean;
+  }[],
+): Promise<VideoMeta | null> {
+  if (!catalog || !card.type) {
+    return null;
+  }
+  const watched = furthestEpisode(watchedList);
+  if (watched?.meta) {
+    if (!watched.finished) {
+      return { ...watched.meta, bingeGroup: null };
+    }
+    const next = await catalog.nextEpisode(card.type, watched.meta.id);
+    if (next) {
+      return pickVideoMeta(card, next, watched.meta.imdbId);
+    }
+  }
+  const meta = await catalog.meta(card.type, card.id);
+  const first =
+    meta.seasons.find((x) => x.season > 0 && x.episodes.length) ??
+    meta.seasons.find((x) => x.episodes.length);
+  return first ? pickVideoMeta(card, first.episodes[0], meta.imdbId) : null;
+}
+
 const canonicalGenre = (g: string) =>
   PICK_GENRES.find((x) => x.toLowerCase() === g.toLowerCase());
 
@@ -220,8 +284,11 @@ export class PickController {
   private limiter = createWindowLimiter(PICK_LIMITS.commandsPer10s, 10_000);
   /** Catalog lists already fetched for this session ("movie:Comedy") */
   private fetched = new Set<string>();
-  /** Card id → the queue URL / history entry (never sent to clients) */
-  private roomItems = new Map<string, { url: string; entry?: HistoryEntry }>();
+  /** Card id → the queue URL / history entry / Watch later link (never sent to clients) */
+  private roomItems = new Map<
+    string,
+    { url: string; entry?: HistoryEntry; watchlistId?: string }
+  >();
   /** clientId → account of the people who started or joined the session (series progress); guests aren't in it */
   private accounts = new Map<string, string>();
   private lastEnded: PickState = { status: "none" };
@@ -361,7 +428,14 @@ export class PickController {
       const entry = history.find((e) => `continue:${e.id}` === item.card.id)!;
       this.roomItems.set(item.card.id, { url: entry.url, entry });
     }
-    s.addItems([...queue, ...cont]);
+    const saved = this.deps.watchlist();
+    const later = watchlistPoolItems(saved);
+    saved.forEach((w) => {
+      if (w.url) {
+        this.roomItems.set(`watch:${w.id}`, { url: w.url, watchlistId: w.id });
+      }
+    });
+    s.addItems([...queue, ...later, ...cont]);
     s.join(actor.clientId);
     this.loadTaste(s, actor);
     for (const type of types) {
@@ -462,7 +536,7 @@ export class PickController {
       msg: JSON.stringify({ title: item.card.name, via: result.result.via }),
     });
     this.broadcast();
-    if (item.card.source === "catalog") {
+    if (isCatalogTitle(item.card)) {
       void this.resolvePlay(s, item);
     }
   }
@@ -491,11 +565,7 @@ export class PickController {
     }
   }
 
-  private async seriesStart(card: PickCard): Promise<VideoMeta | null> {
-    const catalog = this.deps.catalog();
-    if (!catalog || !card.type) {
-      return null;
-    }
+  private seriesStart(card: PickCard): Promise<VideoMeta | null> {
     const s = this.session;
     const userIds = s
       ? s
@@ -503,7 +573,7 @@ export class PickController {
           .map((id) => this.accounts.get(id))
           .filter((id): id is string => Boolean(id))
       : [];
-    const watched = furthestEpisode([
+    return seriesStartMeta(card, this.deps.catalog(), [
       ...this.deps
         .history()
         .filter((e) => e.meta && baseOf(e.meta) === card.id),
@@ -512,23 +582,9 @@ export class PickController {
         ? (this.deps.seriesProgress?.(userIds, "meta:" + card.id) ?? [])
         : []),
     ]);
-    if (watched?.meta) {
-      if (!watched.finished) {
-        return { ...watched.meta, bingeGroup: null };
-      }
-      const next = await catalog.nextEpisode(card.type, watched.meta.id);
-      if (next) {
-        return pickVideoMeta(card, next, watched.meta.imdbId);
-      }
-    }
-    const meta = await catalog.meta(card.type, card.id);
-    const first =
-      meta.seasons.find((x) => x.season > 0 && x.episodes.length) ??
-      meta.seasons.find((x) => x.episodes.length);
-    return first ? pickVideoMeta(card, first.episodes[0], meta.imdbId) : null;
   }
 
-  /** "Play now" for a picked queue/history item: the server hosts it (the client never had its URL) */
+  /** "Play now" for a picked queue/history item or Watch later link: the server hosts it (the client never had its URL) */
   private play(actor: PickActor) {
     const s = this.session!;
     const item = s.status === "matched" ? s.picked : null;
@@ -538,6 +594,10 @@ export class PickController {
     }
     if (room.entry) {
       this.deps.playHistoryItem(room.entry, actor.clientId);
+    } else if (room.watchlistId) {
+      if (!this.deps.playWatchlistItem(room.watchlistId, actor.clientId)) {
+        actor.reply("That video isn't on the Watch later list anymore.");
+      }
     } else if (!this.deps.playQueueItem(room.url, actor.clientId)) {
       actor.reply("That video isn't in the queue anymore.");
     }

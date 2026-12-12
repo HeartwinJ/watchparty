@@ -585,3 +585,55 @@ describe("PickerPalette: more empty-state and result rows", () => {
     );
   });
 });
+
+describe("PickerPalette: Watch later", () => {
+  const watchLater = (saved: string[] = []) => ({
+    isSaved: vi.fn((id: string) => saved.includes(id)),
+    toggle: vi.fn(),
+    addLink: vi.fn(),
+  });
+
+  it("a title view saves the title, and shows when it's saved already", async () => {
+    const later = watchLater();
+    renderPalette(makeActions({ watchLater: later }), vi.fn(), {
+      kind: "title",
+      title: show,
+    });
+    await screen.findByText("Pilot");
+    fireEvent.click(
+      screen.getByRole("button", { name: `Save ${show.name} for later` }),
+    );
+    expect(later.toggle).toHaveBeenCalledWith(show);
+    cleanup();
+    renderPalette(makeActions({ watchLater: watchLater([show.id]) }), vi.fn(), {
+      kind: "title",
+      title: show,
+    });
+    const on = await screen.findByRole("button", {
+      name: `Remove ${show.name} from Watch later`,
+    });
+    expect(on.getAttribute("aria-pressed")).toBe("true");
+    expect(on.textContent).toContain("On Watch later");
+  });
+
+  it("a pasted link can be saved for later", async () => {
+    const later = watchLater();
+    const { input, onClose } = renderPalette(
+      makeActions({ watchLater: later }),
+    );
+    type(input, "https://cdn.example.com/x/movie.mp4");
+    await screen.findByTestId("link-badge");
+    fireEvent.click(screen.getByRole("button", { name: "Watch later" }));
+    expect(later.addLink).toHaveBeenCalledWith(
+      "https://cdn.example.com/x/movie.mp4",
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("without the list there's no Watch later button", async () => {
+    const { input } = renderPalette();
+    type(input, "https://cdn.example.com/x/movie.mp4");
+    await screen.findByTestId("link-badge");
+    expect(screen.queryByRole("button", { name: "Watch later" })).toBeNull();
+  });
+});

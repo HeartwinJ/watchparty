@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo } from "react";
+import type { TitleRef } from "../../../api/addons";
 
 /**
  * Room-level UI state shared by the redesigned views (shell, player, source picker).
@@ -11,7 +12,9 @@ export type PickerTarget =
   /** The search results for a query (e.g. typed on Home) */
   | { kind: "search"; query: string }
   /** The stream list of a title/episode, e.g. "Pick another" for the room's current video */
-  | { kind: "streams"; videoMeta: VideoMeta };
+  | { kind: "streams"; videoMeta: VideoMeta }
+  /** A title's view (movie: its streams; series: seasons and episodes), e.g. a saved Watch later title */
+  | { kind: "title"; title: TitleRef };
 
 export type PickerMode = "play" | "queue";
 export interface OpenPickerOptions {
@@ -29,8 +32,8 @@ export interface RoomUi {
   /** "queue" while opened with openPicker({mode: "queue"}) */
   pickerMode: PickerMode;
   closePicker: () => void;
-  /** Opens the picker at a specific place */
-  openPickerAt: (target: PickerTarget) => void;
+  /** Opens the picker at a specific place (`{mode: "queue"}`: its buttons add to the queue) */
+  openPickerAt: (target: PickerTarget, opts?: OpenPickerOptions) => void;
   /** Set by openPickerAt until the picker closes or is opened plainly */
   pickerTarget: PickerTarget | null;
   /** Desktop sidebar (Chat / Queue / History / People) */
@@ -117,11 +120,14 @@ export function RoomUiProvider({ children }: { children: React.ReactNode }) {
     setPickerTarget(null);
     setPickerMode("play");
   }, []);
-  const openPickerAt = useCallback((target: PickerTarget) => {
-    setPickerTarget(target);
-    setPickerMode("play");
-    setPickerOpen(true);
-  }, []);
+  const openPickerAt = useCallback(
+    (target: PickerTarget, opts?: OpenPickerOptions) => {
+      setPickerTarget(target);
+      setPickerMode(opts?.mode === "queue" ? "queue" : "play");
+      setPickerOpen(true);
+    },
+    [],
+  );
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 

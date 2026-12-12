@@ -52,6 +52,10 @@ export interface RoomState {
   playlist: PlaylistVideo[];
   /** The History tab's list (REC:history), null until the tab first asks for it */
   history: RoomHistoryItem[] | null;
+  /** The room's Watch later list (REC:watchlist) */
+  watchlist: WatchlistItem[];
+  /** The latest REC:watchlistOpen (where a saved title starts) + when it arrived */
+  watchlistOpen: (WatchlistOpen & { at: number }) | null;
   // Chat
   chat: ChatMessage[];
   /** Changes when the chat should scroll to the bottom (if the user is near it) */
@@ -223,6 +227,8 @@ export function createInitialRoomState(): RoomState {
     pictureMap: {},
     playlist: [],
     history: null,
+    watchlist: [],
+    watchlistOpen: null,
     chat: [],
     scrollTimestamp: 0,
     unreadCount: 0,

@@ -21,6 +21,14 @@ export interface PickerActions {
   sharing: "none" | "me" | "other";
   /** The room's current AIOStreams video, to mark "playing now" and prefer the same release */
   currentMeta: VideoMeta | null;
+  /** The room's Watch later list (absent in views that can't save: tests, ghosts) */
+  watchLater?: {
+    /** Whether this title (base addon id) is on the list */
+    isSaved: (catalogId: string) => boolean;
+    /** Saves the title, or takes it off the list */
+    toggle: (title: TitleRef) => void;
+    addLink: (url: string) => void;
+  };
 }
 
 /** One level of the drill-down. The root level shows the empty state, a pasted link or search results. */

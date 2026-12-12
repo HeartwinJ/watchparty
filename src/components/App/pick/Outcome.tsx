@@ -1,11 +1,67 @@
 import { useEffect, useState } from "react";
-import { Button } from "@mantine/core";
-import { IconPlayerPlay } from "@tabler/icons-react";
+import { ActionIcon, Button } from "@mantine/core";
+import {
+  IconBookmark,
+  IconBookmarkFilled,
+  IconPlayerPlay,
+} from "@tabler/icons-react";
 import { isAddonsConfigured, probeAddonsStatus } from "../../../api/addons";
 import { useRoomUi } from "../ui/RoomUi";
 import type { PickTogetherApi } from "./usePickTogether";
 import { cardFacts, countsText } from "./logic";
 import { Poster } from "./Deck";
+import { titleInputFromCard } from "../watchlist/logic";
+import { WatchLaterButton } from "../watchlist/WatchLaterButton";
+
+/** Saving a picked title to the room's Watch later list */
+export interface SaveForLater {
+  isSaved: (catalogId: string) => boolean;
+  toggle: (title: WatchlistTitleInput) => void;
+}
+
+/** The shortlist's compact toggle */
+function SaveIcon({ card, later }: { card: PickCard; later: SaveForLater }) {
+  const title = titleInputFromCard(card)!;
+  const saved = later.isSaved(title.catalogId);
+  return (
+    <ActionIcon
+      variant={saved ? "light" : "subtle"}
+      color={saved ? undefined : "gray"}
+      size="lg"
+      aria-pressed={saved}
+      aria-label={
+        saved
+          ? `Remove ${card.name} from Watch later`
+          : `Save ${card.name} for later`
+      }
+      title={saved ? "On Watch later" : "Watch later"}
+      onClick={() => later.toggle(title)}
+    >
+      {saved ? <IconBookmarkFilled size={18} /> : <IconBookmark size={18} />}
+    </ActionIcon>
+  );
+}
+
+/** "Watch later" for a catalog title (not for the room's own queue/history items or saved links) */
+function SaveButton({
+  card,
+  later,
+}: {
+  card: PickCard;
+  later: SaveForLater | undefined;
+}) {
+  const title = titleInputFromCard(card);
+  if (!later || !title) {
+    return null;
+  }
+  return (
+    <WatchLaterButton
+      saved={later.isSaved(title.catalogId)}
+      onToggle={() => later.toggle(title)}
+      name={card.name}
+    />
+  );
+}
 import styles from "./Pick.module.css";
 
 function Overlap({ value }: { value: number | null }) {
@@ -36,11 +92,13 @@ export function MatchReveal({
   pick,
   canAct,
   nameOf,
+  later,
 }: {
   state: Extract<PickState, { status: "matched" }>;
   pick: PickTogetherApi;
   canAct: boolean;
   nameOf: (actor: PlaybackActor | null) => string;
+  later?: SaveForLater;
 }) {
   const ui = useRoomUi();
   const streamsOk = useStreamsConfigured();
@@ -85,6 +143,7 @@ export function MatchReveal({
       <div className={styles.facts}>{cardFacts(card).join(" · ")}</div>
       {episode && <div className={styles.facts}>{episode}</div>}
       <Overlap value={state.overlap} />
+      {canAct && <SaveButton card={card} later={later} />}
       {needLink && (
         <div className={styles.notice} role="status">
           This server can't look up streams for titles (AIOStreams isn't set
@@ -120,10 +179,12 @@ export function Shortlist({
   state,
   pick,
   canAct,
+  later,
 }: {
   state: Extract<PickState, { status: "shortlist" }>;
   pick: PickTogetherApi;
   canAct: boolean;
+  later?: SaveForLater;
 }) {
   return (
     <div className={styles.body} data-testid="pick-shortlist">
@@ -142,6 +203,9 @@ export function Shortlist({
                 </span>
                 <span className={styles.counts}>{countsText(item)}</span>
               </div>
+              {canAct && later && titleInputFromCard(item.card) && (
+                <SaveIcon card={item.card} later={later} />
+              )}
               {canAct && (
                 <Button
                   size="compact-md"

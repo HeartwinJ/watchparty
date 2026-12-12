@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActionIcon, Button, Menu } from "@mantine/core";
+import { ActionIcon, Button, Menu, SegmentedControl } from "@mantine/core";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -9,18 +9,28 @@ import {
   IconPlayerPlayFilled,
   IconPlayerTrackNext,
   IconPlus,
+  IconSearch,
   IconX,
 } from "@tabler/icons-react";
 import { decodeEntities, formatTimestamp } from "../../../utils/utils";
 import type { Room } from "../hooks/useRoom";
 import { useRoomUi } from "../ui/RoomUi";
 import { mediaKindLabel, shortMediaTitle } from "./roomInfo";
+import { useWatchLater } from "../watchlist/useWatchLater";
+import { WatchLaterList } from "../watchlist/WatchLaterList";
 import styles from "./Shell.module.css";
 
-/** Now playing + the room's playlist ("Up next"), with reorder, remove and play now/next. */
+type QueueView = "next" | "later";
+
+/**
+ * Two views: "Up next" (now playing + the room's playlist, with reorder, remove and play now/next) and "Watch later"
+ * (the room's saved titles, watchlist/).
+ */
 export const QueuePanel = ({ room }: { room: Room }) => {
   const { state, playlist: api } = room;
   const ui = useRoomUi();
+  const later = useWatchLater(room);
+  const [view, setView] = useState<QueueView>("next");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const items = state.playlist;
@@ -39,8 +49,57 @@ export const QueuePanel = ({ room }: { room: Room }) => {
     setOverIndex(null);
   };
 
+  const views = (
+    <div className={styles.queueViews}>
+      <SegmentedControl
+        fullWidth
+        size="xs"
+        aria-label="Queue view"
+        value={view}
+        onChange={(v) => setView(v as QueueView)}
+        data={[
+          {
+            value: "next",
+            label: items.length ? `Up next · ${items.length}` : "Up next",
+          },
+          {
+            value: "later",
+            label: later.items.length
+              ? `Watch later · ${later.items.length}`
+              : "Watch later",
+          },
+        ]}
+      />
+    </div>
+  );
+
+  if (view === "later") {
+    return (
+      <div className={styles.panelBody}>
+        {views}
+        <div className={styles.scroll}>
+          <div className={styles.sectionLabel}>Watch later</div>
+          <WatchLaterList room={room} later={later} />
+        </div>
+        {!readOnly && (
+          <div className={styles.panelFoot}>
+            <Button
+              variant="default"
+              fullWidth
+              leftSection={<IconSearch size={16} />}
+              onClick={() => ui.openPicker()}
+            >
+              Find something to save
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={styles.panelBody}>
+      {views}
       <div className={styles.scroll}>
         {state.roomMedia && (
           <>

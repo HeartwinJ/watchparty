@@ -444,6 +444,54 @@ describe("outcomes", () => {
     expect(screen.getByTestId("probe").textContent).toBe("null");
   });
 
+  it("a matched catalog title can be saved for later (or taken off the list)", () => {
+    const room = matchedRoom({
+      play: { kind: "streams", meta: null, resolving: false },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save Heat for later" }),
+    );
+    expect(room.cmd.watchlist).toHaveBeenCalledWith({
+      action: "add",
+      item: {
+        type: "movie",
+        catalogId: "tt1",
+        title: "Heat",
+        year: 1995,
+        poster: "https://img.example.com/heat.jpg",
+      },
+    });
+    cleanup();
+    const saved: WatchlistItem = {
+      id: "w1",
+      kind: "title",
+      type: "movie",
+      catalogId: "tt1",
+      title: "Heat",
+      year: 1995,
+      poster: null,
+      addedBy: { id: "x" },
+      addedAt: 1,
+    };
+    const again = matchedRoom(
+      { play: { kind: "streams", meta: null, resolving: false } },
+      { watchlist: [saved] },
+    );
+    const on = screen.getByRole("button", {
+      name: "Remove Heat from Watch later",
+    });
+    expect(on.textContent).toContain("On Watch later");
+    fireEvent.click(on);
+    expect(again.cmd.watchlist).toHaveBeenCalledWith({
+      action: "remove",
+      id: "w1",
+    });
+    cleanup();
+    // Room items (queue, history, saved links) have nothing to save
+    matchedRoom({ card: card({ id: "queue:1", source: "queue", type: null }) });
+    expect(screen.queryByRole("button", { name: /for later/ })).toBeNull();
+  });
+
   it("waits while the episode is looked up", () => {
     const room = matchedRoom({
       play: { kind: "streams", meta: null, resolving: true },
@@ -471,6 +519,13 @@ describe("outcomes", () => {
     expect(screen.queryByText(/overlapped/)).toBe(null);
     fireEvent.click(screen.getByRole("button", { name: "Pick Ronin" }));
     expect(room.pick.choose).toHaveBeenCalledWith("tt2");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save Ronin for later" }),
+    );
+    expect(room.cmd.watchlist).toHaveBeenCalledWith({
+      action: "add",
+      item: expect.objectContaining({ catalogId: "tt2", title: "Ronin" }),
+    });
     fireEvent.click(screen.getByRole("button", { name: "End Pick together" }));
     expect(room.pick.end).toHaveBeenCalled();
     cleanup();

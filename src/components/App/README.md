@@ -68,7 +68,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   connecting; `connect` resets `state.ghost` to false) sets `state.ghost`. The page is then view only: `cmd` drops
   every command but `CMD:askHost` (`GHOST_ALLOWED_COMMANDS`), the `player.room*` actions do nothing (a YouTube click is
   undone), and the UI hides what acts for the room: chat input, replies and reactions (`Chat readOnly`), quick chat,
-  queue edits and "Add to queue", the picker (trigger, `/`, phone "Change", "Play something"), Stop video, Delete room,
+  queue and Watch later edits and "Add to queue", the picker (trigger, `/`, phone "Change", "Play something"), Stop video, Delete room,
   play/pause, seek bar, ±10 s, speed and loop, subtitle picks other than the room's and embedded tracks (Search, File,
   URL, auto tracks), the auto-sync wand and the Everyone/Just me switch (timing changes are local, `useSubtitles`
   `justMe`), the ready-check pill, the next-episode card, the skip-intro notice, the call (top bar button, tiles;
@@ -107,7 +107,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `ui/toast.tsx`                            | `toast(message, {tone, action})`                                                                                        |
 | `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                     |
 | `shell/SidePanels.tsx`                    | Chat / Queue / History / People tabs (shared by the sidebar and the bottom sheet), unread badge                         |
-| `shell/QueuePanel.tsx`                    | Now playing + playlist: drag to reorder, play now/next, move, remove, empty state                                       |
+| `shell/QueuePanel.tsx`                    | Two views (Up next / Watch later). Up next: now playing + playlist: drag to reorder, play now/next, move, remove        |
+| `watchlist/`                              | Watch later: `WatchLaterList` (the Queue tab's second view), `useWatchLater`, `WatchLaterButton`, pure `logic.ts`       |
 | `shell/HistoryPanel.tsx`                  | The room's watch history: poster, episode, progress bar or Watched, when; Resume/Play, Add to queue, remove (host)      |
 | `shell/historyList.ts`                    | History rows' status line ("12 min left · 2 h ago", "Watched · Yesterday") and Play label (pure, tested)                |
 | `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, host: crown, Make host, moderation, removal     |
@@ -189,7 +190,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   (auto subtitles, `useAutoSubtitles`) from `/addon/subtitles` while `state.videoMeta` is set.
 - `useRoomUi()`: `openPicker(opts?)` (`{mode: "queue"}` makes Enter/primary buttons add to the queue; a click event
   is ignored, so `onClick={ui.openPicker}` is fine), `openPickerAt({kind: "search", query} | {kind: "streams",
-videoMeta})` ("Pick another"), `pickerTarget`, `pickerMode`.
+videoMeta} | {kind: "title", title}, {mode}?)` ("Pick another", Watch later), `pickerTarget`, `pickerMode`.
 - `PickerPalette.tsx` is the testable view (props: `actions: PickerActions`, `target`, `mode`). `SourcePicker.tsx`
   maps the actions onto the room (`usePickerActions`): links use `cmd.setMedia` / `playlist.add` like the old toolbar,
   share actions open the existing `ScreenShareModal` / `FileShareModal` via `store.set`.
@@ -207,6 +208,29 @@ videoMeta})` ("Pick another"), `pickerTarget`, `pickerMode`.
   the URL fragment, so `getMediaDisplayName`/`shortMediaTitle` show it and never the credential-bearing URL) and sends
   `cmd.setVideoMeta(url, meta)`. Queue items carry `{name, img, meta}` and restore the meta when played. Recent
   sources (`wp-recent-sources`) store AIOStreams picks as title/episode, never the playback URL.
+
+## Watch later (`watchlist/`)
+
+- The room's list of titles to watch some day (server: `server/watchlist.ts`, see `docs/protocol.md`). `state.watchlist`
+  is the latest `REC:watchlist` (never a URL: saved links keep theirs on the server). Change it with
+  `room.cmd.watchlist(cmd)` (`WatchlistCommand`).
+- **Queue tab**: a `SegmentedControl` switches between **Up next** (the queue, as before) and **Watch later**
+  (`WatchLaterList`, with counts in the labels). A row is a button: a saved link plays for the room (`{action: "play"}`),
+  a saved title opens the source picker on its streams. The ⋯ menu has Find streams / Play now, Add to queue, Move
+  up/down and Remove (× too). The footer's "Find something to save" opens the picker. View only for ghosts.
+- **Opening a saved title** (`useWatchLater.use(item, mode)`): sends `{action: "open", id}` and waits for
+  `REC:watchlistOpen` (`state.watchlistOpen`): `meta` opens `openPickerAt({kind: "streams", videoMeta}, {mode})` (the
+  movie, or the room's next unwatched episode of a series), null (or no answer within `OPEN_TIMEOUT_MS`) opens the
+  title's view (`openPickerAt({kind: "title", title})`). "Add to queue" does the same in queue mode, so the stream
+  goes to the queue. Without AIOStreams (`probeAddonsStatus()`) it says so in a toast and opens the picker to paste a
+  link. Saved links play or move to the queue on the server and leave the list.
+- **Saving**: `WatchLaterButton` ("Watch later" / "On Watch later", `aria-pressed`) in the picker's title header
+  (movies and series, `PickerActions.watchLater`, which `usePickerActions` builds from `state.watchlist`), on Pick
+  together's match reveal and (as a bookmark icon) on shortlist rows for catalog titles (`isCatalogCard`), and
+  "Watch later" next to Play now / Add to queue for a pasted link (`UrlView`; the picker closes with a toast). The
+  title buttons toggle: a saved title is taken off the list again.
+- `openPickerAt(target, {mode})` takes the picker mode now, and `PickerTarget` has `{kind: "title", title}`.
+- Chat line `watchlistAdd`: "saved Heat for later" (`player/formatChat.ts`).
 
 ## Auto-convert
 
@@ -656,7 +680,8 @@ Voice, plus an optional camera (see **Camera** below).
 - `Deck.tsx`: the top card over a hint of the next. Pointer drags move it (`swipeVote`: sideways ≥ max(80 px, ¼ of the
   card) = yes/no, down ≥ 110 px = seen it; a stamp shows the pending vote), the buttons and ←/→/↓ vote too (only from
   inside the dialog, never from a text field). The card flies off for `FLY_MS` before the vote is sent. Catalog shows
-  fetch `getMeta` for "2 seasons · 16 episodes"; films only on **More info** (full description and genres).
+  fetch `getMeta` for "2 seasons · 16 episodes"; films only on **More info** (full description and genres). Titles
+  from the room's Watch later list count as catalog titles too (`isCatalogCard`) and carry the note "On Watch later".
 - `Outcome.tsx`: the reveal and the shortlist. **Play now**: `{kind: "room"}` sends `CMD:pick {action: "play"}`;
   `{kind: "streams"}` closes the dialog and opens the source picker on `meta`'s streams
   (`openPickerAt({kind: "streams"})`, or a search for the title when `meta` is null), or, when `probeAddonsStatus()`

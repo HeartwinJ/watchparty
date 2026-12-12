@@ -41,6 +41,8 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   roster: true,
   chatinit: true,
   playlist: true,
+  "REC:watchlist": true,
+  "REC:watchlistOpen": true,
   "REC:videoMeta": true,
   "REC:playbackIssue": true,
   "REC:nextEpisode": true,

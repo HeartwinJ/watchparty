@@ -457,6 +457,10 @@ export function useRoom(roomId: string) {
       },
       chatinit: chat.onInit,
       playlist: (items) => store.set({ playlist: items }),
+      "REC:watchlist": (items) =>
+        store.set({ watchlist: Array.isArray(items) ? items : [] }),
+      "REC:watchlistOpen": (info) =>
+        store.set({ watchlistOpen: { ...info, at: Date.now() } }),
       "REC:videoMeta": (videoMeta) => {
         store.set({ videoMeta });
         subtitles.onVideoMeta();
