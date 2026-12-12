@@ -208,19 +208,31 @@ export function usePlayer(opts: {
     /** A ghost (GHOST_SPECTATE) only watches: the room* actions below do nothing */
     const isGhost = () => store.get().ghost;
 
-    const roomTogglePlay = () => {
+    /** Play for everyone (or, if the room is already playing and only this device stopped, just catch up) */
+    const roomPlay = () => {
       if (isPauseDisabled() || isGhost()) {
         return;
       }
+      if (store.get().roomPaused) {
+        cmd.play();
+      }
+      localPlay();
+    };
+
+    const roomPause = () => {
+      if (isPauseDisabled() || isGhost()) {
+        return;
+      }
+      cmd.pause();
+      localPause();
+    };
+
+    const roomTogglePlay = () => {
       if (current().shouldPlay()) {
-        // The room is already playing and only this device stopped (e.g. YouTube paused itself): just catch up
-        if (store.get().roomPaused) {
-          cmd.play();
-        }
-        localPlay();
+        // e.g. YouTube paused itself while the room plays: roomPlay only catches up
+        roomPlay();
       } else {
-        cmd.pause();
-        localPause();
+        roomPause();
       }
     };
 
@@ -532,6 +544,8 @@ export function usePlayer(opts: {
       },
       getContainer: () => containerRef.current,
       roomTogglePlay,
+      roomPlay,
+      roomPause,
       roomSeek,
       roomSeekBy,
       setWaiting,

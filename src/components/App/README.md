@@ -96,6 +96,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `PlayerMenu.tsx` (portal)           |
 | `player/SyncIndicator.tsx`                | Sync pill + popover (per-person drift, "Resync me"); `variant="mini"` in the control bar                                |
 | `player/SubtitleCues.tsx`                 | Renders the cues at the video's current time (`cuesAt`, not stale-prone `activeCues`) with the device's style           |
+| `hooks/useMediaSession.ts`                | Media Session API (media keys, lock screen); pure `logic/mediaSession.ts`: metadata, actions, position state            |
 | `player/PipView.tsx`, `useDocumentPip.ts` | Picture-in-picture window (video, cues, controls) and its lifecycle; `documentPip.ts`: detection, styles, keys, move    |
 | `player/ChatOverlay.tsx`, `QuickChat.tsx` | Chat bubbles over the video (8 s + 600 ms fade, max 4) and the `c` input (closes after 5 s empty)                       |
 | `player/ChatPanel.tsx`, `chatPanel.ts`    | The full chat over the video (fullscreen / sidebar collapsed), `useChatPanel`; pure: availability, width, unread        |
@@ -411,6 +412,23 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   (`SubtitleChoiceList.tsx`, grouping in `subtitleChoices.ts`: auto and embedded tracks with the same language name
   share a row, which folds its subtitles and is open while it holds the selected one); Search / File / URL are one
   row of buttons under the list.
+- **Media Session** (`hooks/useMediaSession.ts`, called by `App.tsx`; decisions in pure `logic/mediaSession.ts`): media
+  keys, headphone buttons, the lock screen / notification shade and the OS media overlay. Metadata (`sessionMetadata`):
+  the `videoMeta` title with `S02E04 · Episode title` as the artist line and its poster as artwork, else the readable
+  name (`shortMediaTitle`: `#wp-name=`, proxy display name, file name, `YouTube · id`; anything that still looks like a
+  URL becomes the kind label), "Screen share" / "Shared file" for shares; the album is the room's name. **Never a media
+  URL** (`noUrlLeak.test.tsx` checks it). Actions (`sessionActions`) go through the same player functions as the
+  on-screen controls: play/pause → `player.roomPlay`/`roomPause` (split out of `roomTogglePlay`; a screen share only
+  resumes this device), seekbackward/seekforward → `roomSeekBy(∓10)`, seekto → `roomSeek` (a `fastSeek` scrub seeks
+  locally and tells the room 400 ms after the last one), nexttrack → the next-episode card's Play now while it's offered,
+  else the queue's Play now on item 0 (`nextTrackKind`); only registered while that's possible. Seeking isn't offered
+  for shares or media without a duration; `previoustrack` is left unset (there's no "previous" in the room). Ghosts get
+  the metadata but no handlers. `playbackState` follows `roomPaused`; `setPositionState` (duration, position, rate) is
+  checked every second and re-sent only when the OS's extrapolation is off by > 1 s or the duration/rate/state changed
+  (`positionNeedsUpdate`); no finite duration (live, loading) clears it. Everything is feature-detected
+  (`setActionHandler` throws for unknown actions in some browsers) and cleared when nothing plays or the page leaves the
+  room. YouTube plays in a cross-origin iframe; we set the session anyway (untested on devices which one the browser
+  shows).
 - **Picture-in-picture with subtitles** (`player/documentPip.ts`, `useDocumentPip.ts`, `PipView.tsx`; the control
   bar's PiP button, hidden for YouTube). Where `window.documentPictureInPicture` exists (Chrome/Edge 116+, recent
   Firefox) the button opens a **Document PiP** window (`pipWindowSize`: 480 px wide at the video's aspect ratio, 16:9
