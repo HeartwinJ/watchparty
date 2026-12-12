@@ -772,6 +772,26 @@ describe("usePlayer YouTube iframe API", () => {
     expect(cmd.pause).not.toHaveBeenCalled();
   });
 
+  it("starts a video that ends up cued while the room plays (a queue advance), a few times per video", async () => {
+    const { events, set, ytPlayer } = loadYT();
+    act(() => events().onReady());
+    set({ roomMedia: YT, roomPaused: false, isAutoPlayable: true });
+    // YouTube finished cueing after our playVideo: cued again while the room plays
+    for (let i = 0; i < 6; i++) {
+      await act(async () => events().onStateChange({ data: 5, target: {} }));
+    }
+    await vi.waitFor(() => expect(ytPlayer.playVideo).toHaveBeenCalledTimes(4));
+    // The next video gets its own tries
+    set({ roomMedia: YT + "&t=1" });
+    await act(async () => events().onStateChange({ data: 5, target: {} }));
+    await vi.waitFor(() => expect(ytPlayer.playVideo).toHaveBeenCalledTimes(5));
+    // Never while the room is paused (a joiner waiting for a ready check)
+    set({ roomMedia: YT + "&t=2", roomPaused: true });
+    await act(async () => events().onStateChange({ data: 5, target: {} }));
+    await new Promise((r) => setTimeout(r, 250));
+    expect(ytPlayer.playVideo).toHaveBeenCalledTimes(5);
+  });
+
   it("lets a ghost keep following the room", async () => {
     const { events, set, ytPlayer } = loadYT();
     act(() => events().onReady());
