@@ -10,6 +10,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { getRoom, openDatabase, saveSubtitleTiming } from "./utils/db.ts";
 import { subtitleOffsetKey } from "./utils/subtitleOffset.ts";
 import { claimClientId, Room } from "./room.ts";
+import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
+import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
 
 const yt = vi.hoisted(() => ({ fetchYoutubeVideo: vi.fn() }));
 vi.mock("./utils/youtube.ts", async (orig) => ({
@@ -550,6 +552,100 @@ describe("queue", () => {
     alex.socket.emit("CMD:host", VIDEO);
     await barrier(alex.socket);
     expect(room.video).toBe(VIDEO);
+  });
+
+  describe("YouTube playlist links", () => {
+    const PL = "https://www.youtube.com/playlist?list=PLroad";
+    const yurl = (c: string) => `https://www.youtube.com/watch?v=${vid(c)}`;
+    beforeEach(() => {
+      setYoutubeClient({
+        apiKey: "",
+        fetchFn: (async () =>
+          new Response(
+            playlistPageHtml("Road trip", [
+              lockup(vid("a"), "A"),
+              lockup(vid("b"), "B"),
+              lockup(vid("c"), "C"),
+            ]),
+          )) as typeof fetch,
+      });
+    });
+    afterEach(() => clearPlaylistCache());
+
+    it("plays the first video and queues the rest with one chat line", async () => {
+      const alex = await join();
+      alex.socket.emit("CMD:host", PL);
+      await vi.waitFor(() => expect(room.video).toBe(yurl("a")));
+      await vi.waitFor(() => expect(room.playlist).toHaveLength(2));
+      expect(room.playlist.map((v) => [v.url, v.name])).toEqual([
+        [yurl("b"), "B"],
+        [yurl("c"), "C"],
+      ]);
+      expect(chatOf().find((m) => m.cmd === "playlistAddMany")?.msg).toBe(
+        JSON.stringify({ count: 2, title: "Road trip" }),
+      );
+      // watch?v=…&list=… starts at that video
+      alex.socket.emit("CMD:host", `${yurl("b")}&list=PLroad`);
+      await vi.waitFor(() => expect(room.video).toBe(yurl("b")));
+      await vi.waitFor(() => expect(room.playlist).toHaveLength(3));
+      expect(room.playlist[2].url).toBe(yurl("c"));
+    });
+
+    it("queues a playlist, starting it when nothing plays", async () => {
+      const alex = await join();
+      alex.socket.emit("CMD:playlistAdd", { url: PL, name: "ignored" });
+      await vi.waitFor(() => expect(room.video).toBe(yurl("a")));
+      expect(room.playlist.map((v) => v.url)).toEqual([yurl("b"), yurl("c")]);
+      alex.socket.emit("CMD:playlistAdd", PL);
+      await vi.waitFor(() => expect(room.playlist).toHaveLength(5));
+      expect(room.video).toBe(yurl("a"));
+    });
+
+    it("tells the sender when a YouTube link can't play, and keeps the video", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      setYoutubeClient({
+        fetchFn: (async () =>
+          new Response("", { status: 404 })) as typeof fetch,
+      });
+      const alex = await join();
+      alex.socket.emit("CMD:host", VIDEO);
+      await barrier(alex.socket);
+      const errors = collect<string>(alex.socket, "errorMessage");
+      alex.socket.emit("CMD:host", "https://www.youtube.com/@someone");
+      alex.socket.emit("CMD:host", "https://www.youtube.com/playlist?list=RDx");
+      alex.socket.emit("CMD:playlistAdd", "https://www.youtube.com/@someone");
+      await vi.waitFor(() => expect(errors).toHaveLength(3));
+      expect(errors.filter((e) => e.includes("isn't a video"))).toHaveLength(2);
+      expect(errors.filter((e) => e.includes("Couldn't load"))).toHaveLength(1);
+      expect(room.video).toBe(VIDEO);
+      expect(room.playlist).toEqual([]);
+      // A video with a list that can't load plays that video
+      alex.socket.emit("CMD:host", `${yurl("d")}&list=RDx`);
+      await vi.waitFor(() => expect(room.video).toBe(yurl("d")));
+      alex.socket.emit("CMD:playlistAdd", `${yurl("e")}&list=RDx`);
+      await vi.waitFor(() => expect(room.playlist).toHaveLength(1));
+      expect(room.playlist[0].url).toBe(yurl("e"));
+    });
+
+    it("drops a playlist that loads after the room was destroyed", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      setYoutubeClient({
+        fetchFn: (async () => {
+          await gate;
+          return new Response(playlistPageHtml("x", [lockup(vid("a"))]));
+        }) as typeof fetch,
+      });
+      const alex = await join();
+      alex.socket.emit("CMD:host", PL);
+      alex.socket.emit("CMD:playlistAdd", PL);
+      await barrier(alex.socket);
+      room.destroy();
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(room.video).toBeFalsy();
+      expect(room.playlist).toEqual([]);
+    });
   });
 
   it("drops an add that finishes after the room was destroyed", async () => {

@@ -11,6 +11,8 @@ import defaultConfig from "./config.ts";
 import { createApp, type AppConfig } from "./app.ts";
 import { getRoom, openDatabase, saveSubtitle } from "./utils/db.ts";
 import { Room } from "./room.ts";
+import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
+import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
 import { describeHistoryItem, upsertHistory } from "./utils/history.ts";
 
 const youtube = vi.hoisted(() => ({
@@ -522,6 +524,35 @@ describe("POST /createRoom", () => {
       "https://example.com/b.mp4",
       "https://example.com/c.mp4",
     ]);
+  });
+
+  it("starts on a YouTube playlist's first video with the rest queued", async () => {
+    setYoutubeClient({
+      apiKey: "",
+      fetchFn: (async () =>
+        new Response(
+          playlistPageHtml("Mix", [lockup(vid("a")), lockup(vid("b"))]),
+        )) as typeof fetch,
+    });
+    try {
+      const app = await start();
+      const r = await call("POST", "/createRoom", {
+        body: { video: "https://www.youtube.com/playlist?list=PLhome" },
+      });
+      const room = app.rooms.get(r.json.name)!;
+      expect(room.video).toBe(`https://www.youtube.com/watch?v=${vid("a")}`);
+      expect(room.playlist.map((p) => p.url)).toEqual([
+        `https://www.youtube.com/watch?v=${vid("b")}`,
+      ]);
+      // A YouTube link that isn't a video opens an empty room
+      const page = await call("POST", "/createRoom", {
+        body: { video: "https://www.youtube.com/@someone" },
+      });
+      expect(page.status).toBe(200);
+      expect(app.rooms.get(page.json.name)!.video).toBeFalsy();
+    } finally {
+      clearPlaylistCache();
+    }
   });
 
   it("answers 503 when no free room name is found", async () => {

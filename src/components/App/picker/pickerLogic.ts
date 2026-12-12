@@ -21,6 +21,8 @@ export interface DetectedLink {
   label: string;
   /** A caveat shown under the title, e.g. MKV depends on codecs */
   warning?: string;
+  /** A neutral hint under the title, e.g. what a playlist link does */
+  note?: string;
   /** File name or host, as a title preview */
   title: string;
 }
@@ -64,15 +66,16 @@ export function detectLink(text: string): DetectedLink | null {
   const title = titleFromUrl(url);
   switch (classifyMedia(input)) {
     case "youtube":
-      return {
-        kind: "youtube",
-        label: url.searchParams.has("list")
-          ? "YouTube playlist"
-          : "YouTube video",
-        title: url.searchParams.has("list")
-          ? "YouTube playlist"
-          : "YouTube video",
-      };
+      return url.searchParams.has("list")
+        ? {
+            kind: "youtube",
+            label: "YouTube playlist",
+            title: "YouTube playlist",
+            note: url.searchParams.has("v")
+              ? "Plays this video, then queues the rest of the playlist."
+              : "Plays the first video and queues the rest.",
+          }
+        : { kind: "youtube", label: "YouTube video", title: "YouTube video" };
     case "hls":
       return { kind: "hls", label: "HLS stream", title };
     case "dash":

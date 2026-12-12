@@ -372,6 +372,7 @@ export function UrlView({
             {link.label}
           </span>
           <div className={styles.urlTitle}>{link.title}</div>
+          {link.note && <div className={styles.noteLine}>{link.note}</div>}
           {link.warning && (
             <div className={styles.warnLine}>
               <IconAlertTriangle size={13} />

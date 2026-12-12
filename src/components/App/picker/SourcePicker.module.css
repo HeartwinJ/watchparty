@@ -465,6 +465,12 @@
   color: var(--wp-text-2);
 }
 
+.noteLine {
+  font-size: var(--wp-fs-xs);
+  color: var(--wp-text-2);
+  margin-top: 6px;
+}
+
 .warnLine {
   font-size: var(--wp-fs-xs);
   color: var(--wp-warning);

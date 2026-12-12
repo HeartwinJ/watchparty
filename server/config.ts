@@ -27,7 +27,7 @@ const defaults = {
   TRUST_PROXY: "loopback, linklocal, uniquelocal", // Express "trust proxy" setting, so req.ip/req.secure honor X-Forwarded-* from cloudflared
   CF_TURN_KEY_ID: "", // Optional, Cloudflare Realtime TURN key ID (enables TURN relay for voice calls and screen/file share; strongly recommended for calls)
   CF_TURN_API_TOKEN: "", // Optional, Cloudflare Realtime TURN API token. Server-side only, never sent to clients
-  YOUTUBE_API_KEY: "", // Optional, provide one to enable searching YouTube
+  YOUTUBE_API_KEY: "", // Optional: YouTube search and titles, and pasted playlists up to 200 videos (without it, the first 100 come from the public playlist page)
   OPENSUBTITLES_KEY: "", // Optional, API key of an OpenSubtitles.com API consumer (profile -> API Consumers)
   OPENSUBTITLES_USER_AGENT: "watchparty v1", // Sent as User-Agent to OpenSubtitles; use your API consumer's app name + version
   // Optional, AIOStreams manifest URL (https://host/stremio/<uuid>/<config>/manifest.json). Enables /addon/streams

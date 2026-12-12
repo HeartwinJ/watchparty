@@ -162,6 +162,20 @@ describe("describeChatCommand playback", () => {
     expect(describeChatCommand("playlistAdd", "u", name)).toBe(
       "added <u> to the queue",
     );
+    expect(
+      describeChatCommand(
+        "playlistAddMany",
+        JSON.stringify({ count: 12, title: "Road trip" }),
+      ),
+    ).toBe("added 12 videos from Road trip to the queue");
+    expect(
+      describeChatCommand(
+        "playlistAddMany",
+        JSON.stringify({ count: 1, title: "" }),
+      ),
+    ).toBe("added 1 video to the queue");
+    expect(describeChatCommand("playlistAddMany", "{}")).toBeUndefined();
+    expect(describeChatCommand("playlistAddMany", "nope")).toBeUndefined();
     expect(describeChatCommand("seek", "75")).toBe("jumped to 01:15");
     expect(describeChatCommand("play", "0")).toBe("started the video at 00:00");
     expect(describeChatCommand("pause", "3600")).toBe(

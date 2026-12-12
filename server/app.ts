@@ -14,6 +14,7 @@ import {
   parseYoutubeQuery,
   searchYoutube,
   youtubePlaylist,
+  expandYouTubeLink,
 } from "./utils/youtube.ts";
 import { Room } from "./room.ts";
 import {
@@ -686,7 +687,16 @@ export function createApp(
     const preload =
       typeof req.body?.video === "string" ? req.body.video.slice(0, 20000) : "";
     if (preload) {
-      newRoom.preloadVideo(preload);
+      // A YouTube playlist link starts on its first (or linked) video with the rest queued
+      const expanded = await expandYouTubeLink(preload);
+      if (!expanded) {
+        newRoom.preloadVideo(preload);
+      } else if ("videos" in expanded) {
+        const [first, ...rest] = expanded.videos;
+        newRoom.preloadVideo(first.url);
+        newRoom.playlist.push(...rest);
+      }
+      // A link that can't play (a private playlist, a channel) just opens an empty room
     }
     newRoom.saveRoom();
     // Only accept reasonably sized strings, cap the number of items

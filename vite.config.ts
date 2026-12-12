@@ -110,6 +110,7 @@ export default {
         "dist-server/**",
         // Shared test fakes (socket, browser APIs, mediabunny)
         "src/test/**",
+        "server/test/**",
         // The process entry point (listen, timers, signals); the app itself is createApp() in server/app.ts
         "server/server.ts",
         // The restore-check CLI entry (its logic is utils/backups.ts runRestoreCheck)

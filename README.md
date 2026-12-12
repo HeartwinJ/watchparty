@@ -25,6 +25,7 @@ A self-hosted site for watching videos in sync with friends. This is a personal 
 **Sources**
 
 - YouTube, direct video links, HLS (`.m3u8`) and DASH streams.
+- **YouTube playlists**: paste a playlist link to play its first video and queue the rest (a `watch?v=…&list=…` link starts at that video). Works without a YouTube API key (the first 100 videos); with `YOUTUBE_API_KEY` up to 200. Private playlists and auto-generated mixes can't be loaded.
 - **Movies & shows search** through an [AIOStreams](https://github.com/Viren070/AIOStreams) addon: search a title, pick a season and episode, and choose a stream. Streams are grouped by how likely they are to play in a browser.
 - **Auto-convert**: each viewer's browser checks what it can play and converts video it can't play natively (MKV, AC3/EAC3 audio, etc.), right there in that viewer's browser. Anyone whose device can't keep up can be sent a converted stream shared by someone else. Files with several audio tracks get an audio track menu; if you switch language, the show's next episodes start in that language on your device too (remembered per show).
 - Screen sharing and stream-your-own-file over peer-to-peer WebRTC, with an optional Cloudflare TURN relay for strict networks.
@@ -106,7 +107,7 @@ All settings are environment variables. See [`.env.example`](.env.example) and `
 | `CINEMETA_URL` / `KITSU_URL`           | Pick together's catalogs (default: the public Cinemeta and Kitsu addons). Only for a mirror          |
 | `SPONSORBLOCK_URL`                     | Where YouTube SponsorBlock segments come from (default: the public server). `off` turns it off       |
 | `GHOST_SPECTATE`                       | `true` lets the instance owner watch rooms they don't host invisibly (default off; not in open mode) |
-| `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles                                                                   |
+| `YOUTUBE_API_KEY`                      | Turns on YouTube search and titles, and longer playlists (200 videos instead of 100)                 |
 | `OPENSUBTITLES_KEY`                    | Adds subtitle search by file name (an OpenSubtitles.com API key); title search needs no key          |
 
 ## License
