@@ -186,6 +186,7 @@ const AccountRoomRow = ({
     when={`Active ${formatVisitedAgo(room.lastUpdateTime)}`}
     peopleNow={room.peopleNow}
     passwordOff={!room.passwordEnabled}
+    schedule={room.schedule}
     onDelete={onDelete}
   />
 );

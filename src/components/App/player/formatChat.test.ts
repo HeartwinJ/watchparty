@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { describeChatCommand, isPersonlessLine } from "./formatChat";
+import {
+  describeChatCommand,
+  describeScheduleChange,
+  isPersonlessLine,
+} from "./formatChat";
 
 const settings = (change: object) =>
   describeChatCommand("roomSettings", JSON.stringify(change));
@@ -191,5 +195,30 @@ describe("describeChatCommand playback", () => {
       "auto-synced the subtitles (already in sync)",
     );
     expect(describeChatCommand("subtitleAutoSync", "nope")).toBeUndefined();
+  });
+});
+
+describe("describeChatCommand schedule", () => {
+  const now = new Date(2026, 11, 12, 15, 0).getTime();
+  const at = new Date(2026, 11, 18, 21, 0).getTime();
+  it("describes setting, changing and clearing the watch time in local time", () => {
+    expect(
+      describeScheduleChange(
+        JSON.stringify({ at, note: "Movie night" }),
+        now,
+        "en-GB",
+      ),
+    ).toBe("scheduled “Movie night” for Fri 21:00");
+    expect(describeScheduleChange(JSON.stringify({ at }), now, "en-GB")).toBe(
+      "scheduled the room for Fri 21:00",
+    );
+    expect(describeChatCommand("schedule", "")).toBe(
+      "cleared the scheduled time",
+    );
+    expect(describeChatCommand("schedule", "{bad")).toBeUndefined();
+    expect(describeChatCommand("schedule", '{"at":"x"}')).toBeUndefined();
+    expect(describeChatCommand("schedule", JSON.stringify({ at }))).toMatch(
+      /^scheduled the room for /,
+    );
   });
 });

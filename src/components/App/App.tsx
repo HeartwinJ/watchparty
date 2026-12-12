@@ -8,6 +8,7 @@ import { RoomTopBar } from "./shell/RoomTopBar";
 import { SidePanels } from "./shell/SidePanels";
 import { NowPlayingStrip } from "./shell/NowPlayingStrip";
 import { RoomSettingsModal } from "./shell/RoomSettingsModal";
+import { useScheduleAlarm } from "./shell/Schedule";
 import { GuestNamePrompt } from "./shell/GuestNamePrompt";
 import { BottomSheetHandle, useBottomSheet } from "./shell/BottomSheet";
 import { SidebarResizeHandle, useSidebarWidth } from "./shell/SidebarResize";
@@ -67,6 +68,8 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
   useRoomDocumentTitle(room, roomId);
+  // "It's time: …" at the scheduled start
+  useScheduleAlarm(room, roomId);
 
   // Unread chat counts while the chat isn't visible (collapsed sidebar, minimised sheet or another tab)
   const panelsVisible = isPhone ? sheet.snap !== "min" : !ui.sidebarCollapsed;
@@ -89,7 +92,10 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
       <main className={styles.stage} aria-label="Video">
         <div className={styles.player}>
           {/* The player fills this box; fullscreen is handled inside it */}
-          <PlayerArea room={room} />
+          <PlayerArea
+            room={room}
+            roomName={roomDisplayName(roomId, state.roomSettings.title)}
+          />
         </div>
       </main>
       {isPhone && <NowPlayingStrip room={room} ref={nowStripRef} />}

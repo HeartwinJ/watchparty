@@ -933,3 +933,89 @@ button.wlMain:focus-visible {
   letter-spacing: 0;
   padding: 0 2px;
 }
+
+/* Scheduled watch session (Schedule.tsx) */
+.scheduleInputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--wp-sp-2);
+}
+
+.scheduleLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wp-sp-2);
+  font-size: var(--wp-fs-sm);
+  color: var(--wp-text-2);
+}
+
+.scheduleLine svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--wp-accent);
+}
+
+.scheduleNote {
+  color: var(--wp-text);
+}
+
+.scheduleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--wp-sp-3);
+  margin-right: var(--wp-sp-1);
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-full);
+  background: var(--wp-surface-2);
+  color: var(--wp-text-2);
+  font: inherit;
+  font-size: var(--wp-fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scheduleChip svg {
+  color: var(--wp-accent);
+}
+
+.scheduleChip:hover {
+  color: var(--wp-text);
+  border-color: var(--wp-border-strong);
+}
+
+.scheduleChip:focus-visible {
+  outline: 2px solid var(--wp-accent);
+  outline-offset: 2px;
+}
+
+.scheduleChip[data-now] {
+  color: var(--wp-accent);
+  border-color: var(--wp-accent);
+}
+
+.scheduleCountdown {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wp-sp-2);
+  margin-bottom: var(--wp-sp-3);
+  padding: var(--wp-sp-2) var(--wp-sp-3);
+  border-radius: var(--wp-r-md);
+  background: var(--wp-accent-soft);
+  color: var(--wp-on-video);
+  font-size: var(--wp-fs-md);
+  text-align: left;
+}
+
+.scheduleCountdown svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--wp-accent);
+}
+
+.scheduleWhen {
+  display: block;
+  font-size: var(--wp-fs-sm);
+  color: var(--wp-on-video-2);
+}

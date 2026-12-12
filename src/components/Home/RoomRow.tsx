@@ -1,6 +1,16 @@
 import React from "react";
 import { ActionIcon } from "@mantine/core";
-import { IconChevronRight, IconLockOpen, IconX } from "@tabler/icons-react";
+import {
+  IconCalendarEvent,
+  IconChevronRight,
+  IconLockOpen,
+  IconX,
+} from "@tabler/icons-react";
+import {
+  formatCountdown,
+  formatScheduleWhen,
+  scheduleStatus,
+} from "../../utils/schedule";
 import { navigate } from "../../router";
 import { avatarColor } from "../Avatar/avatar";
 import styles from "./Home.module.css";
@@ -16,6 +26,7 @@ export const RoomRow = ({
   when,
   peopleNow = 0,
   passwordOff = false,
+  schedule = null,
   onDelete,
 }: {
   roomId: string;
@@ -26,8 +37,13 @@ export const RoomRow = ({
   peopleNow?: number;
   /** Show that anyone with the link can come in */
   passwordOff?: boolean;
+  /** The room's scheduled watch session: "Fri 21:00 · in 2 days" */
+  schedule?: RoomSchedule | null;
   onDelete?: () => void;
 }) => {
+  const now = Date.now();
+  const scheduled =
+    schedule && scheduleStatus(schedule, now) !== "over" ? schedule : null;
   const href = `/watch/${encodeURIComponent(roomId)}`;
   const open = (e: React.MouseEvent) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -56,6 +72,14 @@ export const RoomRow = ({
             )}
           </span>
           <span className={styles.roomSub}>{sub}</span>
+          {scheduled && (
+            <span className={styles.roomSchedule}>
+              <IconCalendarEvent size={13} aria-hidden="true" />
+              {scheduled.note ? `${scheduled.note} · ` : ""}
+              {formatScheduleWhen(scheduled.at, now)} ·{" "}
+              {formatCountdown(scheduled.at, now)}
+            </span>
+          )}
         </span>
         {peopleNow > 0 ? (
           <span className={styles.live} title={`${peopleNow} watching`}>

@@ -5,6 +5,7 @@ import { formatTiming, normalizeScale } from "../logic/subtitles";
 import { formatSkipIntro } from "../logic/introSkip";
 import { describeSponsorCategories } from "../logic/sponsorBlock";
 import { describePickMatch } from "../pick/logic";
+import { formatScheduleWhen } from "../../../utils/schedule";
 
 /** A subtitle timing chat msg: the offset ("2.35"), or JSON {offset, scale} with a time scale */
 function parseTimingMsg(
@@ -84,6 +85,8 @@ export function describeChatCommand(
     }
     case "roomSettings":
       return describeRoomSettingsChange(msg);
+    case "schedule":
+      return describeScheduleChange(msg);
     case "nowPlaying":
       return describeNowPlaying(msg, mediaName);
     case "hostTransfer":
@@ -148,6 +151,33 @@ function describeNowPlaying(
   return name
     ? `Now playing ${name}${why}`
     : `Now playing the next video${why}`;
+}
+
+/**
+ * `schedule` lines: msg is JSON {at, note?} (set or changed) or "" (cleared). The time is shown in this device's
+ * timezone. → "scheduled “Movie night” for Fri 21:00"
+ */
+export function describeScheduleChange(
+  msg: string | undefined,
+  now = Date.now(),
+  locale?: string,
+) {
+  if (!msg) {
+    return "cleared the scheduled time";
+  }
+  let data: { at?: unknown; note?: unknown };
+  try {
+    data = JSON.parse(msg);
+  } catch {
+    return undefined;
+  }
+  if (!data || typeof data.at !== "number" || !Number.isFinite(data.at)) {
+    return undefined;
+  }
+  const when = formatScheduleWhen(data.at, now, locale);
+  return typeof data.note === "string" && data.note
+    ? `scheduled “${data.note}” for ${when}`
+    : `scheduled the room for ${when}`;
 }
 
 /** `roomSettings` lines: msg is JSON with the one setting that changed, e.g. `{"readyCheck":true}` */

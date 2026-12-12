@@ -115,7 +115,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `shell/SidebarResize.tsx`                 | Drag/keyboard resize of the desktop sidebar (`sidebarWidth.ts`: clamp + localStorage)                                   |
 | `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                                   |
 | `shell/NowPlayingStrip.tsx`               | Phone: title + "Change" under the video                                                                                 |
-| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, ready check, auto-sync, next-episode, skip intro, SponsorBlock, password) |
+| `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, watch time, ready check, next-episode, intro skip, SponsorBlock, room pw) |
+| `shell/Schedule.tsx`                      | Watch time: host form, summary, Add to calendar, top bar chip, empty-player countdown, "It's time" toast                |
 | `sponsorBlock/SponsorSkipNotice.tsx`      | "Skipped sponsor (0:32) · Undo" (see SponsorBlock below)                                                                |
 | `shell/GhostIndicator.tsx`                | Ghost spectate: "Ghost mode — you're invisible" + "Join visibly" (only the ghost sees it)                               |
 | `ghost.test.tsx`                          | Ghost spectate: view-only room page, no commands but CMD:askHost, Join visibly / `?visible=1`                           |
@@ -182,6 +183,23 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   The "Everyone in this room" section (and its `RoomPasswordSettings`: masked password with show/copy, Regenerate,
   Set your own, "Require a password" switch) is only rendered for the room's host (`canControlRoom`); everyone else sees a note (plus the current skip
   intro, read-only).
+- **Scheduled watch time** (`shell/Schedule.tsx`, pure helpers in `src/utils/schedule.ts`, tested): `state.schedule`
+  (`RoomSchedule | null`) comes from `REC:schedule` (connect and every change); the host sets it with
+  `room.cmd.setSchedule({at, note?} | null)` (see docs/protocol.md). Times are absolute and always shown in this device's
+  timezone and locale (`formatScheduleWhen`: "Today 21:00", "Tomorrow …", "Fri 21:00" within a week, else
+  "Sat 19 Dec, 21:00"; `formatCountdown`: "in 2 days", "in 1 day 3 h", "in 2 h 15 min", "now", "started 10 min ago").
+  `ScheduleSetting` (host, in "Everyone in this room" under the title) has native date and time inputs (local time,
+  `toInputValues`/`fromInputValues`; starts at the next full hour at least an hour away), an optional note (≤ 80),
+  Schedule/Update and Clear; `scheduleInputError` explains a past or too-far time before the server would refuse it.
+  Everyone else (and ghosts) get `ScheduleSummary`. `AddToCalendar` downloads an .ics made in the browser
+  (`buildIcs`: UID from the room id and start, DTSTART/DTEND in UTC, 2 h, SUMMARY = note or room name, URL and
+  DESCRIPTION = `scheduleRoomLink(origin, roomId)`, which is built from the room id only, so it never carries `#pw=`) or
+  opens a Google Calendar template link (`googleCalendarUrl`). `ScheduleCountdown` sits at the top of the empty-player
+  card ("Movie night starts in 1 h 20 min" + when; "started 10 min ago" until it expires); `ScheduleChip` is in the top
+  bar only while something else is on screen (media or the meeting view), until 30 min after the start ("Now"), and
+  opens the settings. `useScheduleAlarm` (in `RoomLayout`) toasts "It's time: <note or room name>" and sets the player
+  notice (fullscreen) at the start, for people in the room at that moment (not more than a minute late); nothing plays
+  by itself. `useNow` (`src/utils/useNow.ts`) re-renders the countdowns.
 
 ## Source picker (`picker/`)
 

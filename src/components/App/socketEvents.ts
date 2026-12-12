@@ -50,6 +50,8 @@ export interface ServerToClientEvents {
   "REC:playbackIssue": (issue: PlaybackIssue) => void;
   /** The full room-wide settings: sent on connect and after every change (to everyone, including the sender) */
   "REC:roomSettings": (settings: RoomSettings) => void;
+  /** The scheduled watch session (connect and every change; null = none, also when the server cleared it) */
+  "REC:schedule": (schedule: RoomSchedule | null) => void;
   /** Ready check state (sent on connect and whenever it changes) */
   "REC:readyCheck": (state: ReadyCheckState) => void;
   /** The room password state: the host gets the password, everyone else only whether it's on (connect and change) */
@@ -189,6 +191,8 @@ export interface ClientToServerEvents {
   "CMD:playbackIssue": (data: { reason: string }) => void;
   /** Partial update; the server validates/normalizes it and answers everyone with REC:roomSettings */
   "CMD:roomSettings": (patch: Partial<RoomSettings>) => void;
+  /** Host only: set (`at` in the future, ≤ 60 days ahead) or clear (null) the scheduled watch session */
+  "CMD:schedule": (schedule: RoomSchedule | null) => void;
   /** Host only: change the room password (the server answers with REC:roomAccess and a chat line) */
   "CMD:roomPassword": (cmd: RoomPasswordCommand) => void;
   /** Host only: disconnect someone; they also lose access to the room until the password changes */
@@ -302,6 +306,8 @@ export function createRoomCommands(
       emit("CMD:playbackIssue", { reason }),
     setRoomSettings: (patch: Partial<RoomSettings>) =>
       emit("CMD:roomSettings", patch),
+    setSchedule: (schedule: RoomSchedule | null) =>
+      emit("CMD:schedule", schedule),
     setRoomPassword: (cmd: RoomPasswordCommand) =>
       emit("CMD:roomPassword", cmd),
     kickUser: (clientId: string) =>

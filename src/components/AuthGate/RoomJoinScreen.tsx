@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Button, Loader, PasswordInput } from "@mantine/core";
 import {
   IconAlertTriangle,
+  IconCalendarEvent,
   IconClock,
   IconDoorExit,
   IconLock,
@@ -15,6 +16,8 @@ import {
   type RoomInfo,
 } from "../../utils/auth";
 import { roomDisplayName } from "../../utils/rooms";
+import { describeSchedule, scheduleStatus } from "../../utils/schedule";
+import { useNow } from "../../utils/useNow";
 import { StatusPage, statusStyles } from "../StatusPage/StatusPage";
 import { formatCountdown, useCountdown } from "./countdown";
 import styles from "./AuthGate.module.css";
@@ -223,6 +226,7 @@ export const RoomJoinScreen = ({
       <h1 className={statusStyles.title}>
         Join {roomDisplayName(roomId, info?.title)}
       </h1>
+      {info?.schedule && <JoinSchedule schedule={info.schedule} />}
       <p className={statusStyles.text}>
         {lost ? lostMessages[lost] : "Enter the room password to join."}
       </p>
@@ -282,5 +286,22 @@ export const RoomJoinScreen = ({
         <div className={styles.switchRow}>{ownerLink}</div>
       </form>
     </StatusPage>
+  );
+};
+
+/** "Starts Fri 21:00 · in 2 days" (this device's timezone), with the host's note */
+const JoinSchedule = ({ schedule }: { schedule: RoomSchedule }) => {
+  const now = useNow();
+  if (scheduleStatus(schedule, now) === "over") {
+    return null;
+  }
+  return (
+    <p className={styles.schedule}>
+      <IconCalendarEvent size={16} aria-hidden="true" />
+      <span>
+        {schedule.note && <strong>{schedule.note} · </strong>}
+        {describeSchedule(schedule, now)}
+      </span>
+    </p>
   );
 };

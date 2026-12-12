@@ -217,6 +217,22 @@
   white-space: nowrap;
 }
 
+.roomSchedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--wp-fs-xs);
+  color: var(--wp-accent-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roomSchedule svg {
+  flex: none;
+}
+
 .when {
   flex: none;
   font-size: var(--wp-fs-sm);
