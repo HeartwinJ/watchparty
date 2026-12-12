@@ -35,17 +35,25 @@ const UNSAFE_CHARS = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu;
 
 /** A room title: control characters removed, whitespace collapsed, trimmed, at most 60 characters. */
 export function normalizeRoomTitle(raw: unknown): string | undefined {
+  return normalizeLine(raw, ROOM_TITLE_MAX);
+}
+
+/**
+ * One line of untrusted text shown to everyone (room title, schedule note): control/bidi characters removed,
+ * whitespace collapsed, trimmed, at most `max` characters (code points). undefined when it isn't a string.
+ */
+export function normalizeLine(raw: unknown, max: number): string | undefined {
   if (typeof raw !== "string") {
     return undefined;
   }
   // Bound the work before the regexes run on untrusted input
   const cleaned = raw
-    .slice(0, ROOM_TITLE_MAX * 8)
+    .slice(0, max * 8)
     .replace(UNSAFE_CHARS, " ")
     .replace(/\s+/g, " ")
     .trim();
   // Cut by code points so a surrogate pair is never split
-  return Array.from(cleaned).slice(0, ROOM_TITLE_MAX).join("").trim();
+  return Array.from(cleaned).slice(0, max).join("").trim();
 }
 
 /** Seconds before the end for the next-episode card: an integer clamped to 5–300. */

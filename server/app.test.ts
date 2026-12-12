@@ -278,6 +278,7 @@ describe("auth wiring", () => {
     expect(info.json).toEqual({
       title: "Movie night",
       passwordRequired: true,
+      schedule: null,
     });
     expect(app.rooms.has(room.roomId)).toBe(true);
     expect((await call("GET", "/rooms/missing-room/info")).status).toBe(404);

@@ -175,7 +175,11 @@ export function createApp(
     getRoom: (roomId) => {
       const room = loadRoom(roomId);
       return room
-        ? { access: room.access, title: room.roomSettings.title }
+        ? {
+            access: room.access,
+            title: room.roomSettings.title,
+            schedule: room.schedule,
+          }
         : undefined;
     },
     audit: (event) => recordAudit(db, event),

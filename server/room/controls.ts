@@ -1,5 +1,5 @@
 // Room controls (host and platform owner only, every handler wrapped in hostOnly): room-wide settings, the room
-// password, removing a person, deleting the room and making someone else the host.
+// password, the scheduled watch session, removing a person, deleting the room and making someone else the host.
 import type { Socket } from "socket.io";
 import { Room } from "../room.ts";
 import {
@@ -12,6 +12,11 @@ import {
   type RoomPasswordCommand,
 } from "../roomAccess.ts";
 import { recordAudit } from "../audit.ts";
+import {
+  isScheduleExpired,
+  parseScheduleCommand,
+  sameSchedule,
+} from "../schedule.ts";
 import { applyReadyCheck } from "./readyCheck.ts";
 import { loadSponsorSegments } from "./sponsorBlock.ts";
 import { emitCallState } from "./call.ts";
@@ -45,6 +50,54 @@ export function registerRoomControlHandlers(
     "CMD:roomSettings",
     hostOnly((data) => setRoomSettings(room, socket, data)),
   );
+  on(
+    "CMD:schedule",
+    hostOnly((data) => setSchedule(room, socket, data)),
+  );
+}
+
+// --- Scheduled watch session (pure validation in server/schedule.ts) ---
+
+/**
+ * CMD:schedule {at, note?} | null: sets, changes or clears when the room plans to watch. REC:schedule goes to
+ * everyone (and on connect), the room is saved and a chat line announces it.
+ */
+function setSchedule(room: Room, socket: Socket, raw: unknown) {
+  const result = parseScheduleCommand(raw);
+  if (!result.ok) {
+    socket.emit("errorMessage", result.error);
+    return;
+  }
+  if (sameSchedule(room.schedule, result.schedule)) {
+    return;
+  }
+  if (!room.scheduleLimiter.allow()) {
+    socket.emit(
+      "errorMessage",
+      "Too many changes at once. Wait a few seconds and try again.",
+    );
+    return;
+  }
+  applySchedule(room, result.schedule);
+  // msg: JSON {at, note?} when set or changed, "" when cleared; clients format the time in their own timezone
+  room.addChatMessage(null, {
+    id: socket.clientId,
+    cmd: "schedule",
+    msg: result.schedule ? JSON.stringify(result.schedule) : "",
+  });
+}
+
+function applySchedule(room: Room, schedule: RoomSchedule | null) {
+  room.schedule = schedule;
+  room.io.of(room.roomId).emit("REC:schedule", room.schedule);
+  room.saveRoom();
+}
+
+/** From the room's 1 s timer: a schedule whose start was over 6 h ago is cleared quietly (no chat line) */
+export function expireSchedule(room: Room, now = Date.now()) {
+  if (!room.destroyed && isScheduleExpired(room.schedule, now)) {
+    applySchedule(room, null);
+  }
 }
 
 // --- Room settings ---

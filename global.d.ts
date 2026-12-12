@@ -260,6 +260,25 @@ interface AccountRoom {
   /** A readable title of the current video (never a URL), null when nothing is playing */
   nowPlaying: string | null;
   passwordEnabled: boolean;
+  /** When the room plans to watch (null = not scheduled or over) */
+  schedule: RoomSchedule | null;
+}
+
+/**
+ * A scheduled watch session (CMD:schedule / REC:schedule, server/schedule.ts). `at` is absolute (ms since the
+ * epoch); clients show it in their own timezone. Cleared 6 h after it starts.
+ */
+interface RoomSchedule {
+  at: number;
+  /** ≤ 80 characters, e.g. "Movie night" */
+  note?: string;
+}
+
+/** GET /rooms/:roomId/info (public: the join screen) */
+interface RoomPublicInfo {
+  title: string;
+  passwordRequired: boolean;
+  schedule: RoomSchedule | null;
 }
 
 /** GET /rooms/mine */
