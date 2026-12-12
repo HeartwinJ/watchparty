@@ -40,6 +40,7 @@ export const ACTIVITY_GROUPS: Record<ActivityGroup, AuditKind[]> = {
     "user.signedOut",
     "user.resetLink",
     "user.passwordReset",
+    "user.passwordChanged",
   ],
   invites: ["invite.created", "invite.used", "invite.revoked"],
   failures: ["login.failed", "login.locked", "join.failed", "join.locked"],
@@ -89,11 +90,16 @@ export function describeEvent(e: AuditEvent): string {
     case "user.roomLimit":
       return `${actor} set ${e.target?.username ?? "someone"}'s room limit to ${e.detail ?? "default"}`;
     case "user.signedOut":
-      return `${actor} logged ${target} out everywhere`;
+      // From their own Account dialog: everywhere but the browser they used
+      return e.detail === "others"
+        ? `${actor} signed out their other devices`
+        : `${actor} logged ${target} out everywhere`;
     case "user.resetLink":
       return `${actor} made a password reset link for ${target}`;
     case "user.passwordReset":
       return `${target} set a new password with a reset link`;
+    case "user.passwordChanged":
+      return `${actor} changed their password`;
     case "login.failed":
       return e.target
         ? `Wrong password for ${e.target.username ?? "a deleted account"}`

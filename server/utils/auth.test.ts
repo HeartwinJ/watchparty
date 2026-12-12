@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authConfigProblems, createAuth } from "./auth.ts";
+import { listAudit } from "../audit.ts";
 import { openDatabase } from "./db.ts";
 import { createAdminRouter } from "./adminRoutes.ts";
 import {
@@ -20,6 +21,10 @@ async function startApp(
     loginMax?: number;
     now?: () => number;
     guestRooms?: (cookie: string | undefined) => string[];
+    disconnectOtherSessions?: (
+      userId: string,
+      keep: string | undefined,
+    ) => void;
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -34,7 +39,10 @@ async function startApp(
   const app = express();
   app.set("trust proxy", "loopback");
   app.use(express.json());
-  auth.register(app, { guestRooms: opts.guestRooms });
+  auth.register(app, {
+    guestRooms: opts.guestRooms,
+    disconnectOtherSessions: opts.disconnectOtherSessions,
+  });
   app.use(
     createAdminRouter({
       db,
@@ -354,6 +362,203 @@ describe("invites", () => {
       .prepare("SELECT COUNT(*) AS n FROM users WHERE platformOwner = 0")
       .get() as { n: number };
     expect(Number(users.n)).toBe(1);
+  });
+});
+
+describe("account settings", () => {
+  /** A signed-in member "sam" (password sam-password); returns its cookie */
+  async function sam(t: Awaited<ReturnType<typeof startApp>>) {
+    const { token } = createInvite(t.db, "owner");
+    const accepted = await t.post(`/invites/${token}/accept`, {
+      username: "sam",
+      password: "sam-password",
+    });
+    return (accepted.headers.get("set-cookie") ?? "").split(";")[0];
+  }
+  const cookieOf = (resp: Response) =>
+    (resp.headers.get("set-cookie") ?? "").split(";")[0];
+
+  it("shows your own account", async () => {
+    let t0 = 5_000;
+    const t = await startApp({ now: () => t0 });
+    const cookie = await sam(t);
+    const resp = await t.get("/account", cookie);
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get("cache-control")).toBe("no-store");
+    expect(await resp.json()).toEqual({
+      id: getUserByUsername(t.db, "sam")!.id,
+      username: "sam",
+      platformOwner: false,
+      createdAt: 5_000,
+    });
+    t0 += 1;
+    const { cookie: ownerCookie } = await t.login("admin", ADMIN.password);
+    expect(
+      (await (await t.get("/account", ownerCookie)).json()).platformOwner,
+    ).toBe(true);
+  });
+
+  it("changes the password: other sessions end, this browser stays signed in", async () => {
+    const disconnects: [string, string | undefined][] = [];
+    const t = await startApp({
+      disconnectOtherSessions: (id, keep) => disconnects.push([id, keep]),
+    });
+    const cookie = await sam(t);
+    const other = (await t.login("sam", "sam-password")).cookie;
+    const resp = await t.post(
+      "/account/password",
+      { currentPassword: "sam-password", newPassword: "brand-new-pw" },
+      cookie,
+    );
+    expect(resp.status).toBe(204);
+    const fresh = cookieOf(resp);
+    expect(fresh).toMatch(/^wp_session=v2\./);
+    expect((await t.get("/protected", fresh)).status).toBe(200);
+    expect((await t.get("/protected", cookie)).status).toBe(401);
+    expect((await t.get("/protected", other)).status).toBe(401);
+    const id = getUserByUsername(t.db, "sam")!.id;
+    expect(disconnects).toEqual([[id, cookie.slice("wp_session=".length)]]);
+    expect(
+      listAudit(t.db, { kinds: ["user.passwordChanged"] }).map((e) => [
+        e.actor?.id,
+        e.target?.id,
+      ]),
+    ).toEqual([[id, id]]);
+    // Only the new password logs in
+    expect((await t.login("sam", "sam-password")).resp.status).toBe(401);
+    expect((await t.login("sam", "brand-new-pw")).resp.status).toBe(204);
+  });
+
+  it("refuses a wrong current password or a short new one, and rate limits failures per account and per IP", async () => {
+    const t = await startApp({ loginMax: 3 });
+    const cookie = await sam(t);
+    const short = await t.post(
+      "/account/password",
+      { currentPassword: "sam-password", newPassword: "short" },
+      cookie,
+    );
+    expect(short.status).toBe(400);
+    expect(await short.json()).toEqual({ error: "invalid_password" });
+    for (const currentPassword of ["nope-nope", 42, undefined]) {
+      const resp = await t.post(
+        "/account/password",
+        { currentPassword, newPassword: "brand-new-pw" },
+        cookie,
+      );
+      expect(resp.status).toBe(401);
+      expect(await resp.json()).toEqual({ error: "invalid_credentials" });
+    }
+    // Each one counts as a failed password for the account in the activity log
+    expect(listAudit(t.db, { kinds: ["login.failed"] })).toHaveLength(3);
+    // Still signed in (a wrong password isn't a dead session)
+    expect((await t.get("/protected", cookie)).status).toBe(200);
+    const blocked = await t.post(
+      "/account/password",
+      { currentPassword: "sam-password", newPassword: "brand-new-pw" },
+      cookie,
+    );
+    expect(blocked.status).toBe(429);
+    const body = await blocked.json();
+    expect(body.error).toBe("rate_limited");
+    expect(blocked.headers.get("retry-after")).toBe(String(body.retryAfter));
+    // The IP is blocked too, also for another account on it
+    const { token } = createInvite(t.db, "owner");
+    const kim = cookieOf(
+      await t.post(`/invites/${token}/accept`, {
+        username: "kim",
+        password: "kim-password",
+      }),
+    );
+    expect(
+      (
+        await t.post(
+          "/account/password",
+          { currentPassword: "kim-password", newPassword: "brand-new-pw" },
+          kim,
+        )
+      ).status,
+    ).toBe(429);
+  });
+
+  it("the window passes, and the account limit holds from another IP", async () => {
+    let t0 = 1_000_000;
+    const t = await startApp({ loginMax: 2, now: () => t0 });
+    const cookie = await sam(t);
+    for (let i = 0; i < 2; i++) {
+      await t.post(
+        "/account/password",
+        { currentPassword: "wrong-one", newPassword: "brand-new-pw" },
+        cookie,
+      );
+    }
+    const ok = { currentPassword: "sam-password", newPassword: "brand-new-pw" };
+    expect((await t.post("/account/password", ok, cookie)).status).toBe(429);
+    t0 += 11 * 60 * 1000;
+    // The session cookie was issued at the old time, still valid for 30 days
+    expect((await t.post("/account/password", ok, cookie)).status).toBe(204);
+  });
+
+  it("the platform owner's password comes from ADMIN_PASSWORD", async () => {
+    const t = await startApp();
+    const { cookie } = await t.login("admin", ADMIN.password);
+    const resp = await t.post(
+      "/account/password",
+      { currentPassword: ADMIN.password, newPassword: "brand-new-pw" },
+      cookie,
+    );
+    expect(resp.status).toBe(409);
+    expect(await resp.json()).toEqual({ error: "platform_owner" });
+    expect((await t.login("admin", ADMIN.password)).resp.status).toBe(204);
+  });
+
+  it("signs out every other device and keeps this one", async () => {
+    const disconnects: string[] = [];
+    const t = await startApp({
+      disconnectOtherSessions: (id) => disconnects.push(id),
+    });
+    const { cookie } = await t.login("admin", ADMIN.password);
+    const other = (await t.login("admin", ADMIN.password)).cookie;
+    const resp = await t.post("/account/signOutOthers", {}, cookie);
+    expect(resp.status).toBe(204);
+    const fresh = cookieOf(resp);
+    expect((await t.get("/protected", fresh)).status).toBe(200);
+    expect((await t.get("/protected", other)).status).toBe(401);
+    expect((await t.get("/protected", cookie)).status).toBe(401);
+    expect(disconnects).toEqual(["owner"]);
+    expect(
+      listAudit(t.db, { kinds: ["user.signedOut"] }).map((e) => e.detail),
+    ).toEqual(["others"]);
+    // The password itself didn't change
+    expect((await t.login("admin", ADMIN.password)).resp.status).toBe(204);
+  });
+
+  it("needs an account: anonymous visitors and guests get 401", async () => {
+    const t = await startApp({ guestRooms: () => ["movie-night"] });
+    expect((await t.get("/account")).status).toBe(401);
+    expect(
+      (
+        await t.post("/account/password", {
+          currentPassword: "x",
+          newPassword: "brand-new-pw",
+        })
+      ).status,
+    ).toBe(401);
+    expect((await t.post("/account/signOutOthers", {})).status).toBe(401);
+  });
+
+  it("is refused in open mode (no logins)", async () => {
+    const t = await startApp({ adminPassword: "" });
+    for (const resp of [
+      await t.get("/account"),
+      await t.post("/account/password", {
+        currentPassword: "x",
+        newPassword: "brand-new-pw",
+      }),
+      await t.post("/account/signOutOthers", {}),
+    ]) {
+      expect(resp.status).toBe(409);
+      expect(await resp.json()).toEqual({ error: "open_mode" });
+    }
   });
 });
 

@@ -1867,6 +1867,10 @@ describe("Activity", () => {
       "boss set someone's room limit to default",
     );
     expect(say("user.signedOut")).toBe("boss logged alex out everywhere");
+    expect(say("user.signedOut", { detail: "others" })).toBe(
+      "boss signed out their other devices",
+    );
+    expect(say("user.passwordChanged")).toBe("boss changed their password");
     expect(say("user.resetLink")).toBe(
       "boss made a password reset link for alex",
     );

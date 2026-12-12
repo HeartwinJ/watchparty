@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ActionIcon, Button, Menu } from "@mantine/core";
 import {
   IconDots,
@@ -5,11 +6,13 @@ import {
   IconLogout,
   IconPlus,
   IconShieldCog,
+  IconUser,
   IconUserCircle,
 } from "@tabler/icons-react";
 import { navigate, usePathname } from "../../router";
 import { useAuth } from "../AuthGate/AuthGate";
 import { Brand } from "../Brand/Brand";
+import { AccountModal } from "../Account/AccountModal";
 import styles from "./AppBar.module.css";
 
 /**
@@ -18,6 +21,7 @@ import styles from "./AppBar.module.css";
  */
 export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
   const { authRequired, logout, user } = useAuth();
+  const [accountOpen, setAccountOpen] = useState(false);
   const onAdmin = usePathname() === "/admin";
   return (
     <header className={styles.appbar}>
@@ -82,6 +86,14 @@ export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
             {authRequired && (
               <>
                 <Menu.Divider />
+                {user && (
+                  <Menu.Item
+                    leftSection={<IconUser size={16} />}
+                    onClick={() => setAccountOpen(true)}
+                  >
+                    Account
+                  </Menu.Item>
+                )}
                 <Menu.Item
                   color="var(--wp-danger)"
                   leftSection={<IconLogout size={16} />}
@@ -94,6 +106,12 @@ export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
           </Menu.Dropdown>
         </Menu>
       </div>
+      {authRequired && user && (
+        <AccountModal
+          opened={accountOpen}
+          onClose={() => setAccountOpen(false)}
+        />
+      )}
     </header>
   );
 };

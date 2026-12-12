@@ -8,7 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { Server } from "socket.io";
+import { Server, type Socket } from "socket.io";
 import {
   fetchYoutubeVideo,
   parseYoutubeQuery,
@@ -45,6 +45,7 @@ import {
 import { pruneAudit, recordAudit } from "./audit.ts";
 import { createHealth, type IntegrationDef } from "./health.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
+import { SESSION_COOKIE, parseCookies } from "./utils/session.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { CINEMETA_URL, KITSU_URL } from "./addons/catalog.ts";
@@ -248,7 +249,17 @@ export function createApp(
     res.json("pong");
   });
 
-  auth.register(app, { guestRooms: roomAuth.guestRooms });
+  auth.register(app, {
+    guestRooms: roomAuth.guestRooms,
+    disconnectOtherSessions: (userId, keepToken) =>
+      disconnectUser(
+        userId,
+        (s) =>
+          !keepToken ||
+          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] !==
+            keepToken,
+      ),
+  });
   // GET /rooms/:roomId/info and POST /rooms/:roomId/join (public, rate limited)
   roomAuth.register(app);
 
@@ -834,13 +845,16 @@ export function createApp(
 
   /**
    * Disconnects every socket of an account (after disabling it or bumping its session epoch, so it can't keep using
-   * rooms it's already in). Returns how many were disconnected.
+   * rooms it's already in), or only those `which` picks. Returns how many were disconnected.
    */
-  function disconnectUser(userId: string): number {
+  function disconnectUser(
+    userId: string,
+    which: (s: Socket) => boolean = () => true,
+  ): number {
     let count = 0;
     for (const nsp of io._nsps.values()) {
       for (const s of nsp.sockets.values()) {
-        if (s.data?.userId === userId) {
+        if (s.data?.userId === userId && which(s)) {
           s.disconnect();
           count += 1;
         }
