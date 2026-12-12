@@ -27,6 +27,7 @@ import {
   videoTitle,
   writeNotifyPref,
   type NotifyEvent,
+  type ShownNotification,
   type NotifyPermission,
   type NotifyPref,
   type NotifyStatus,
@@ -128,7 +129,7 @@ export function useRoomNotifications(
   const [hidden, setHidden] = useState(isHidden);
   const [unread, setUnread] = useState(0);
   const limiter = useRef(createNotifyLimiter()).current;
-  const shown = useRef<Notification[]>([]);
+  const shown = useRef<ShownNotification[]>([]);
   const pendingChat = useRef<ChatMessage[]>([]);
   const pendingJoins = useRef<string[]>([]);
   const flushTimer = useRef<number | undefined>(undefined);

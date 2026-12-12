@@ -60,6 +60,8 @@ export function useHomeNotifications(
               roomDisplayName(room.roomId, room.title),
             ),
             `home:${room.roomId}`,
+            // With the service worker a click focuses (or opens) the room itself
+            `/watch/${encodeURIComponent(room.roomId)}`,
           );
         }
         latest.current = next;

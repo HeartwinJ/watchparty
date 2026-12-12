@@ -3,7 +3,7 @@ import { createRoom, sendChat, test } from "./helpers.ts";
 
 // Notifications (a room setting, off by default): the host turns them on, a viewer is asked once and opts in, and
 // while their tab is "hidden" chat and joins notify and the tab title counts unread messages. The Notification API
-// is faked in the page (headless Chromium can't show real ones) and the tab is hidden by overriding
+// (and the service worker registration's showNotification) is faked in the page (headless Chromium can't show real ones) and the tab is hidden by overriding
 // document.visibilityState.
 
 function fakeNotifications() {
@@ -25,6 +25,12 @@ function fakeNotifications() {
     close() {}
   }
   w.Notification = FakeNotification;
+  // With the service worker (production build) notifications go through its registration
+  const proto = ServiceWorkerRegistration.prototype as any;
+  proto.showNotification = async (title: string, opts: NotificationOptions) => {
+    w.__notes.push({ title, body: opts.body, tag: opts.tag, sw: true });
+  };
+  proto.getNotifications = async () => [];
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     get: () => (w.__hidden ? "hidden" : "visible"),

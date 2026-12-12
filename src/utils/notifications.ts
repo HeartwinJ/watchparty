@@ -6,6 +6,8 @@
  * Notification text never contains a URL, a room password or anything a guest of the room couldn't see anyway.
  */
 
+import { getSwRegistration } from "../pwa/pwa";
+
 /** Notifications replace each other per tag (one visible per kind and room), never stack */
 export type NotifyKind =
   "chat" | "join" | "video" | "readyCheck" | "call" | "schedule";
@@ -323,17 +325,40 @@ export function createNotifyLimiter(
   };
 }
 
+/** A shown notification; close() takes it away (when the tab becomes visible again) */
+export interface ShownNotification {
+  close(): void;
+}
+
 /**
  * Shows a notification that replaces the previous one of the same kind in the same room (`tag`) and focuses the tab
- * when clicked. Errors (e.g. Android Chrome, which only allows them from a service worker) are swallowed.
+ * when clicked. With the service worker (production builds) it goes through `registration.showNotification`, the
+ * only way Android Chrome allows; its notificationclick handler (pwa/sw.ts) focuses the tab of `url`, or opens it
+ * again. Without one, `new Notification`. Errors are swallowed.
  */
-export function showNotification(event: NotifyEvent, scope: string) {
+export function showNotification(
+  event: NotifyEvent,
+  scope: string,
+  url: string = window.location.pathname,
+): ShownNotification | null {
+  const tag = `wp:${scope}:${event.kind}`;
+  const options = { body: event.body, tag, icon: "/icons/icon-192.png" };
+  const registration = getSwRegistration();
+  if (registration) {
+    registration
+      .showNotification(event.title, { ...options, data: { url } })
+      .catch(() => {});
+    return {
+      close: () => {
+        registration
+          .getNotifications({ tag })
+          .then((list) => list.forEach((n) => n.close()))
+          .catch(() => {});
+      },
+    };
+  }
   try {
-    const n = new window.Notification(event.title, {
-      body: event.body,
-      tag: `wp:${scope}:${event.kind}`,
-      icon: "/favicon.svg",
-    });
+    const n = new window.Notification(event.title, options);
     n.onclick = () => {
       window.focus();
       n.close();
