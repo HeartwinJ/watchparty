@@ -38,6 +38,8 @@ import {
 /** id of the <video> element used for everything except YouTube */
 export const VIDEO_ELEMENT_ID = "leftVideo";
 /** id of the YouTube iframe */
+/** How often a YouTube video that's cued while the room plays is started again (each cue reports CUED twice) */
+const CUED_RETRIES = 4;
 export const YOUTUBE_ELEMENT_ID = "leftYt";
 const YOUTUBE_API_URL = "https://www.youtube.com/iframe_api";
 /** HTMLMediaElement.HAVE_FUTURE_DATA */
@@ -60,6 +62,8 @@ export function usePlayer(opts: {
 }) {
   const { store, cmd, clientId, share } = opts;
   const youtubeRef = useRef(new YouTube(null));
+  /** Restarts of a YouTube video that ended up cued while the room plays (per video, see onStateChange) */
+  const cuedRetryRef = useRef({ media: "", count: 0 });
   const htmlRef = useRef(new HTML(VIDEO_ELEMENT_ID));
   /** The player container (video + controls + overlays) that goes fullscreen; set by the player view */
   const containerRef = useRef<HTMLElement | null>(null);
@@ -485,6 +489,17 @@ export function usePlayer(opts: {
             }
             if (usingYoutube() && e.data === states?.CUED) {
               store.set({ loading: false });
+              // YouTube can finish cueing after our playVideo (it cues in two steps), which leaves the new video
+              // cued while the room plays: a queue advance that needed a click. Start it again, a few times per video.
+              const { roomPaused, roomMedia } = store.get();
+              const retry = cuedRetryRef.current;
+              if (retry.media !== roomMedia) {
+                cuedRetryRef.current = { media: roomMedia, count: 0 };
+              }
+              if (!roomPaused && cuedRetryRef.current.count < CUED_RETRIES) {
+                cuedRetryRef.current.count++;
+                localPlay();
+              }
             }
             if (usingYoutube() && e.data === states?.ENDED) {
               console.log(e.data, e.target.getVideoUrl());
