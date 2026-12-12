@@ -1,4 +1,4 @@
-/* Room shell: top bar, sidebar panels (Chat / Queue / People), bottom sheet, settings and status overlays. */
+/* Room shell: top bar, sidebar panels (Chat / Queue / History / People), bottom sheet, settings and status overlays. */
 
 .ellipsis {
   overflow: hidden;
@@ -863,4 +863,26 @@
   display: inline-flex;
   align-items: center;
   gap: var(--wp-sp-1);
+}
+
+/* ---------- History tab ---------- */
+
+/* How far the room got: a copper bar along the bottom of the thumbnail */
+.hProgress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--wp-bg) 70%, transparent);
+}
+
+.hProgress > span {
+  display: block;
+  height: 100%;
+  background: var(--wp-accent);
+}
+
+.qMeta[data-watched] {
+  color: var(--wp-success);
 }

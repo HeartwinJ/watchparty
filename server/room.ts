@@ -81,6 +81,13 @@ import {
 } from "./room/readyCheck.ts";
 import { createPickController, registerPickHandlers } from "./room/pick.ts";
 import { callSocketGone, registerCallHandlers } from "./room/call.ts";
+import {
+  accountsInRoom,
+  HISTORY_LIST_LIMIT,
+  registerHistoryHandlers,
+  scheduleHistoryBroadcast,
+} from "./room/history.ts";
+import { recordSeriesProgress } from "./utils/seriesProgress.ts";
 
 // Extend the interface
 declare module "socket.io" {
@@ -192,6 +199,12 @@ export class Room {
   public static ROOM_SETTINGS_CHAT_DELAY_MS = 1500;
   /** Watch history / continue watching (utils/history.ts) */
   public history: HistoryRecorder;
+  /** The History tab: CMD:historyList per socket, and the pending REC:history to its subscribers (room/history.ts) */
+  public historyLimiter = createWindowLimiter(
+    HISTORY_LIST_LIMIT.max,
+    HISTORY_LIST_LIMIT.windowMs,
+  );
+  public historyBroadcastTimer: NodeJS.Timeout | undefined = undefined;
   /** Usage for the admin page (usage.ts): sessions, watched time, plays */
   public usage: UsageTracker;
   public readyCheck = new ReadyCheck();
@@ -261,6 +274,16 @@ export class Room {
     }
     this.history = new HistoryRecorder(db, roomId, {
       lookupYoutube: fetchYoutubeVideo,
+      // Each signed-in person in the room keeps their own place in a series (utils/seriesProgress.ts)
+      onWrite: (write) => {
+        if (write.meta) {
+          recordSeriesProgress(this.db, accountsInRoom(this), {
+            ...write,
+            meta: write.meta,
+          });
+        }
+      },
+      onChange: () => scheduleHistoryBroadcast(this),
     });
     this.usage = usageFor(db);
 
@@ -423,6 +446,7 @@ export class Room {
       registerReadyCheckHandlers(this, handlers);
       registerPickHandlers(this, handlers);
       registerCallHandlers(this, handlers);
+      registerHistoryHandlers(this, handlers);
       handlers.on("disconnect", () => this.onDisconnect(socket));
     });
   }
@@ -628,6 +652,7 @@ export class Room {
     clearTimeout(this.subtitleOffsetChatTimer);
     clearTimeout(this.settingsChat?.timer);
     clearTimeout(this.callExpiryTimer);
+    clearTimeout(this.historyBroadcastTimer);
     // Unregister the namespace so it doesn't linger (or get duplicated on reload)
     this.io._nsps.delete(this.roomId);
   };

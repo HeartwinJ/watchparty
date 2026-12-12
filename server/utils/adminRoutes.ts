@@ -8,6 +8,7 @@
  * Each route has its own guard (no router.use("/admin")), so the client's /admin page still gets the SPA fallback.
  * With `manage`, also the admin page's users, rooms and usage routes (registerAdminManagement below).
  */
+import { deleteUserSeriesProgress } from "./seriesProgress.ts";
 import express, { type RequestHandler, type Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { Room } from "../room.ts";
@@ -401,6 +402,7 @@ function registerAdminManagement(
       deletePasswordResets(db, id);
       db.prepare("DELETE FROM account_rooms WHERE userId = ?").run(id);
       deleteTasteSwipes(db, id);
+      deleteUserSeriesProgress(db, id);
       db.prepare("DELETE FROM users WHERE id = ?").run(id);
       db.exec("COMMIT");
     } catch (e) {

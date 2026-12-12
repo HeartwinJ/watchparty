@@ -346,6 +346,10 @@ export function useRoom(roomId: string) {
         });
         player.setSocketConnected(true);
         call.onConnect();
+        // The History tab was opened before: subscribe this connection again
+        if (store.get().history !== null) {
+          cmd.historyList();
+        }
         // Use the name in our state; signed-in people start with their username, others with a random name
         const { authRequired, user } = authRef.current;
         updateName(
@@ -488,6 +492,8 @@ export function useRoom(roomId: string) {
       "REC:callSignal": call.onSignal,
       "REC:callModerated": call.onModerated,
       "REC:pick": pick.onState,
+      "REC:history": (info) =>
+        store.set({ history: Array.isArray(info?.items) ? info.items : [] }),
       "REC:pickDeck": pick.onDeck,
       "REC:ghost": (info) => {
         const ghost = info?.active === true;

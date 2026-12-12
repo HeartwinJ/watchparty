@@ -1,4 +1,4 @@
-// Chat / Queue / People tabs: selection, keyboard, counts, and the currentTab that drives unread counting.
+// Chat / Queue / History / People tabs: selection, keyboard, counts, and the currentTab that drives unread counting.
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SidePanels } from "./SidePanels";
@@ -47,6 +47,10 @@ describe("SidePanels", () => {
     expect(tab(/Chat/).getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(list, { key: "End" });
     expect(tab(/People/).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(list, { key: "ArrowLeft" });
+    expect(tab(/History/).getAttribute("aria-selected")).toBe("true");
+    expect(room.cmd.historyList).toHaveBeenCalled();
+    fireEvent.keyDown(list, { key: "End" });
     fireEvent.keyDown(list, { key: "x" });
     expect(tab(/People/).getAttribute("aria-selected")).toBe("true");
   });

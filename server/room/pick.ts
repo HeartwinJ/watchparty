@@ -4,6 +4,7 @@ import { Room } from "../room.ts";
 import { PickController } from "../pickController.ts";
 import { buildTasteProfile, recordTasteSwipe } from "../taste.ts";
 import { listRoomHistory } from "../utils/history.ts";
+import { seriesProgressOf } from "../utils/seriesProgress.ts";
 import { playQueueItem } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
 
@@ -40,6 +41,8 @@ export function createPickController(room: Room) {
     roomSize: () => room.roster.length,
     queue: () => room.playlist,
     history: () => listRoomHistory(room.db, room.roomId),
+    seriesProgress: (userIds, seriesId) =>
+      seriesProgressOf(room.db, userIds, seriesId),
     playQueueItem: (url, by) => playQueueItem(room, url, by),
     playHistoryItem: (entry, by) =>
       room.cmdHost(

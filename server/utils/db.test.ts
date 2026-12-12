@@ -49,11 +49,13 @@ describe("db", () => {
       "password_resets",
       "account_rooms",
       "taste_swipes",
+      "series_progress",
     ]) {
       db.exec(`DROP TABLE ${table}`);
     }
     db.exec("DROP TABLE audit_events");
     db.exec("ALTER TABLE rooms DROP COLUMN pinned");
+    db.exec("DROP INDEX history_room");
     db.exec("DROP INDEX rooms_hostUserId");
     db.exec("ALTER TABLE rooms DROP COLUMN hostUserId");
     db.exec("DROP TABLE users");

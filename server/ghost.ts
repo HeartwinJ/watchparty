@@ -14,6 +14,8 @@
 /** Commands a ghost may send: pure reads, nothing that changes the room or that anyone else could notice */
 export const GHOST_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   "CMD:askHost",
+  // The room's History tab (titles only, like the queue they already see)
+  "CMD:historyList",
 ]);
 
 /** The Socket.IO room every ghost socket joins, so broadcasts that must not reach them can exclude it */

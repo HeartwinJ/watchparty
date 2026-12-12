@@ -18,7 +18,15 @@ vi.mock("../../router", async (importOriginal) => ({
   navigate: (...args: unknown[]) => navigate(...args),
 }));
 
+const toastMock = vi.fn();
+vi.mock("../App/ui/toast", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../App/ui/toast")>()),
+  toast: (...a: unknown[]) => toastMock(...a),
+}));
+
 let historyItems: unknown[] = [];
+let seriesItems: unknown[] = [];
+let seriesResume: Response | null = null;
 const calls: { url: string; method: string }[] = [];
 vi.mock("../../utils/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/api")>()),
@@ -27,6 +35,12 @@ vi.mock("../../utils/api", async (importOriginal) => ({
     calls.push({ url, method });
     if (url.startsWith("/history?")) {
       return new Response(JSON.stringify(historyItems));
+    }
+    if (url === "/history/series") {
+      return new Response(JSON.stringify(seriesItems));
+    }
+    if (url.startsWith("/history/series/") && seriesResume) {
+      return seriesResume;
     }
     if (method === "DELETE") {
       return new Response(null, { status: 204 });
@@ -78,6 +92,8 @@ function visibleStrings(root: HTMLElement): string {
 
 beforeEach(() => {
   historyItems = [];
+  seriesItems = [];
+  seriesResume = null;
   calls.length = 0;
   navigate.mockClear();
   window.localStorage.clear();
@@ -148,6 +164,80 @@ describe("Continue watching", () => {
       expect(screen.queryByText("Continue watching")).toBeNull(),
     );
     expect(calls).toContainEqual({ url: "/history/9", method: "DELETE" });
+  });
+
+  it("shows a series once, at the account's place in it, and starts its next episode", async () => {
+    historyItems = [item({ id: 4, updatedAt: 50 })];
+    seriesItems = [
+      {
+        seriesId: "meta:tt0000001",
+        title: "Example Show",
+        poster: null,
+        season: 2,
+        episode: 6,
+        episodeTitle: "Sixth",
+        position: 1300,
+        duration: 1320,
+        finished: true,
+        updatedAt: 400,
+        next: { season: 2, episode: 7, title: "Seventh" },
+      },
+    ];
+    renderHome();
+    const cards = await screen.findAllByRole("button", { name: /^Resume / });
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain("S02E07 · Seventh");
+    expect(cards[0].textContent).toContain("Next episode");
+    fireEvent.click(cards[0]);
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/watch/brave-otter"),
+    );
+    expect(calls).toContainEqual({
+      url: "/history/series/meta%3Att0000001/resume",
+      method: "POST",
+    });
+  });
+
+  it("explains why a series can't start, and removes it", async () => {
+    seriesItems = [
+      {
+        seriesId: "meta:tt0000001",
+        title: "Example Show",
+        poster: null,
+        season: 1,
+        episode: 1,
+        episodeTitle: null,
+        position: 100,
+        duration: null,
+        finished: false,
+        updatedAt: 1,
+        next: null,
+      },
+    ];
+    seriesResume = new Response(JSON.stringify({ error: "no_stream" }), {
+      status: 502,
+    });
+    renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: /^Resume / }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "Couldn't find a stream for the next episode.",
+        { tone: "danger" },
+      ),
+    );
+    seriesResume = new Response(null, { status: 204 });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove Example Show from Continue watching",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Continue watching")).toBeNull(),
+    );
+    expect(calls).toContainEqual({
+      url: "/history/series/meta%3Att0000001",
+      method: "DELETE",
+    });
   });
 
   it("never shows a video URL, even if the server sent one", async () => {

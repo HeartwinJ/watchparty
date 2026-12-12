@@ -138,6 +138,21 @@ describe("useRoom", () => {
     expect(socket.emits("CMD:name")).toEqual([["sam"]]);
   });
 
+  it("keeps the History tab's list and asks again after a reconnect", async () => {
+    const { result, socket } = await setup();
+    await act(async () => socket.receive("connect"));
+    // Never asked: a reconnect doesn't subscribe
+    expect(socket.emits("CMD:historyList")).toEqual([]);
+    expect(result.current.state.history).toBeNull();
+    const items = [{ id: 3, title: "Show" }];
+    act(() => socket.receive("REC:history", { items }));
+    expect(result.current.state.history).toEqual(items);
+    act(() => socket.receive("REC:history", null));
+    expect(result.current.state.history).toEqual([]);
+    await act(async () => socket.receive("connect"));
+    expect(socket.emits("CMD:historyList")).toEqual([[]]);
+  });
+
   it("returns to the login screen on an unauthorized connect_error", async () => {
     const { result, socket } = await setup();
     act(() => socket.receive("connect_error", new Error("unauthorized")));

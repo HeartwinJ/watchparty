@@ -106,8 +106,10 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `ui/RoomUi.tsx`                           | `useRoomUi()`: picker open, sidebar collapsed, chat overlay, settings modal                                             |
 | `ui/toast.tsx`                            | `toast(message, {tone, action})`                                                                                        |
 | `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                     |
-| `shell/SidePanels.tsx`                    | Chat / Queue / People tabs (shared by the sidebar and the bottom sheet), unread badge                                   |
+| `shell/SidePanels.tsx`                    | Chat / Queue / History / People tabs (shared by the sidebar and the bottom sheet), unread badge                         |
 | `shell/QueuePanel.tsx`                    | Now playing + playlist: drag to reorder, play now/next, move, remove, empty state                                       |
+| `shell/HistoryPanel.tsx`                  | The room's watch history: poster, episode, progress bar or Watched, when; Resume/Play, Add to queue, remove (host)      |
+| `shell/historyList.ts`                    | History rows' status line ("12 min left · 2 h ago", "Watched · Yesterday") and Play label (pure, tested)                |
 | `shell/PeoplePanel.tsx`                   | Invite box, roster (+ voice call icons, speaking ring), rename popover, host: crown, Make host, moderation, removal     |
 | `shell/SidebarResize.tsx`                 | Drag/keyboard resize of the desktop sidebar (`sidebarWidth.ts`: clamp + localStorage)                                   |
 | `shell/BottomSheet.tsx`                   | Phone sheet snap points min/docked/full (`sheet.ts`: pure snap logic)                                                   |
@@ -157,6 +159,13 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   height comes from the snap point (`sheet.ts`); drag the handle, tap it to toggle docked/full, or use ↑/↓.
 - The panels stay at the same place in the React tree at every breakpoint, so `Chat` (and `room.chatRef`) keeps its
   state. `SidePanels` sets `state.currentTab` to the visible tab or `"none"` so `useChat` counts unread messages.
+- **History tab** (`HistoryPanel`): mounting it sends `CMD:historyList` (`room.cmd.historyList()`); `REC:history`
+  fills `state.history` (null until then) and keeps it current while the socket is subscribed, and `useRoom`'s
+  `connect` handler asks again after a reconnect once it was opened. Rows look like the Queue's (`qItem`, `thumb`)
+  with a copper progress bar on the thumbnail. Play (`cmd.historyPlay(id)`) resumes for everyone where the room left
+  off (from the start once finished), the ⋯ menu adds to the queue (`historyQueue`) and, for `canControlRoom(state)`,
+  removes the entry (`historyRemove`). Ghosts see the list without any buttons. Entries only ever carry titles, never
+  URLs.
 - Breakpoints: ≤ 1100px hides the avatars, ≤ 960px turns Invite into an icon, ≤ 768px is the phone layout.
 - `<SyncIndicator room={room} />` sits at the start of the top bar's right-hand group (`RoomTopBar.tsx`) and
   `<SourcePicker room={room} />` at the end of `RoomLayout` in `App.tsx`. The picker opens via `useRoomUi().openPicker()` (top bar trigger, `/`, phone "Change"); the Queue tab's "Add to

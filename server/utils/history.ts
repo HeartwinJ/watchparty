@@ -13,8 +13,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { subtitleOffsetKey } from "./subtitleOffset.ts";
 import { getYoutubeVideoID } from "./youtube.ts";
 
-/** Rows kept in total (oldest pruned first) */
-export const HISTORY_MAX_ROWS = 200;
+/** Rows kept per room (its oldest pruned first), so one busy room can't push out the others' history */
+export const HISTORY_ROOM_MAX_ROWS = 50;
+/** Rows kept in total across every room (a sanity bound; oldest pruned first) */
+export const HISTORY_MAX_ROWS = 5000;
 /** How often a playing item's position is written (pause, seek and host changes write right away) */
 export const HISTORY_SAVE_INTERVAL_MS = 30_000;
 /** An item counts as finished once its position reaches this share of the duration (or it ended) */
@@ -281,17 +283,42 @@ export function upsertHistory(
     now,
     HISTORY_FINISHED_RATIO,
   );
-  pruneHistory(db);
+  pruneHistory(db, { roomId: entry.roomId });
 }
 
-export function pruneHistory(db: DatabaseSync, max = HISTORY_MAX_ROWS) {
-  return Number(
-    db
-      .prepare(
-        `DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY updatedAt DESC, id DESC LIMIT ?)`,
-      )
-      .run(max).changes,
-  );
+/**
+ * Drops the oldest rows: beyond `perRoom` in `roomId` (when given), then beyond `max` in total (only counted when the
+ * table is over it). Returns how many rows were deleted.
+ */
+export function pruneHistory(
+  db: DatabaseSync,
+  opts: { roomId?: string; perRoom?: number; max?: number } = {},
+) {
+  const { perRoom = HISTORY_ROOM_MAX_ROWS, max = HISTORY_MAX_ROWS } = opts;
+  let deleted = 0;
+  if (opts.roomId !== undefined) {
+    deleted += Number(
+      db
+        .prepare(
+          `DELETE FROM history WHERE roomId = ? AND id NOT IN
+             (SELECT id FROM history WHERE roomId = ? ORDER BY updatedAt DESC, id DESC LIMIT ?)`,
+        )
+        .run(opts.roomId, opts.roomId, perRoom).changes,
+    );
+  }
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM history").get() as {
+    n: number;
+  };
+  if (Number(n) > max) {
+    deleted += Number(
+      db
+        .prepare(
+          `DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY updatedAt DESC, id DESC LIMIT ?)`,
+        )
+        .run(max).changes,
+    );
+  }
+  return deleted;
 }
 
 const toItem = (row: HistoryRow): HistoryItem => ({
@@ -354,6 +381,35 @@ function toEntry(row: HistoryRow): HistoryEntry {
     meta = null;
   }
   return { ...toItem(row), itemKey: row.itemKey, url: row.url, meta };
+}
+
+/** The room's History tab (REC:history): one room's entries, newest first, without URLs, metadata or roomId */
+export function listRoomItems(
+  db: DatabaseSync,
+  roomId: string,
+  limit = HISTORY_ROOM_MAX_ROWS,
+): RoomHistoryItem[] {
+  const rows = db
+    .prepare(
+      `SELECT id, groupKey, kind, title, subtitle, poster, position, duration, finished, updatedAt
+         FROM history WHERE roomId = ? ORDER BY updatedAt DESC, id DESC LIMIT ?`,
+    )
+    .all(roomId, limit) as unknown as HistoryRow[];
+  return rows.map((row) => {
+    const item = toItem({ ...row, roomId: "" });
+    return {
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      subtitle: item.subtitle,
+      poster: item.poster,
+      position: item.position,
+      duration: item.duration,
+      updatedAt: item.updatedAt,
+      finished: item.finished,
+      group: item.group,
+    };
+  });
 }
 
 /** One room's entries, newest first, with URLs and metadata (server-only: Pick together's "Continue" cards) */
@@ -429,16 +485,39 @@ export class HistoryRecorder {
   private introSkip = 0;
   private hint: { name?: string | null; img?: string | null } | null = null;
   private youtubeNames = new Map<string, string>();
+  private onWrite: ((write: HistoryWrite) => void) | undefined;
+  private onChange: (() => void) | undefined;
 
   constructor(
     db: DatabaseSync,
     roomId: string,
-    opts: { now?: () => number; lookupYoutube?: YoutubeLookup } = {},
+    opts: {
+      now?: () => number;
+      lookupYoutube?: YoutubeLookup;
+      /** After every saved entry (the room records the series progress of the accounts in it) */
+      onWrite?: (write: HistoryWrite) => void;
+      /** After anything changed this room's rows (the History tab's REC:history) */
+      onChange?: () => void;
+    } = {},
   ) {
     this.db = db;
     this.roomId = roomId;
     this.now = opts.now ?? Date.now;
     this.lookupYoutube = opts.lookupYoutube;
+    this.onWrite = opts.onWrite;
+    this.onChange = opts.onChange;
+  }
+
+  /** Calls a hook without letting it break playback */
+  private notify(write?: HistoryWrite) {
+    try {
+      if (write) {
+        this.onWrite?.(write);
+      }
+      this.onChange?.();
+    } catch (e) {
+      console.warn("[history] hook failed:", e);
+    }
   }
 
   /** Resets the per-video state when the room's video isn't the one it was collected for */
@@ -500,24 +579,23 @@ export class HistoryRecorder {
       this.fillYoutubeName(desc);
     }
     const position = Math.round(snap.position * 10) / 10;
+    const write: HistoryWrite = {
+      ...desc,
+      roomId: this.roomId,
+      url: snap.video,
+      meta: snap.meta,
+      position,
+      duration: this.duration,
+      finished: isFinished(position, this.duration, this.ended),
+    };
     try {
-      upsertHistory(
-        this.db,
-        {
-          ...desc,
-          roomId: this.roomId,
-          url: snap.video,
-          meta: snap.meta,
-          position,
-          duration: this.duration,
-          finished: isFinished(position, this.duration, this.ended),
-        },
-        this.now(),
-      );
+      upsertHistory(this.db, write, this.now());
       this.lastWriteAt = this.now();
     } catch (e) {
       console.warn("[history] failed to save:", e);
+      return;
     }
+    this.notify(write);
   }
 
   /** Called every second; writes while playing, at most every HISTORY_SAVE_INTERVAL_MS */
@@ -586,6 +664,7 @@ export class HistoryRecorder {
               "UPDATE history SET title = ? WHERE roomId = ? AND itemKey = ?",
             )
             .run(name, this.roomId, id);
+          this.notify();
         }
         if (info?.duration && this.current === video && !this.duration) {
           this.duration = parseDuration(info.duration) ?? null;

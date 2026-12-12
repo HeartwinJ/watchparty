@@ -1,18 +1,24 @@
 import React, { useEffect, useId, useState } from "react";
-import { IconList, IconMessage, IconUsers } from "@tabler/icons-react";
+import {
+  IconHistory,
+  IconList,
+  IconMessage,
+  IconUsers,
+} from "@tabler/icons-react";
 import { Chat } from "../../Chat/Chat";
 import type { Room } from "../hooks/useRoom";
 import { QueuePanel } from "./QueuePanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { PeoplePanel } from "./PeoplePanel";
 import styles from "./Shell.module.css";
 
-export type SideTab = "chat" | "queue" | "people";
-const TABS: SideTab[] = ["chat", "queue", "people"];
+export type SideTab = "chat" | "queue" | "history" | "people";
+const TABS: SideTab[] = ["chat", "queue", "history", "people"];
 
 const isSideTab = (v: string): v is SideTab => TABS.includes(v as SideTab);
 
 /**
- * Chat / Queue / People tabs, used by both the desktop sidebar and the phone bottom sheet.
+ * Chat / Queue / History / People tabs, used by both the desktop sidebar and the phone bottom sheet.
  * `visible` is false while the sidebar is collapsed or the sheet is minimised, so unread chat keeps counting.
  */
 export const SidePanels = ({
@@ -77,6 +83,7 @@ export const SidePanels = ({
     queue: state.playlist.length ? (
       <span className={styles.count}>{state.playlist.length}</span>
     ) : null,
+    history: null,
     people: state.participants.length ? (
       <span className={styles.count}>{state.participants.length}</span>
     ) : null,
@@ -84,11 +91,13 @@ export const SidePanels = ({
   const labels: Record<SideTab, string> = {
     chat: "Chat",
     queue: "Queue",
+    history: "History",
     people: "People",
   };
   const icons: Record<SideTab, React.ReactNode> = {
     chat: <IconMessage size={16} aria-hidden="true" />,
     queue: <IconList size={16} aria-hidden="true" />,
+    history: <IconHistory size={16} aria-hidden="true" />,
     people: <IconUsers size={16} aria-hidden="true" />,
   };
 
@@ -147,6 +156,16 @@ export const SidePanels = ({
         data-panel
       >
         {tab === "queue" && <QueuePanel room={room} />}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${baseId}-panel-history`}
+        aria-labelledby={`${baseId}-tab-history`}
+        className={styles.panel}
+        hidden={tab !== "history"}
+        data-panel
+      >
+        {tab === "history" && <HistoryPanel room={room} />}
       </div>
       <div
         role="tabpanel"

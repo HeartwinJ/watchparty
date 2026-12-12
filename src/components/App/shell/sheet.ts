@@ -1,4 +1,4 @@
-// Phone bottom sheet (Chat / Queue / People): snap points and drag logic. Pure, tested.
+// Phone bottom sheet (Chat / Queue / History / People): snap points and drag logic. Pure, tested.
 
 export type SheetSnap = "min" | "docked" | "full";
 

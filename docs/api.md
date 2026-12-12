@@ -44,3 +44,9 @@ The modules behind it are described in [server.md](server.md#addons).
 ## History routes
 
 `GET /history`, `DELETE /history/:id` and `POST /history/:id/resume` are described with the recorder in [data.md](data.md#watch-history).
+
+The account's series progress ([data.md](data.md#series-progress)), all `requireAccount` and only ever the caller's own rows (`:seriesId` is `meta:tt123` or `meta:kitsu:123`, URL-encoded; anything else is `400 invalid_params`):
+
+- `GET /history/series` → `SeriesProgressItem[]` (`global.d.ts`: `{seriesId, title, poster, season, episode, episodeTitle, position, duration, finished, updatedAt, next}`, most recent first, at most 50; never a URL). `next` = `{season, episode, title}` of the episode after a finished one, from the catalog (`catalog.nextEpisode`, cached 1 h; a lookup that fails or takes over 4 s gives null), null for unfinished ones.
+- `DELETE /history/series/:seriesId` → 204 (404 when there was nothing): forgets the progress and the series' entries in the rooms the caller hosts, so it leaves Continue watching.
+- `POST /history/series/:seriesId/resume` → `{roomId}`: a new room hosted by the caller, paused, on the episode it's in at its position, or, once that's finished, on the next one at 0 with a stream picked by `Room.nextEpisodeResolver` (the same choice as the room's next-episode card). Errors: `404 not_found`, `403 room_limit` (like `/createRoom`), `503 aiostreams_not_configured` (next episode without AIOStreams), `404 no_next_episode`, `502 no_stream`.
