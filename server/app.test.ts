@@ -159,6 +159,41 @@ describe("basics", () => {
     expect(r.text).toContain("SPA");
   });
 
+  it("serves the PWA files uncached, hashed assets for a year, and never the shell for build files", async () => {
+    fs.mkdirSync(path.join(buildDir, "assets"));
+    fs.writeFileSync(path.join(buildDir, "assets", "index-abc.js"), "code");
+    fs.writeFileSync(path.join(buildDir, "sw.js"), "self");
+    fs.writeFileSync(path.join(buildDir, "version.json"), '{"buildId":"b"}');
+    await start();
+    const sw = await call("GET", "/sw.js");
+    expect(sw.text).toBe("self");
+    expect(sw.headers.get("cache-control")).toBe("no-cache");
+    expect(sw.headers.get("content-type")).toContain("javascript");
+    expect(
+      (await call("GET", "/version.json")).headers.get("cache-control"),
+    ).toBe("no-cache");
+    expect(
+      (await call("GET", "/assets/index-abc.js")).headers.get("cache-control"),
+    ).toBe("public, max-age=31536000, immutable");
+    const shell = await call("GET", "/watch/a");
+    expect(shell.headers.get("cache-control")).toBe("no-cache");
+    expect((await call("GET", "/")).headers.get("cache-control")).toBe(
+      "no-cache",
+    );
+    // A chunk of an older build, or a build without a service worker: 404, not index.html
+    for (const p of [
+      "/assets/index-old.js",
+      "/manifest.webmanifest",
+      "/sw.js/x",
+    ]) {
+      const r = await call("GET", p);
+      expect(r.status).toBe(404);
+      expect(r.text).not.toContain("SPA");
+    }
+    fs.rmSync(path.join(buildDir, "sw.js"));
+    expect((await call("GET", "/sw.js")).status).toBe(404);
+  });
+
   it("reflects the origin with credentials only in development", async () => {
     await start({ NODE_ENV: "development" });
     const resp = await realFetch(base + "/ping", {

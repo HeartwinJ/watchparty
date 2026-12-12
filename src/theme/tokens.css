@@ -98,6 +98,11 @@
   --wp-sh-3: 0 24px 64px rgba(0, 0, 0, 0.6);
 
   /* Layout */
+  /* Notches and the home indicator (viewport-fit=cover; non-zero mainly when installed as an app on a phone) */
+  --wp-safe-top: env(safe-area-inset-top, 0px);
+  --wp-safe-right: env(safe-area-inset-right, 0px);
+  --wp-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --wp-safe-left: env(safe-area-inset-left, 0px);
   --wp-topbar-h: 52px;
   --wp-sidebar-w: 360px;
   --wp-sidebar-min: 280px;

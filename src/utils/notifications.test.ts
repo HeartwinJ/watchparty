@@ -27,6 +27,7 @@ import {
   videoTitle,
   writeNotifyPref,
 } from "./notifications";
+import * as pwa from "../pwa/pwa";
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
   id: "alex",
@@ -407,6 +408,63 @@ describe("showNotification", () => {
     expect(
       showNotification({ kind: "chat", title: "t", body: "b" }, "r"),
     ).toBeNull();
+  });
+});
+
+describe("showNotification through the service worker", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("uses the registration (Android) with the page to focus on click", async () => {
+    const closeA = vi.fn();
+    const registration = {
+      showNotification: vi.fn(async () => {}),
+      getNotifications: vi.fn(async () => [{ close: closeA }]),
+    };
+    vi.spyOn(pwa, "getSwRegistration").mockReturnValue(
+      registration as unknown as ServiceWorkerRegistration,
+    );
+    const ctor = vi.fn();
+    vi.stubGlobal("Notification", ctor);
+    const n = showNotification(
+      { kind: "join", title: "Room", body: "Alex joined" },
+      "home:calm-fox",
+      "/watch/calm-fox",
+    );
+    expect(ctor).not.toHaveBeenCalled();
+    expect(registration.showNotification).toHaveBeenCalledWith("Room", {
+      body: "Alex joined",
+      tag: "wp:home:calm-fox:join",
+      icon: "/icons/icon-192.png",
+      data: { url: "/watch/calm-fox" },
+    });
+    n!.close();
+    await vi.waitFor(() => expect(closeA).toHaveBeenCalled());
+    expect(registration.getNotifications).toHaveBeenCalledWith({
+      tag: "wp:home:calm-fox:join",
+    });
+  });
+
+  it("defaults to this page and swallows the registration's errors", async () => {
+    const registration = {
+      showNotification: vi.fn(async () => {
+        throw new TypeError("no permission");
+      }),
+      getNotifications: vi.fn(async () => {
+        throw new TypeError("gone");
+      }),
+    };
+    vi.spyOn(pwa, "getSwRegistration").mockReturnValue(
+      registration as unknown as ServiceWorkerRegistration,
+    );
+    window.history.replaceState(null, "", "/watch/a");
+    const n = showNotification({ kind: "chat", title: "t", body: "b" }, "a");
+    expect(registration.showNotification).toHaveBeenCalledWith(
+      "t",
+      expect.objectContaining({ data: { url: "/watch/a" } }),
+    );
+    n!.close();
+    await Promise.resolve();
+    window.history.replaceState(null, "", "/");
   });
 });
 

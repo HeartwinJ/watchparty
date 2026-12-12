@@ -12,8 +12,12 @@ export interface ToastOptions {
   tone?: ToastTone;
   /** Optional title line above the message */
   title?: string;
-  /** Auto-close delay in ms. Defaults to 4500, or 7000 when there is an action. */
-  duration?: number;
+  /** Auto-close delay in ms (false: stays until closed). Defaults to 4500, or 7000 when there is an action. */
+  duration?: number | false;
+  /** Show the close (×) button (default true) */
+  closable?: boolean;
+  /** The person closed it with × (not called for actions or programmatic hides) */
+  onDismiss?: () => void;
   /** Stable id so repeated toasts replace each other instead of stacking */
   id?: string;
   action?: ToastAction;
@@ -47,6 +51,8 @@ export function toast(message: React.ReactNode, opts: ToastOptions = {}) {
       key={action.label}
       size="compact-sm"
       variant="light"
+      // Long messages wrap; the button keeps its size
+      style={{ flexShrink: 0 }}
       onClick={() => {
         notifications.hide(id);
         action.onClick();
@@ -61,6 +67,10 @@ export function toast(message: React.ReactNode, opts: ToastOptions = {}) {
     color: toneColor[opts.tone ?? "neutral"],
     autoClose: opts.duration ?? (actions.length ? 7000 : 4500),
     withBorder: true,
+    withCloseButton: opts.closable ?? true,
+    closeButtonProps: opts.onDismiss
+      ? { onClick: opts.onDismiss, "aria-label": "Close" }
+      : undefined,
     message:
       actions.length === 1 ? (
         <Group justify="space-between" wrap="nowrap" gap="sm">

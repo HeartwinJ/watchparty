@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { setRoomActivity } from "../../pwa/pwa";
 import { useMediaQuery } from "@mantine/hooks";
 import { useRoom, type Room } from "./hooks/useRoom";
 import { useMediaSession } from "./hooks/useMediaSession";
@@ -71,6 +72,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
   // A ghost (view only) can't change what's playing
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
+  useInstallNudgeActivity(room);
   const roomName = roomDisplayName(roomId, state.roomSettings.title);
   // Background notifications and the tab title's unread count (room setting, each person opts in)
   const notify = useRoomNotifications(room, roomId, roomName);
@@ -145,6 +147,14 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
     </div>
   );
 };
+
+/** Tells the install nudge (pwa/) whether a video plays here and whether this is a ghost */
+function useInstallNudgeActivity(room: Room) {
+  const { roomMedia, roomPaused, ghost } = room.state;
+  const playing = Boolean(roomMedia) && !roomPaused;
+  useEffect(() => setRoomActivity({ playing, ghost }), [playing, ghost]);
+  useEffect(() => () => setRoomActivity(null), []);
+}
 
 /** Remembers this room (and the title of what's playing) for the home page's recent rooms. */
 function useRecentRoom(room: Room, roomId: string) {

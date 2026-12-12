@@ -2,6 +2,8 @@
 
 .room {
   height: 100dvh;
+  /* Below the status bar and clear of the notch when installed as an app */
+  padding: var(--wp-safe-top) var(--wp-safe-right) 0 var(--wp-safe-left);
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(
       --room-sidebar-w,
@@ -87,8 +89,8 @@
 .room[data-layout="phone"] .sidebar {
   /* Positioned by the bottom sheet (height comes from its snap point); the grid row is only a spacer */
   position: fixed;
-  left: 0;
-  right: 0;
+  left: var(--wp-safe-left);
+  right: var(--wp-safe-right);
   bottom: 0;
   flex-direction: column;
   border-left: 0;

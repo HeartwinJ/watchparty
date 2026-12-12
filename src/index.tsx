@@ -16,6 +16,8 @@ import { NotFound } from "./components/StatusPage/NotFound";
 import { AdminRoute } from "./components/Admin/AdminRoute";
 import { ErrorBoundary } from "./components/ErrorBoundary/ErrorBoundary";
 import { useRoute, type Route } from "./router";
+import { PwaPrompts } from "./pwa/PwaPrompts";
+import { startPwa } from "./pwa/pwa";
 
 // Redirect old-style URLs
 if (window.location.hash && window.location.pathname === "/") {
@@ -62,10 +64,13 @@ const WatchParty = () => {
       <Notifications position="top-center" limit={3} zIndex={500} />
       <AuthGate>
         <Routes />
+        <PwaPrompts />
       </AuthGate>
     </MantineProvider>
   );
 };
+// The service worker (production builds), the install prompt and new-version checks
+startPwa();
 const container = document.getElementById("root");
 const root = createRoot(container!);
 root.render(<WatchParty />);

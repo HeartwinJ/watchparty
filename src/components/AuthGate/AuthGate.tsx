@@ -13,6 +13,7 @@ import {
   IconClock,
   IconLock,
   IconUser,
+  IconWifiOff,
 } from "@tabler/icons-react";
 import { onUnauthorized } from "../../utils/api";
 import {
@@ -112,6 +113,16 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
     };
   }, [state.status]);
 
+  // Back online after the offline card: try again by itself
+  useEffect(() => {
+    if (state.status !== "error") {
+      return;
+    }
+    const retry = () => dispatch({ type: "retry" });
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [state.status]);
+
   useEffect(
     () =>
       onUnauthorized(() =>
@@ -181,6 +192,23 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
         </StatusPage>
       );
     case "error":
+      if (!navigator.onLine) {
+        // The service worker opened the stored app shell without a connection
+        return (
+          <StatusPage
+            icon={<IconWifiOff size={22} color="var(--wp-text-2)" />}
+            title="You're offline"
+            actions={
+              <Button onClick={() => dispatch({ type: "retry" })}>Retry</Button>
+            }
+          >
+            <p className={statusStyles.text}>
+              WatchParty needs a connection to watch together. It'll pick up
+              again when you're back online.
+            </p>
+          </StatusPage>
+        );
+      }
       return (
         <StatusPage
           icon={<IconAlertTriangle size={22} color="var(--wp-danger)" />}

@@ -100,6 +100,8 @@ docker compose up -d     # rebuilds what changed (layer cache), then recreates t
 docker image prune -f    # optional: drop old image layers
 ```
 
+Open tabs notice the new version on their own (within 30 minutes, or when someone switches back to the tab) and show **A newer version of WatchParty is available · Reload**; nothing reloads by itself. The app serves `sw.js`, `version.json` and `index.html` with `Cache-Control: no-cache`, which Cloudflare respects by default. If you add a Cloudflare cache rule such as "Cache Everything", exclude `/sw.js`, `/version.json` and `/` pages from it, or installed apps keep the old version until the edge cache expires.
+
 `up -d` recreates the app container only if the image changed. It gets SIGTERM, saves every room to SQLite and exits; rooms come back on start. To run a specific version, `git checkout <commit>` before `docker compose up -d`.
 
 ## Logs

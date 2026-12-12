@@ -1,5 +1,8 @@
 import { loadEnvFile } from "node:process";
 import fs from "node:fs";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+import { build as viteBuild, type Plugin } from "vite";
 
 try {
   loadEnvFile();
@@ -7,7 +10,68 @@ try {
   console.log(e);
 }
 
+// Identifies this client build: baked into the app and the service worker, and written to build/version.json, so open
+// tabs can tell a new deploy is out (src/pwa/)
+const buildId =
+  process.env.WP_BUILD_ID ||
+  `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+
+/**
+ * Production builds only: bundles src/pwa/sw.ts to build/sw.js (with the build id and the build's file lists baked in)
+ * and writes build/version.json. `npm run ui` never has a service worker.
+ */
+function pwaPlugin(): Plugin {
+  let outDir = "build";
+  return {
+    name: "watchparty-pwa",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const html = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+      // What index.html loads right away: stored when the worker installs
+      const precache = [
+        ...new Set(
+          [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(
+            (m) => m[1],
+          ),
+        ),
+      ];
+      const assets = fs
+        .readdirSync(path.join(outDir, "assets"), { recursive: true })
+        .map((f) => "/assets/" + String(f).split(path.sep).join("/"));
+      await viteBuild({
+        configFile: false,
+        logLevel: "warn",
+        publicDir: false,
+        define: {
+          __WP_SW_CONFIG__: JSON.stringify({ buildId, precache, assets }),
+        },
+        build: {
+          outDir,
+          emptyOutDir: false,
+          copyPublicDir: false,
+          minify: true,
+          lib: {
+            entry: path.resolve("src/pwa/sw.ts"),
+            formats: ["iife"],
+            name: "wpServiceWorker",
+            fileName: () => "sw.js",
+          },
+        },
+      });
+      fs.writeFileSync(
+        path.join(outDir, "version.json"),
+        JSON.stringify({ buildId }),
+      );
+    },
+  };
+}
+
 export default {
+  plugins: [pwaPlugin()],
+  define: { __WP_BUILD_ID__: JSON.stringify(buildId) },
   build: {
     outDir: "build",
     // sourcemap: true,

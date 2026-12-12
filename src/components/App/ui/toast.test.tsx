@@ -75,3 +75,19 @@ describe("toast", () => {
     expect(a).not.toHaveBeenCalled();
   });
 });
+
+describe("toast options", () => {
+  it("stays open without a close button, or reports a close", async () => {
+    const onDismiss = vi.fn();
+    act(() => {
+      toast("Sticky", { id: "sticky", duration: false, closable: false });
+      toast("Closable", { id: "closable", duration: false, onDismiss });
+    });
+    await screen.findByText("Sticky");
+    await screen.findByText("Closable");
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    expect(closes).toHaveLength(1);
+    fireEvent.click(closes[0]);
+    expect(onDismiss).toHaveBeenCalled();
+  });
+});
