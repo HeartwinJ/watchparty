@@ -372,3 +372,24 @@ export function homeJoinNotification(room: AccountRoom, name: string) {
         : `${room.peopleNow} people are in your room`,
   };
 }
+
+/** How often Home asks GET /rooms/mine while it's in a background tab and could notify */
+export const HOME_POLL_MS = 60_000;
+
+/**
+ * Whether Home should poll for people joining: in a background tab, notifications allowed and not turned off on this
+ * device, and at least one hosted room has the setting on. Otherwise it never polls.
+ */
+export function shouldPollHome(opts: {
+  hidden: boolean;
+  permission: NotifyPermission;
+  pref: NotifyPref;
+  hosted: AccountRoom[];
+}): boolean {
+  return (
+    opts.hidden &&
+    opts.permission === "granted" &&
+    opts.pref !== "off" &&
+    opts.hosted.some((r) => r.notifications)
+  );
+}

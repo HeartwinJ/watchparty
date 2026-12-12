@@ -14,6 +14,7 @@ import {
 import { DeleteRoomModal } from "../DeleteRoomModal/DeleteRoomModal";
 import { toast } from "../App/ui/toast";
 import { RoomRow } from "./RoomRow";
+import { useHomeNotifications } from "./useHomeNotifications";
 import styles from "./Home.module.css";
 
 type Load =
@@ -59,6 +60,11 @@ export const MyRooms = () => {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
+
+  // Someone joins a room with notifications on while Home is in a background tab
+  useHomeNotifications(load.status === "ready" ? load.rooms : null, (rooms) =>
+    setLoad({ status: "ready", rooms }),
+  );
 
   const confirmDelete = async () => {
     if (!toDelete || deleting) {
