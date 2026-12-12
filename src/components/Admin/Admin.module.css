@@ -30,6 +30,16 @@
   padding-bottom: var(--wp-sp-3);
 }
 
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title .refresh {
+  margin-left: -2px;
+}
+
 .top h1 {
   margin: 0;
   font-size: var(--wp-fs-xl);
@@ -52,7 +62,7 @@
   grid-template-columns: auto;
   align-content: center;
   gap: 0 var(--wp-sp-2);
-  min-width: 108px;
+  min-width: 84px;
   padding: 6px var(--wp-sp-3);
   border: 1px solid var(--wp-border);
   border-radius: var(--wp-r-md);
@@ -474,7 +484,17 @@
 
 .roomRow {
   --cols: 20px minmax(180px, 2.4fr) minmax(90px, 1fr) minmax(130px, 1.2fr) 48px
-    minmax(150px, auto);
+    176px;
+}
+
+/* Narrow desktops: the rooms table drops its Videos column so the actions stay visible */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .roomRow {
+    --cols: 20px minmax(150px, 2fr) minmax(80px, 1fr) minmax(110px, 1fr) 176px;
+  }
+  .roomRow > :nth-child(5) {
+    display: none;
+  }
 }
 
 .roomRow[data-selected] {
@@ -1073,8 +1093,11 @@
     margin-left: 0;
     overflow-x: auto;
   }
-  .refresh {
-    margin-left: auto;
+  .title {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
   .tabList {
     order: 4;

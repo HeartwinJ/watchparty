@@ -194,7 +194,25 @@ const AdminPage = ({
             classNames={{ root: styles.tabs, panel: styles.panel }}
           >
             <header className={styles.top}>
-              <h1>Admin</h1>
+              <div className={styles.title}>
+                <h1>Admin</h1>
+                <div className={styles.refresh}>
+                  <UpdatedAt at={updatedAt} />
+                  <Tooltip
+                    label="Refresh (R) · 1–5 sections · / search"
+                    zIndex={400}
+                  >
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      onClick={parent.refresh}
+                      aria-label="Refresh"
+                    >
+                      <IconRefresh size={18} />
+                    </ActionIcon>
+                  </Tooltip>
+                </div>
+              </div>
               <Tabs.List className={styles.tabList}>
                 <Tabs.Tab value="people" leftSection={<IconUsers size={16} />}>
                   People
@@ -264,22 +282,6 @@ const AdminPage = ({
                   warn={Boolean(o && isBackupStale(o.lastBackupAt))}
                   onClick={() => show("server")}
                 />
-              </div>
-              <div className={styles.refresh}>
-                <UpdatedAt at={updatedAt} />
-                <Tooltip
-                  label="Refresh (R) · 1–5 sections · / search"
-                  zIndex={400}
-                >
-                  <ActionIcon
-                    variant="subtle"
-                    color="gray"
-                    onClick={parent.refresh}
-                    aria-label="Refresh"
-                  >
-                    <IconRefresh size={18} />
-                  </ActionIcon>
-                </Tooltip>
               </div>
             </header>
             <Tabs.Panel value="people">
