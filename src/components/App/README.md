@@ -173,7 +173,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - `<SyncIndicator room={room} />` sits at the start of the top bar's right-hand group (`RoomTopBar.tsx`) and
   `<SourcePicker room={room} />` at the end of `RoomLayout` in `App.tsx`. The picker opens via `useRoomUi().openPicker()` (top bar trigger, `/`, phone "Change"); the Queue tab's "Add to
   queue" uses `openPicker({ mode: "queue" })`.
-- **Room settings:** `state.roomSettings` (`RoomSettings`: `title`, `readyCheck`, `nextEpisodeOffset`, `autoSyncSubtitles`, `skipIntro`) comes
+- **Room settings:** `state.roomSettings` (`RoomSettings`: `title`, `readyCheck`, `nextEpisodeOffset`, `autoSyncSubtitles`, `skipIntro`, `sponsorBlock`, `notifications`) comes
   from `REC:roomSettings` (on connect and after every change) and starts as `DEFAULT_ROOM_SETTINGS` (`roomState.ts`).
   Change it with `room.cmd.setRoomSettings(patch)`; the server normalizes, broadcasts to everyone and posts a debounced
   `roomSettings` chat line. The settings modal sends the title on blur/Enter, the ready check switch immediately and the
@@ -184,6 +184,24 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   The "Everyone in this room" section (and its `RoomPasswordSettings`: masked password with show/copy, Regenerate,
   Set your own, "Require a password" switch) is only rendered for the room's host (`canControlRoom`); everyone else sees a note (plus the current skip
   intro, read-only).
+- **Notifications** (`hooks/useRoomNotifications.ts`, `shell/Notifications.tsx`, pure logic in
+  `src/utils/notifications.ts`, all tested): only while `roomSettings.notifications` is on (host switch in the settings
+  modal, default off) and never for ghosts. `useRoomNotifications(room, roomId, roomName)` (in `App.tsx`) diffs the room
+  state after the first roster (what was there on join isn't news) and, while `document.visibilityState` is hidden,
+  shows a `Notification` for: chat from others (`isPersonMessage`: no system, personless or own lines; links replaced
+  by `[link]`, truncated), people joining (the roster never has ghosts), a new `roomMedia` (after 1.5 s so `videoMeta`
+  can arrive; `videoTitle` never returns a URL), a ready check that starts waiting for us and a call starting while we're
+  not in it, plus the scheduled start (`useScheduleAlarm`'s `onAlarm`). Tags are `wp:<roomId>:<kind>`, so each kind
+  replaces the last; `createNotifyLimiter` allows one per kind per 8 s and 6 a minute, chat and joins held back are
+  collapsed into the next one ("3 new messages · Room"), the rest dropped. Clicking focuses the tab; coming back clears
+  everything. The tab title gets `(n)` for unread chat while hidden (`titleWithBadge`), which needs no permission.
+  Per device (`localStorage` `wp-notifications`: on/off, unset = not asked): `useNotificationPrompt` shows one toast per
+  page load ("Get notified…? Turn on / Not now"); only Turn on calls `Notification.requestPermission()`. The settings
+  modal's "Notify me on this device" switch (shown while the room has them on) turns it on/off and explains a blocked
+  permission instead of asking again. `notifyStatus` combines it all (`off | ask | on | denied | unsupported | declined`).
+  Home (`components/Home/useHomeNotifications.ts`) polls `GET /rooms/mine` every 60 s only while hidden, permission is
+  granted, the device didn't turn them off and a hosted room has `notifications`; a room going from 0 people to more
+  notifies (`roomsSomeoneJoined`).
 - **Scheduled watch time** (`shell/Schedule.tsx`, pure helpers in `src/utils/schedule.ts`, tested): `state.schedule`
   (`RoomSchedule | null`) comes from `REC:schedule` (connect and every change); the host sets it with
   `room.cmd.setSchedule({at, note?} | null)` (see docs/protocol.md). Times are absolute and always shown in this device's
