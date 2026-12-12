@@ -7,7 +7,11 @@ import {
   diffRoomSettings,
   parseRoomSettingsPatch,
 } from "../roomSettings.ts";
-import { parseRoomPasswordCommand } from "../roomAccess.ts";
+import {
+  parseRoomPasswordCommand,
+  type RoomPasswordCommand,
+} from "../roomAccess.ts";
+import { recordAudit } from "../audit.ts";
 import { applyReadyCheck } from "./readyCheck.ts";
 import { loadSponsorSegments } from "./sponsorBlock.ts";
 import { emitCallState } from "./call.ts";
@@ -19,7 +23,7 @@ export function registerRoomControlHandlers(
 ) {
   on(
     "CMD:kickUser",
-    hostOnly((data) => kickUser(room, data)),
+    hostOnly((data) => kickUser(room, socket, data)),
   );
   on(
     "CMD:roomPassword",
@@ -27,7 +31,11 @@ export function registerRoomControlHandlers(
   );
   on(
     "CMD:deleteRoom",
-    hostOnly(() => room.deleteRoom(room.getActor(socket))),
+    hostOnly(() =>
+      room.deleteRoom(room.getActor(socket), {
+        actorId: accountOf(socket),
+      }),
+    ),
   );
   on(
     "CMD:transferHost",
@@ -108,22 +116,36 @@ function flushSettingsChat(room: Room) {
   }
 }
 
+/** The account behind a socket (null for guests), for the audit log */
+export const accountOf = (socket: Socket): string | null =>
+  typeof socket.data?.userId === "string" ? socket.data.userId : null;
+
 // --- People ---
 
 /**
  * Host only. Kicking a guest revokes their grant and kicking an account revokes it for this room, so they can't
  * reconnect or rejoin (until the password changes or is turned on). The platform owner is only disconnected.
  */
-function kickUser(room: Room, raw: unknown) {
+function kickUser(room: Room, socket: Socket, raw: unknown) {
   const data = raw as { userToBeKicked?: unknown } | null;
   if (!data || typeof data.userToBeKicked !== "string") {
     return;
   }
-  const target = room.io
-    .of(room.roomId)
-    .sockets.get(room.socketIdMap[data.userToBeKicked]);
-  if (!target) {
-    return;
+  kickPerson(room, data.userToBeKicked, accountOf(socket));
+}
+
+/**
+ * Removes a person (by clientId) from the room, as CMD:kickUser does (also the admin page's "Remove", via
+ * Room.kick). `actorId` is who did it, for the audit log. False when they aren't in the room.
+ */
+export function kickPerson(
+  room: Room,
+  clientId: string,
+  actorId: string | null,
+): boolean {
+  const target = room.socketOf(clientId);
+  if (!target || room.destroyed) {
+    return false;
   }
   const guestId: unknown = target.data?.guestId;
   const userId: unknown = target.data?.userId;
@@ -146,13 +168,21 @@ function kickUser(room: Room, raw: unknown) {
     }
   }
   // Out of the call right away (no grace period)
-  if (room.call.remove(data.userToBeKicked)) {
+  if (room.call.remove(clientId)) {
     emitCallState(room);
   }
+  recordAudit(room.db, {
+    kind: "room.kick",
+    actorId,
+    roomId: room.roomId,
+    targetUserId: typeof userId === "string" ? userId : null,
+    detail: room.nameMap[clientId] || null,
+  });
   for (const s of sockets) {
     s.emit("kicked");
     s.disconnect();
   }
+  return true;
 }
 
 /**
@@ -184,6 +214,12 @@ function transferHost(room: Room, socket: Socket, raw: unknown) {
     return;
   }
   room.setHost(userId);
+  recordAudit(room.db, {
+    kind: "room.host",
+    actorId: accountOf(socket),
+    roomId: room.roomId,
+    targetUserId: userId,
+  });
   room.addChatMessage(null, {
     id: socket.clientId,
     cmd: "hostTransfer",
@@ -211,11 +247,33 @@ function setRoomPassword(room: Room, socket: Socket, raw: unknown) {
     );
     return;
   }
+  applyRoomPassword(room, cmd, socket.clientId, accountOf(socket));
+}
+
+/**
+ * Applies a room password command (CMD:roomPassword, or the admin page via Room.applyPassword with `clientId` "":
+ * a chat line without a person). Returns what changed (null = nothing).
+ */
+export function applyRoomPassword(
+  room: Room,
+  cmd: RoomPasswordCommand,
+  clientId: string,
+  actorId: string | null,
+): "changed" | "on" | "off" | null {
+  if (room.destroyed) {
+    return null;
+  }
   const epoch = room.access.epoch;
   const change = room.access.apply(cmd);
   if (!change) {
-    return;
+    return null;
   }
+  recordAudit(room.db, {
+    kind: "room.password",
+    actorId,
+    roomId: room.roomId,
+    detail: change,
+  });
   room.saveRoom();
   const ns = room.io.of(room.roomId);
   for (const s of ns.sockets.values()) {
@@ -227,8 +285,9 @@ function setRoomPassword(room: Room, socket: Socket, raw: unknown) {
     }
   }
   room.addChatMessage(null, {
-    id: socket.clientId,
+    id: clientId,
     cmd: "roomPassword",
     msg: change,
   });
+  return change;
 }

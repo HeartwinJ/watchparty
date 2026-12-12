@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit.ts";
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
@@ -224,7 +225,12 @@ export function createAuth(opts: {
 
     app.post("/login", async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      if (!checkLimit(limiter, req.ip ?? "unknown", res, true)) {
+      const ip = req.ip ?? "unknown";
+      const wasBlocked = limiter.retryAfterSec(ip, now()) > 0;
+      if (!checkLimit(limiter, ip, res, true)) {
+        if (!wasBlocked && authRequired) {
+          recordAudit(db, { kind: "login.locked", ip }, now());
+        }
         return;
       }
       if (!authRequired) {
@@ -239,6 +245,12 @@ export function createAuth(opts: {
         user?.passwordHash ?? getDummyHash(),
       );
       if (!user || !ok) {
+        // The username only when it's an account's (a mistyped password in the username field isn't stored)
+        recordAudit(
+          db,
+          { kind: "login.failed", ip, targetUserId: user?.id ?? null },
+          now(),
+        );
         res.status(401).json({ error: "invalid_credentials" });
         return;
       }
@@ -325,6 +337,11 @@ export function createAuth(opts: {
         res.status(status).json({ error: result.error });
         return;
       }
+      recordAudit(
+        db,
+        { kind: "invite.used", actorId: result.user.id, ip: req.ip ?? null },
+        now(),
+      );
       setSessionCookie(req, res, result.user);
       res.json({
         user: {

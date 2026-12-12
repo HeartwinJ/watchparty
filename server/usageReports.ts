@@ -220,18 +220,33 @@ export interface UsageDetail {
   topTitles: { title: string; plays: number }[];
 }
 
-/** One room's or one account's (`userId: null` = anonymous viewers) daily series and most played titles */
+/** Whose usage: one room, one account (`userId: null` = anonymous viewers), or everything (null) */
+export type UsageTarget = { roomId: string } | { userId: string | null } | null;
+
+/** SQL filter for a target: a WHERE fragment with one parameter ("1 = ?" with 1 for everything) */
+function targetFilter(target: UsageTarget): {
+  where: string;
+  key: string | number | null;
+} {
+  if (target === null) {
+    return { where: "1 = ?", key: 1 };
+  }
+  // "userId IS ?" matches NULL too
+  return "roomId" in target
+    ? { where: "roomId = ?", key: target.roomId }
+    : { where: "userId IS ?", key: target.userId };
+}
+
+/** One room's or one account's (`userId: null` = anonymous viewers) daily series and most played titles; null = everything */
 export function usageDetail(
   db: DatabaseSync,
-  target: { roomId: string } | { userId: string | null },
+  target: UsageTarget,
   since: number | null,
   now = Date.now(),
 ): UsageDetail {
   const from = sinceOf(since);
-  const isRoom = "roomId" in target;
-  // "userId IS ?" matches NULL too
-  const where = isRoom ? "roomId = ?" : "userId IS ?";
-  const key = isRoom ? target.roomId : target.userId;
+  const isRoom = target !== null && "roomId" in target;
+  const { where, key } = targetFilter(target);
   const sessionDays = db
     .prepare(
       `SELECT date(joinedAt / 1000, 'unixepoch') AS day, COUNT(*) AS sessions, SUM(watchedSeconds) AS watched
@@ -240,7 +255,7 @@ export function usageDetail(
     .all(key, from) as { day: string; sessions: number; watched: number }[];
   // Plays without an account are automatic (queue, next episode) or by room-password viewers: they count for the
   // room, but not as anonymous viewers' picks
-  const withPlays = isRoom || key !== null;
+  const withPlays = target === null || isRoom || key !== null;
   const playDays = withPlays
     ? (db
         .prepare(
@@ -331,4 +346,113 @@ export function playsByRoom(db: DatabaseSync): Map<string, number> {
     .prepare("SELECT roomId, COUNT(*) AS n FROM usage_plays GROUP BY roomId")
     .all() as { roomId: string; n: number }[];
   return new Map(rows.map((r) => [r.roomId, Number(r.n)]));
+}
+
+/** Monday-first weekdays × 24 hours */
+export type Heatmap = number[][];
+
+/**
+ * When people are in rooms: person-hours present per weekday (Monday first) and hour, in the viewer's local time
+ * (`tzOffsetMin` = JavaScript's getTimezoneOffset(), e.g. -330 for UTC+5:30). Sessions that started in the range
+ * count; open sessions run until now.
+ */
+export function presenceHeatmap(
+  db: DatabaseSync,
+  target: UsageTarget,
+  since: number | null,
+  now = Date.now(),
+  tzOffsetMin = 0,
+): Heatmap {
+  const { where, key } = targetFilter(target);
+  const rows = db
+    .prepare(
+      `SELECT joinedAt, COALESCE(leftAt, ?) AS endAt FROM usage_sessions WHERE ${where} AND joinedAt >= ?`,
+    )
+    .all(now, key, sinceOf(since)) as { joinedAt: number; endAt: number }[];
+  const grid: Heatmap = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const shift = -tzOffsetMin * 60_000;
+  const HOUR = 3_600_000;
+  for (const r of rows) {
+    let t = Number(r.joinedAt) + shift;
+    const end = Math.min(Number(r.endAt), now) + shift;
+    while (t < end) {
+      const next = Math.min(end, (Math.floor(t / HOUR) + 1) * HOUR);
+      const d = new Date(t);
+      // getUTCDay: Sunday = 0 → Monday-first
+      grid[(d.getUTCDay() + 6) % 7][d.getUTCHours()] += (next - t) / HOUR;
+      t = next;
+    }
+  }
+  return grid.map((row) => row.map((v) => Math.round(v * 100) / 100));
+}
+
+export interface UsageTotals {
+  watchHours: number;
+  sessions: number;
+  /** Distinct accounts and guests (visits without either count once each) */
+  viewers: number;
+  videosPlayed: number;
+}
+
+/** Totals for sessions that started (and plays) in [from, to) */
+export function usageTotals(
+  db: DatabaseSync,
+  from: number,
+  to: number,
+): UsageTotals {
+  const s = db
+    .prepare(
+      `SELECT COUNT(*) AS sessions, SUM(watchedSeconds) AS watched,
+         COUNT(DISTINCT COALESCE('u:' || userId, 'g:' || guestId, 's:' || id)) AS viewers
+       FROM usage_sessions WHERE joinedAt >= ? AND joinedAt < ?`,
+    )
+    .get(from, to) as Record<string, unknown>;
+  const p = db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM usage_plays WHERE startedAt >= ? AND startedAt < ?",
+    )
+    .get(from, to) as { n: number };
+  return {
+    watchHours: hours(s.watched),
+    sessions: Number(s.sessions) || 0,
+    viewers: Number(s.viewers) || 0,
+    videosPlayed: Number(p.n) || 0,
+  };
+}
+
+export interface UsageSummary extends UsageDetail {
+  totals: UsageTotals;
+  /** The same length of time just before the range; null for "all" */
+  previous: UsageTotals | null;
+  heatmap: Heatmap;
+}
+
+/** Everything over a range: totals vs the previous period, the daily series, top titles and the heatmap */
+export function usageSummary(
+  db: DatabaseSync,
+  since: number | null,
+  now = Date.now(),
+  tzOffsetMin = 0,
+): UsageSummary {
+  const from = sinceOf(since);
+  const end = now + 1;
+  const previous =
+    since === null ? null : usageTotals(db, from - (end - from), from);
+  return {
+    ...usageDetail(db, null, since, now),
+    totals: usageTotals(db, from, end),
+    previous,
+    heatmap: presenceHeatmap(db, null, since, now, tzOffsetMin),
+  };
+}
+
+/** `?tz=` (minutes, JavaScript's getTimezoneOffset()), clamped to real offsets; 0 when missing or invalid */
+export function parseTzOffset(raw: unknown): number {
+  const n = Number(raw);
+  return typeof raw === "string" &&
+    raw !== "" &&
+    Number.isInteger(n) &&
+    Math.abs(n) <= 14 * 60
+    ? n
+    : 0;
 }

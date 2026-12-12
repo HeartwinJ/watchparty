@@ -28,6 +28,8 @@ export interface UserRow {
   disabled: boolean;
   sessionEpoch: number;
   createdAt: number;
+  /** This account's own room limit (0 = none), null = MAX_ROOMS_PER_USER */
+  maxRooms: number | null;
 }
 
 /** What the rest of the server (and GET /session) knows about a signed-in account */
@@ -77,7 +79,53 @@ const toUser = (row: Record<string, unknown>): UserRow => ({
   disabled: Boolean(row.disabled),
   sessionEpoch: Number(row.sessionEpoch),
   createdAt: Number(row.createdAt),
+  maxRooms: row.maxRooms == null ? null : Number(row.maxRooms),
 });
+
+/** The room limit that applies to an account: its own, else `fallback` (MAX_ROOMS_PER_USER); 0 = no limit */
+export const effectiveRoomLimit = (
+  user: { maxRooms?: number | null } | undefined,
+  fallback: number,
+): number => user?.maxRooms ?? fallback;
+
+/** Largest per-account room limit the admin page accepts */
+export const MAX_ROOMS_OVERRIDE = 1000;
+
+/** Sets an account's own room limit (null = back to MAX_ROOMS_PER_USER). False for an unknown account. */
+export function setUserMaxRooms(
+  db: DatabaseSync,
+  id: string,
+  maxRooms: number | null,
+): boolean {
+  return (
+    Number(
+      db.prepare("UPDATE users SET maxRooms = ? WHERE id = ?").run(maxRooms, id)
+        .changes,
+    ) > 0
+  );
+}
+
+/** Renames an account. "taken" when another account has that name (any case). */
+export function renameUser(
+  db: DatabaseSync,
+  id: string,
+  username: string,
+): "ok" | "taken" | "not_found" {
+  const other = getUserByUsername(db, username);
+  if (other && other.id !== id) {
+    return "taken";
+  }
+  try {
+    const changes = Number(
+      db.prepare("UPDATE users SET username = ? WHERE id = ?").run(username, id)
+        .changes,
+    );
+    return changes > 0 ? "ok" : "not_found";
+  } catch {
+    // The UNIQUE NOCASE index, if another rename won meanwhile
+    return "taken";
+  }
+}
 
 export function getUserById(db: DatabaseSync, id: string): UserRow | undefined {
   const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
@@ -228,6 +276,26 @@ export interface InviteInfo {
   usedAt: number | null;
   /** Username of the account created with it */
   usedBy: string | null;
+  /** Who it's for, written by the platform owner ("for Sam") */
+  note: string | null;
+}
+
+/** Invite notes: trimmed, control characters stripped, at most this long */
+export const INVITE_NOTE_MAX = 60;
+
+/** A valid invite note ("" → null), or undefined when it isn't a string */
+export function normalizeInviteNote(raw: unknown): string | null | undefined {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  // eslint-disable-next-line no-control-regex
+  const note = raw
+    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+  return note ? Array.from(note).slice(0, INVITE_NOTE_MAX).join("") : null;
 }
 
 const hashToken = (token: string) =>
@@ -242,14 +310,15 @@ export function createInvite(
   createdBy: string,
   now = Date.now(),
   ttlMs = INVITE_TTL_MS,
+  note: string | null = null,
 ): { id: number; token: string; expiresAt: number } {
   const token = crypto.randomBytes(24).toString("base64url");
   const expiresAt = now + ttlMs;
   const result = db
     .prepare(
-      "INSERT INTO invites (tokenHash, createdBy, createdAt, expiresAt) VALUES (?, ?, ?, ?)",
+      "INSERT INTO invites (tokenHash, createdBy, createdAt, expiresAt, note) VALUES (?, ?, ?, ?, ?)",
     )
-    .run(hashToken(token), createdBy, now, expiresAt);
+    .run(hashToken(token), createdBy, now, expiresAt, note);
   return { id: Number(result.lastInsertRowid), token, expiresAt };
 }
 
@@ -257,7 +326,7 @@ export function createInvite(
 export function listInvites(db: DatabaseSync): InviteInfo[] {
   const rows = db
     .prepare(
-      `SELECT i.id, i.createdAt, i.expiresAt, i.usedAt, u.username AS usedBy
+      `SELECT i.id, i.createdAt, i.expiresAt, i.usedAt, i.note, u.username AS usedBy
        FROM invites i LEFT JOIN users u ON u.id = i.usedBy ORDER BY i.createdAt DESC, i.id DESC`,
     )
     .all() as Record<string, unknown>[];
@@ -267,6 +336,7 @@ export function listInvites(db: DatabaseSync): InviteInfo[] {
     expiresAt: Number(r.expiresAt),
     usedAt: r.usedAt == null ? null : Number(r.usedAt),
     usedBy: r.usedBy == null ? null : String(r.usedBy),
+    note: r.note == null ? null : String(r.note),
   }));
 }
 

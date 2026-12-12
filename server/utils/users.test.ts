@@ -63,6 +63,7 @@ describe("users", () => {
       disabled: false,
       sessionEpoch: 0,
       createdAt: 5,
+      maxRooms: null,
     });
     expect(getUserById(db, "nope")).toBeUndefined();
     expect(listUsers(db)).toEqual([
@@ -73,6 +74,7 @@ describe("users", () => {
         disabled: false,
         sessionEpoch: 0,
         createdAt: 5,
+        maxRooms: null,
       },
     ]);
   });
@@ -224,5 +226,33 @@ describe("invites", () => {
     ).toThrow("disk full");
     (db as any).prepare = prepare;
     expect(inviteState(db, inv.token, 1001).state).toBe("valid");
+  });
+});
+
+describe("admin account edits", () => {
+  it("renames, sets per-account limits and normalizes invite notes", async () => {
+    const {
+      renameUser,
+      setUserMaxRooms,
+      effectiveRoomLimit,
+      normalizeInviteNote,
+    } = await import("./users.ts");
+    const db = openDatabase(":memory:");
+    insertUser(db, { id: "u1", username: "alex", passwordHash: "h" });
+    insertUser(db, { id: "u2", username: "blake", passwordHash: "h" });
+    expect(renameUser(db, "u1", "Blake")).toBe("taken");
+    expect(renameUser(db, "u1", "ALEX")).toBe("ok");
+    expect(renameUser(db, "nope", "casey")).toBe("not_found");
+    expect(getUserById(db, "u1")!.username).toBe("ALEX");
+    expect(setUserMaxRooms(db, "u1", 7)).toBe(true);
+    expect(setUserMaxRooms(db, "nope", 7)).toBe(false);
+    expect(effectiveRoomLimit(getUserById(db, "u1"), 3)).toBe(7);
+    expect(effectiveRoomLimit(getUserById(db, "u2"), 3)).toBe(3);
+    expect(effectiveRoomLimit(undefined, 3)).toBe(3);
+    expect(normalizeInviteNote(undefined)).toBeNull();
+    expect(normalizeInviteNote("   ")).toBeNull();
+    expect(normalizeInviteNote(4)).toBeUndefined();
+    expect(normalizeInviteNote("a\u0007b")).toBe("ab");
+    expect(normalizeInviteNote("é".repeat(80))).toBe("é".repeat(60));
   });
 });

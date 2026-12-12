@@ -21,11 +21,16 @@ import { toast } from "../App/ui/toast";
 import type { AdminOverview } from "../../utils/admin";
 import styles from "./Admin.module.css";
 
-/** The overview (headline numbers, room limit, ghost spectate) for every section, and a way to refresh it after a change */
+/**
+ * The overview (headline numbers, room limit, ghost spectate) for every section, `refresh()` to reload everything
+ * shown (after a change, the refresh button, R), and `tick`, which moves on every refresh and every poll while the
+ * tab is visible (useLoad's live data follows it).
+ */
 export const AdminContext = createContext<{
   overview: AdminOverview | undefined;
   refresh: () => void;
-}>({ overview: undefined, refresh: () => {} });
+  tick: number;
+}>({ overview: undefined, refresh: () => {}, tick: 0 });
 
 export const useAdmin = () => useContext(AdminContext);
 
@@ -38,8 +43,16 @@ export const Empty = ({ children }: { children: React.ReactNode }) => (
 export const failed = (what: string) =>
   toast(`Couldn't ${what}. Try again.`, { tone: "danger", id: "admin-error" });
 
-/** Loads data on mount and whenever `key` changes; `reload()` refetches without clearing what's shown. */
-export function useLoad<T>(load: () => Promise<T>, key = "") {
+/**
+ * Loads data on mount and whenever `key` changes; `reload()` refetches without clearing what's shown. With `live`,
+ * it also refetches (quietly) whenever the admin page's tick moves: polling, the refresh button, changes.
+ */
+export function useLoad<T>(
+  load: () => Promise<T>,
+  key = "",
+  opts: { live?: boolean } = {},
+) {
+  const { tick } = useContext(AdminContext);
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState(false);
   const loadRef = useRef(load);
@@ -65,8 +78,64 @@ export function useLoad<T>(load: () => Promise<T>, key = "") {
     setError(false);
     void reload();
   }, [key, reload]);
+  const live = Boolean(opts.live);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (live) {
+      void reload();
+    }
+  }, [tick, live, reload]);
   return { data, error, reload };
 }
+
+/**
+ * One panel of a section: a heading row (title, count, actions) and a body that scrolls on its own on wide screens,
+ * so the page itself never does.
+ */
+export const Pane = ({
+  title,
+  count,
+  actions,
+  children,
+  className,
+  bodyClassName,
+  label,
+}: {
+  title: React.ReactNode;
+  /** The region's name when the title isn't plain text */
+  label?: string;
+  count?: number | string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) => (
+  <section
+    className={`${styles.pane} ${className ?? ""}`}
+    aria-label={label ?? (typeof title === "string" ? title : undefined)}
+  >
+    <header className={styles.paneHead}>
+      <h2 className={styles.paneTitle}>
+        {title}
+        {count !== undefined && (
+          <span className={styles.paneCount}>{count}</span>
+        )}
+      </h2>
+      {actions && <div className={styles.paneActions}>{actions}</div>}
+    </header>
+    <div className={`${styles.paneBody} ${bodyClassName ?? ""}`}>
+      {children}
+    </div>
+  </section>
+);
+
+/** Plural helper: "1 room", "3 rooms" */
+export const plural = (n: number, one: string, many = one + "s") =>
+  `${n} ${n === 1 ? one : many}`;
 
 /** Spinner / error with retry while `data` isn't there yet */
 export const LoadState = ({

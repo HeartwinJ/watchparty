@@ -44,9 +44,8 @@ function dailySweep() {
   if (ROOM_MAX_IDLE_DAYS > 0) {
     sweepRooms(ROOM_MAX_IDLE_DAYS);
   }
-  if (USAGE_RETENTION_DAYS > 0) {
-    pruneUsageData(USAGE_RETENTION_DAYS);
-  }
+  // Also trims the audit log to its row cap when usage is kept forever
+  pruneUsageData(USAGE_RETENTION_DAYS);
 }
 dailySweep();
 const sweepInterval = setInterval(dailySweep, ROOM_SWEEP_INTERVAL_MS);

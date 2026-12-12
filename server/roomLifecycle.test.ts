@@ -197,7 +197,9 @@ describe("sweepInactiveRooms", () => {
     expect(sweepInactiveRooms({ db, rooms, maxIdleDays: 60, now: NOW })).toBe(
       1,
     );
-    expect(empty.deleteRoom).toHaveBeenCalledWith(null);
+    expect(empty.deleteRoom).toHaveBeenCalledWith(null, {
+      reason: "inactive",
+    });
     expect(rooms.has("/empty")).toBe(false);
     expect(busy.deleteRoom).not.toHaveBeenCalled();
     expect(joining.deleteRoom).not.toHaveBeenCalled();

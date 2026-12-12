@@ -8,6 +8,7 @@
  * Only a hash of the token is stored. A new link for an account replaces its unused ones. Links last 24 hours.
  * The platform owner's password comes from ADMIN_PASSWORD, so it never gets a link.
  */
+import { recordAudit } from "../audit.ts";
 import crypto from "node:crypto";
 import express from "express";
 import type { DatabaseSync } from "node:sqlite";
@@ -191,12 +192,22 @@ export function createPasswordResetRouter(opts: {
       res.status(404).json({ error: "invalid_link" });
       return;
     }
+    const { userId } = passwordResetState(db, token, now());
     const hash = await hashPassword(password);
     // Checked again after hashing (async): a second request with the same link may have won meanwhile
     if (!redeemPasswordReset(db, token, hash, now())) {
       res.status(404).json({ error: "invalid_link" });
       return;
     }
+    recordAudit(
+      db,
+      {
+        kind: "user.passwordReset",
+        targetUserId: userId ?? null,
+        ip: req.ip ?? null,
+      },
+      now(),
+    );
     res.json({ ok: true });
   });
 

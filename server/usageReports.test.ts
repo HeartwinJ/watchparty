@@ -244,3 +244,44 @@ describe("helpers", () => {
     );
   });
 });
+
+describe("presence heatmap and totals", () => {
+  it("splits time across local hours, Monday first", async () => {
+    const { presenceHeatmap, parseTzOffset, usageTotals } =
+      await import("./usageReports.ts");
+    const { openDatabase } = await import("./utils/db.ts");
+    const db = openDatabase(":memory:");
+    // Monday 2026-12-07 23:30 UTC → Tuesday 00:30 UTC
+    const start = Date.parse("2026-12-07T23:30:00Z");
+    db.prepare(
+      "INSERT INTO usage_sessions (roomId, userId, joinedAt, leftAt, updatedAt, watchedSeconds) VALUES ('/r', 'u', ?, ?, ?, 60)",
+    ).run(start, start + 3600_000, start);
+    // Still open: runs until now
+    db.prepare(
+      "INSERT INTO usage_sessions (roomId, userId, joinedAt, leftAt, updatedAt, watchedSeconds) VALUES ('/r', 'u', ?, NULL, ?, 0)",
+    ).run(start + 7200_000, start);
+    const utc = presenceHeatmap(db, null, null, start + 7200_000 + 900_000, 0);
+    expect(utc[0][23]).toBe(0.5);
+    expect(utc[1][0]).toBe(0.5);
+    expect(utc[1][1]).toBe(0.25);
+    // UTC+1 (getTimezoneOffset -60): Tuesday 00:30 → 01:30 local
+    const plusOne = presenceHeatmap(
+      db,
+      { roomId: "/r" },
+      null,
+      start + 3600_000,
+      -60,
+    );
+    expect(plusOne[1][0]).toBe(0.5);
+    expect(plusOne[1][1]).toBe(0.5);
+    expect(usageTotals(db, 0, start + 1)).toMatchObject({
+      sessions: 1,
+      viewers: 1,
+    });
+    expect(parseTzOffset("-330")).toBe(-330);
+    expect(parseTzOffset("2000")).toBe(0);
+    expect(parseTzOffset("")).toBe(0);
+    expect(parseTzOffset(undefined)).toBe(0);
+    expect(parseTzOffset("1.5")).toBe(0);
+  });
+});

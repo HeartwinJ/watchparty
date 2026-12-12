@@ -421,6 +421,9 @@ export class HistoryRecorder {
   /** The video the duration/ended/hint state belongs to */
   private current: string | null = null;
   private duration: number | null = null;
+  /** The reported duration (seconds) of `video` when it's the current item, else null */
+  public durationOf = (video: string): number | null =>
+    video && video === this.current ? this.duration : null;
   private ended = false;
   /** Seconds the current video started in (skip intro): the skipped part doesn't count as watched */
   private introSkip = 0;

@@ -21,6 +21,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+const tz = new Date().getTimezoneOffset();
+
 describe("requests", () => {
   it("calls each admin route with the right method and body", async () => {
     handler = (url) =>
@@ -53,9 +55,53 @@ describe("requests", () => {
       ["POST", "/admin/rooms/r/host", '{"userId":"u1","force":false}'],
       ["GET", "/admin/usage?range=30d&by=user", null],
       ["GET", "/admin/usage?range=7d&by=room", null],
-      ["GET", "/admin/usage/room/r?range=all", null],
-      ["GET", "/admin/usage/user/anonymous?range=7d", null],
-      ["GET", "/admin/usage/user/u1?range=7d", null],
+      ["GET", `/admin/usage/room/r?range=all&tz=${tz}`, null],
+      ["GET", `/admin/usage/user/anonymous?range=7d&tz=${tz}`, null],
+      ["GET", `/admin/usage/user/u1?range=7d&tz=${tz}`, null],
+    ]);
+  });
+
+  it("calls the newer routes: account edits, room controls, activity, health", async () => {
+    handler = () => json({ ok: 1 });
+    await admin.updateUser("u1", { username: "sam", maxRooms: null });
+    await admin.signOutUser("u1");
+    await admin.deleteRooms(["a", "b"]);
+    await admin.pinRoom("a b", true);
+    await admin.kickFromRoom("a", "c1");
+    await admin.setRoomPassword("a", false);
+    await admin.fetchActivity();
+    await admin.fetchActivity({
+      before: 9,
+      kinds: ["room.host", "room.kick"],
+      limit: 5,
+    });
+    await admin.fetchFailures("24h");
+    await admin.fetchHealth();
+    await admin.testIntegration("turn");
+    await admin.fetchUsageSummary("30d");
+    expect(
+      apiFetch.mock.calls.map(([url, init]) => [
+        init?.method,
+        url,
+        init?.body ?? null,
+      ]),
+    ).toEqual([
+      ["PATCH", "/admin/users/u1", '{"username":"sam","maxRooms":null}'],
+      ["POST", "/admin/users/u1/signout", null],
+      ["POST", "/admin/rooms/delete", '{"roomIds":["a","b"]}'],
+      ["POST", "/admin/rooms/a%20b/pin", '{"pinned":true}'],
+      ["POST", "/admin/rooms/a/kick", '{"clientId":"c1"}'],
+      ["POST", "/admin/rooms/a/password", '{"enabled":false}'],
+      ["GET", "/admin/activity?limit=100", null],
+      [
+        "GET",
+        "/admin/activity?limit=5&before=9&kinds=room.host%2Croom.kick",
+        null,
+      ],
+      ["GET", "/admin/activity/failures?range=24h", null],
+      ["GET", "/admin/health", null],
+      ["POST", "/admin/health/test/turn", null],
+      ["GET", `/admin/usage/summary?range=30d&tz=${tz}`, null],
     ]);
   });
 
@@ -205,5 +251,29 @@ describe("formatting", () => {
 
   it("formats until with the current time by default", () => {
     expect(admin.formatUntil(Date.now() + 3 * 86_400_000)).toBe("in 3 days");
+  });
+});
+
+describe("more formatting", () => {
+  it("writes bytes, uptimes, clocks and changes", () => {
+    expect(admin.formatBytes(512)).toBe("512 B");
+    expect(admin.formatBytes(2048)).toBe("2.0 KB");
+    expect(admin.formatBytes(120 * 1048576)).toBe("120 MB");
+    expect(admin.formatBytes(3.4 * 1073741824)).toBe("3.4 GB");
+    expect(admin.formatBytes(5 * 1024 ** 5)).toBe("5120 TB");
+    expect(admin.formatUptime(45)).toBe("45 s");
+    expect(admin.formatUptime(12 * 60)).toBe("12 min");
+    expect(admin.formatUptime(3 * 3600)).toBe("3 h");
+    expect(admin.formatUptime(3 * 3600 + 1200)).toBe("3 h 20 min");
+    expect(admin.formatUptime(86400)).toBe("1 day");
+    expect(admin.formatUptime(4 * 86400 + 7200)).toBe("4 days 2 h");
+    expect(admin.formatClock(65)).toBe("1:05");
+    expect(admin.formatClock(3723)).toBe("1:02:03");
+    expect(admin.formatClock(-3)).toBe("0:00");
+    expect(admin.formatChange(12, 10)).toBe("+20 %");
+    expect(admin.formatChange(9.5, 10)).toBe("−5 %");
+    expect(admin.formatChange(10, 10)).toBe("±0 %");
+    expect(admin.formatChange(3, 0)).toBe("new");
+    expect(admin.formatChange(0, 0)).toBeNull();
   });
 });

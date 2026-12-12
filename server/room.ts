@@ -28,7 +28,8 @@ import {
   SponsorSkipTracker,
   type SponsorBlockService,
 } from "./sponsorBlock.ts";
-import { RoomAccess } from "./roomAccess.ts";
+import { RoomAccess, type RoomPasswordCommand } from "./roomAccess.ts";
+import { recordAudit } from "./audit.ts";
 import { nowPlayingChatLine, type NowPlayingVia } from "./nowPlaying.ts";
 import { SubtitleAutoSync } from "./subtitleAutoSync.ts";
 import {
@@ -64,7 +65,11 @@ import {
   registerSponsorBlockHandlers,
 } from "./room/sponsorBlock.ts";
 import { registerScreenShareHandlers } from "./room/screenShare.ts";
-import { registerRoomControlHandlers } from "./room/controls.ts";
+import {
+  applyRoomPassword,
+  kickPerson,
+  registerRoomControlHandlers,
+} from "./room/controls.ts";
 import {
   createNextEpisodeController,
   registerNextEpisodeHandlers,
@@ -556,7 +561,10 @@ export class Room {
    * its database rows (room + watch history), tells everyone connected (`REC:roomDeleted {by}`), disconnects them,
    * destroys the Room and calls Room.onDeleted so the server forgets it. The link 404s afterwards.
    */
-  public deleteRoom = (by: PlaybackActor | null): boolean => {
+  public deleteRoom = (
+    by: PlaybackActor | null,
+    audit: { actorId?: string | null; reason?: string } = {},
+  ): boolean => {
     if (this.destroyed) {
       return false;
     }
@@ -566,6 +574,12 @@ export class Room {
       console.warn("failed to delete room %s:", this.roomId, e);
       return false;
     }
+    recordAudit(this.db, {
+      kind: "room.deleted",
+      actorId: audit.actorId ?? null,
+      roomId: this.roomId,
+      detail: audit.reason ?? (this.roomSettings.title || null),
+    });
     const ns = this.io.of(this.roomId);
     const info: RoomDeletedInfo = { by };
     ns.emit("REC:roomDeleted", info);
@@ -574,6 +588,34 @@ export class Room {
     Room.onDeleted?.(this.roomId);
     return true;
   };
+
+  /** Removes a person from the room like the host's Remove (the admin page). False when they aren't in it. */
+  public kick = (clientId: string, actorId: string | null): boolean =>
+    kickPerson(this, clientId, actorId);
+
+  /** Applies a room password command for the admin page (a chat line without a person) */
+  public applyPassword = (
+    cmd: RoomPasswordCommand,
+    clientId: string,
+    actorId: string | null,
+  ) => applyRoomPassword(this, cmd, clientId, actorId);
+
+  /**
+   * What the admin page shows about a loaded room: who's in it (never ghosts), the call size, whether the password
+   * is on and where the video is. Never the password or the video's URL.
+   */
+  public adminSnapshot = () => ({
+    members: this.getRosterForApp().map((u) => ({
+      clientId: u.id,
+      name: this.nameMap[u.id] || null,
+      account: Boolean(u.isAccount),
+      host: Boolean(u.isHost),
+    })),
+    inCall: this.call.snapshot().members.length,
+    passwordEnabled: this.access.enabled,
+    position: this.video ? Math.max(0, this.videoTS) : null,
+    duration: this.video ? this.history.durationOf(this.video) : null,
+  });
 
   public destroy = () => {
     this.destroyed = true;
