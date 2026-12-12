@@ -171,6 +171,10 @@ describe("describeChatCommand playback", () => {
     expect(describeChatCommand("playlistAdd", "u")).toBe(
       "added u to the queue",
     );
+    // Watch later: the saved title as is (never a URL)
+    expect(describeChatCommand("watchlistAdd", "Heat", name)).toBe(
+      "saved Heat for later",
+    );
     expect(describeChatCommand("something-new", "x")).toBeUndefined();
   });
 

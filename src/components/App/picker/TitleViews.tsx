@@ -46,6 +46,7 @@ import {
 import type { PickerActions } from "./types";
 import { useLoad } from "./useLoad";
 import { cx, Img } from "./RootViews";
+import { WatchLaterButton } from "../watchlist/WatchLaterButton";
 import styles from "./SourcePicker.module.css";
 
 function ErrorBox({ error, retry }: { error: unknown; retry: () => void }) {
@@ -73,10 +74,13 @@ const kindLabel = (t: TitleRef) =>
 function TitleHeader({
   title,
   meta,
+  actions,
 }: {
   title: TitleRef;
   meta: Meta | undefined;
+  actions: PickerActions;
 }) {
+  const watchLater = actions.watchLater;
   const poster = meta?.poster ?? title.poster;
   const year = meta?.releaseInfo ?? (meta?.year ?? title.year)?.toString();
   return (
@@ -107,6 +111,15 @@ function TitleHeader({
             <Skeleton height={10} width="70%" />
           </>
         ) : null}
+        {watchLater && (
+          <div className={styles.headActs}>
+            <WatchLaterButton
+              saved={watchLater.isSaved(title.id)}
+              onToggle={() => watchLater.toggle(title)}
+              name={title.name}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -522,7 +535,7 @@ export function TitleView({
   if (isMovie) {
     return (
       <>
-        <TitleHeader title={title} meta={meta} />
+        <TitleHeader title={title} meta={meta} actions={actions} />
         <StreamListView
           idPrefix={idPrefix}
           ctx={{ title, imdbId: meta?.imdbId }}
@@ -537,7 +550,7 @@ export function TitleView({
   const seasonLabel = (n: number) => (n === 0 ? "Specials" : `Season ${n}`);
   return (
     <>
-      <TitleHeader title={title} meta={meta} />
+      <TitleHeader title={title} meta={meta} actions={actions} />
       {error ? (
         <ErrorBox error={error} retry={retry} />
       ) : !meta ? (

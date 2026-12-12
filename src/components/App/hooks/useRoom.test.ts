@@ -190,6 +190,29 @@ describe("useRoom", () => {
     expect(state.participants).toHaveLength(2);
     expect(state.nameMap).toEqual({ a: "Alex" });
     expect(state.playlist).toHaveLength(1);
+    act(() => {
+      socket.receive("REC:watchlist", [
+        {
+          id: "w1",
+          kind: "link",
+          type: null,
+          catalogId: null,
+          title: "Clip",
+          year: null,
+          poster: null,
+          addedBy: { id: "a" },
+          addedAt: 1,
+        },
+      ]);
+      socket.receive("REC:watchlistOpen", { id: "w1", meta: null });
+    });
+    expect(result.current.state.watchlist).toHaveLength(1);
+    expect(result.current.state.watchlistOpen).toMatchObject({
+      id: "w1",
+      meta: null,
+    });
+    act(() => socket.receive("REC:watchlist", null as never));
+    expect(result.current.state.watchlist).toEqual([]);
     expect(state.chat.map((m) => m.msg)).toEqual(["hi", "yo"]);
     expect(state.chat[1].reactions).toEqual({ "👍": ["a"] });
     act(() =>

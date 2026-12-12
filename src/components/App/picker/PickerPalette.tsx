@@ -55,6 +55,9 @@ function initialFrames(target: PickerTarget | null | undefined): Frame[] {
   if (target?.kind === "streams") {
     return framesForContext(contextFromVideoMeta(target.videoMeta));
   }
+  if (target?.kind === "title") {
+    return [ROOT, { kind: "title", title: target.title }];
+  }
   return [ROOT];
 }
 

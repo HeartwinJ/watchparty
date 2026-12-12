@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Button, Skeleton } from "@mantine/core";
 import {
   IconAlertTriangle,
+  IconBookmark,
   IconCornerDownLeft,
   IconFileUpload,
   IconMovie,
@@ -36,6 +37,7 @@ import {
 } from "./pickerLogic";
 import type { PickerActions, SearchFilter } from "./types";
 import { getCached, setCached } from "./useLoad";
+import { toast } from "../ui/toast";
 import styles from "./SourcePicker.module.css";
 
 export const cx = (...classes: (string | false | undefined | null)[]) =>
@@ -309,6 +311,12 @@ export function UrlView({
     actions.queueUrl(url);
     close();
   };
+  const later = actions.watchLater;
+  const saveForLater = () => {
+    later?.addLink(url);
+    toast("Saved for later · it's in the Queue tab under Watch later");
+    close();
+  };
   const queueMode = useQueueMode();
   const { props } = useOption(
     `${idPrefix}-url`,
@@ -372,6 +380,15 @@ export function UrlView({
           )}
           <div className={styles.acts}>
             {queueMode ? [queueButton, playButton] : [playButton, queueButton]}
+            {later && (
+              <Button
+                variant="default"
+                leftSection={<IconBookmark size={16} />}
+                onClick={saveForLater}
+              >
+                Watch later
+              </Button>
+            )}
           </div>
         </div>
       </div>

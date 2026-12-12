@@ -88,6 +88,11 @@ import {
   scheduleHistoryBroadcast,
 } from "./room/history.ts";
 import { recordSeriesProgress } from "./utils/seriesProgress.ts";
+import { normalizeWatchlist, Watchlist } from "./watchlist.ts";
+import {
+  createWatchlistLimiter,
+  registerWatchlistHandlers,
+} from "./room/watchlist.ts";
 
 // Extend the interface
 declare module "socket.io" {
@@ -159,6 +164,8 @@ export class Room {
    * platform owner. Null would mean nobody but the platform owner controls the room.
    */
   public hostUserId: string | null = PLATFORM_OWNER_ID;
+  /** The room's Watch later list (watchlist.ts, room/watchlist.ts); links keep their URL here, server-side only */
+  public watchlist = new Watchlist();
 
   // Non-serialized state (the fields without `private` are shared with the feature modules in room/)
   public roomId: string;
@@ -213,6 +220,7 @@ export class Room {
   /** SponsorBlock segments of the current YouTube video and what was skipped (sponsorBlock.ts), in memory only */
   public sponsor = new SponsorSkipTracker();
   public sponsorLimiter = createWindowLimiter(20, 10_000);
+  public watchlistLimiter = createWatchlistLimiter();
   /** SponsorBlock lookups (set by app.ts; null = SPONSORBLOCK_URL is off) */
   public static sponsorBlock: SponsorBlockService | null = null;
   /** Room auto-sync of subtitles: who computes it, whether the result may be applied (subtitleAutoSync.ts) */
@@ -421,6 +429,7 @@ export class Room {
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
       socket.emit("REC:pick", this.pick.snapshot());
       socket.emit("REC:sponsorSegments", this.sponsor.snapshot());
+      socket.emit("REC:watchlist", this.watchlist.snapshot());
       if (!ghost) {
         // Ghosts never see the call (and the roster didn't change)
         socket.emit("REC:callState", this.call.snapshot());
@@ -438,6 +447,7 @@ export class Room {
       registerChatHandlers(this, handlers);
       registerPlaybackHandlers(this, handlers);
       registerQueueHandlers(this, handlers);
+      registerWatchlistHandlers(this, handlers);
       registerSubtitleHandlers(this, handlers);
       registerSponsorBlockHandlers(this, handlers);
       registerScreenShareHandlers(this, handlers);
@@ -508,6 +518,7 @@ export class Room {
       nameMap: abbrNameMap,
       pictureMap: abbrPictureMap,
       playlist: this.playlist,
+      watchlist: this.watchlist.items,
       loop: this.loop,
       subtitleOffset: this.subtitleOffset,
       subtitleScale: this.subtitleScale,
@@ -541,6 +552,8 @@ export class Room {
     if (roomObj.playlist) {
       this.playlist = roomObj.playlist;
     }
+    // Rooms from before the Watch later list have none
+    this.watchlist = new Watchlist(normalizeWatchlist(roomObj.watchlist));
     if (roomObj.playbackRate) {
       this.playbackRate = roomObj.playbackRate;
     }

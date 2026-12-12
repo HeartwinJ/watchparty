@@ -143,6 +143,18 @@ export function jitter(seed: string, id: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+/**
+ * A title from the catalogs (also when it's on the room's Watch later list): played by opening the source picker on
+ * its streams. Everything else (the queue, history, Watch later links) the server hosts itself.
+ */
+export function isCatalogTitle(card: PickCard): boolean {
+  return (
+    card.type !== null &&
+    (card.source === "catalog" ||
+      (card.source === "watchlist" && !card.id.startsWith("watch:")))
+  );
+}
+
 /** Lower-case genres of a card; anime counts as animation */
 export function cardGenres(card: PickCard): string[] {
   const g = card.genres.map((x) => x.toLowerCase());
@@ -153,7 +165,7 @@ export function cardGenres(card: PickCard): string[] {
 
 /**
  * How much a person wants to see `item` next: their genre picks, their taste, where it came from (the room's own
- * queue/history first), popularity and rating, how many of the others said yes to it (so the group converges), plus
+ * queue, Watch later list and history first), popularity and rating, how many of the others said yes to it (so the group converges), plus
  * a per-person shuffle. Higher first.
  */
 export function scoreItem(
@@ -176,7 +188,8 @@ export function scoreItem(
     const sum = genres.reduce((s, g) => s + (person.taste!.genres[g] ?? 0), 0);
     score += (sum / genres.length) * 3;
   }
-  if (item.card.source === "queue") {
+  if (item.card.source === "queue" || item.card.source === "watchlist") {
+    // The room's own picks: queued to play, or saved for later
     score += 3;
   } else if (item.card.source === "continue") {
     score += 2.5;
@@ -510,10 +523,9 @@ export class PickSession {
       id,
       via,
       by,
-      play:
-        card.source === "catalog"
-          ? { kind: "streams", meta: null, resolving: true }
-          : { kind: "room" },
+      play: isCatalogTitle(card)
+        ? { kind: "streams", meta: null, resolving: true }
+        : { kind: "room" },
     };
   }
 

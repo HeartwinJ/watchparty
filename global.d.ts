@@ -73,6 +73,56 @@ interface PlaylistVideo {
   meta?: VideoMeta;
 }
 
+/**
+ * One entry of the room's Watch later list (REC:watchlist, server/watchlist.ts). Never carries a URL: a link's URL
+ * stays on the server, and catalog titles have none (the source picker finds their streams).
+ */
+interface WatchlistItem {
+  /** Opaque, unique within the room */
+  id: string;
+  /** A Cinemeta/Kitsu title, a YouTube video or another link */
+  kind: "title" | "youtube" | "link";
+  /** Titles only (null for links) */
+  type: "movie" | "series" | "anime" | null;
+  /** Titles only: the base addon id ("tt0111161", "kitsu:11") */
+  catalogId: string | null;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  /** Who added it (their name when they did) */
+  addedBy: PlaybackActor;
+  /** ms since epoch */
+  addedAt: number;
+}
+
+/** A catalog title to put on the Watch later list (CMD:watchlist {action: "add"}) */
+interface WatchlistTitleInput {
+  type: "movie" | "series" | "anime";
+  catalogId: string;
+  title: string;
+  year?: number | null;
+  poster?: string | null;
+}
+
+/** CMD:watchlist (mirrors parseWatchlistCommand in server/watchlist.ts) */
+type WatchlistCommand =
+  | { action: "add"; item: WatchlistTitleInput }
+  | { action: "addLink"; url: string; name?: string }
+  | { action: "remove"; id: string }
+  | { action: "move"; id: string; toIndex: number }
+  /** Links: play it now for the room (it leaves the list) */
+  | { action: "play"; id: string }
+  /** Links: move it to the end of the queue */
+  | { action: "queue"; id: string }
+  /** Titles: where to start (REC:watchlistOpen to this socket): the movie, or the room's next unwatched episode */
+  | { action: "open"; id: string };
+
+/** REC:watchlistOpen: the answer to CMD:watchlist {action: "open"}; meta null = unknown, open the title instead */
+interface WatchlistOpen {
+  id: string;
+  meta: VideoMeta | null;
+}
+
 interface SearchResult extends PlaylistVideo {
   type: "youtube" | "file";
   url: string;
@@ -420,10 +470,11 @@ type PickVote = "yes" | "no" | "seen";
 interface PickCard {
   /**
    * Unique within the session: the addon id ("tt0111161", "kitsu:11") of a catalog title, or an opaque
-   * "queue:…" / "continue:…" id for the room's own queue and half-watched history
+   * "queue:…" / "continue:…" / "watch:…" id for the room's own queue, half-watched history and Watch later links (a
+   * title on the Watch later list keeps its addon id)
    */
   id: string;
-  source: "catalog" | "queue" | "continue";
+  source: "catalog" | "queue" | "continue" | "watchlist";
   /** null for links and YouTube videos from the room's queue/history (shown whatever types the session has) */
   type: PickContentType | null;
   /** A film (runtime) rather than a show (seasons) */
@@ -437,7 +488,7 @@ interface PickCard {
   rating: number | null;
   /** "120 min" */
   runtime: string | null;
-  /** "In the queue", "Continue · S02E04" */
+  /** "In the queue", "Continue · S02E04", "On Watch later" */
   note: string | null;
 }
 

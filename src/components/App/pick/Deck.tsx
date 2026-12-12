@@ -3,6 +3,7 @@ import { Button } from "@mantine/core";
 import { IconCheck, IconEye, IconMovie, IconX } from "@tabler/icons-react";
 import { getMeta, isAbortError, type Meta } from "../../../api/addons";
 import { cardFacts, keyVote, seasonsText, swipeVote } from "./logic";
+import { isCatalogCard } from "../watchlist/logic";
 import styles from "./Pick.module.css";
 
 /** How long a card takes to fly off before the next one shows */
@@ -24,7 +25,7 @@ export function clearPickMetaCache() {
 
 /** The title's full metadata from the catalog: always for shows (seasons), for films only once `want` is set */
 function useCardMeta(card: PickCard | undefined, want: boolean) {
-  const key = card && card.source === "catalog" && card.type ? card.id : null;
+  const key = card && isCatalogCard(card) ? card.id : null;
   const needed = Boolean(key) && (want || !card?.movie);
   const [meta, setMeta] = useState<Meta | null>(() =>
     key ? (metaCache.get(key) ?? null) : null,
@@ -103,8 +104,7 @@ export function PickCardBody({
     (expanded && meta?.description) || card.description || null;
   const genres = expanded && meta?.genres.length ? meta.genres : card.genres;
   const canExpand =
-    Boolean(onToggleMore) &&
-    (card.source === "catalog" || Boolean(card.description));
+    Boolean(onToggleMore) && (isCatalogCard(card) || Boolean(card.description));
   return (
     <>
       <div className={styles.cardTop}>

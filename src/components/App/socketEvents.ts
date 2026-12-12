@@ -40,6 +40,10 @@ export interface ServerToClientEvents {
   roster: (users: User[]) => void;
   chatinit: (chat: ChatMessage[]) => void;
   playlist: (playlist: PlaylistVideo[]) => void;
+  /** The room's Watch later list (connect and every change; never a URL) */
+  "REC:watchlist": (items: WatchlistItem[]) => void;
+  /** Where a saved title starts (only to us, after CMD:watchlist {action: "open"}) */
+  "REC:watchlistOpen": (info: WatchlistOpen) => void;
   /** AIOStreams metadata of the current video, null when it has none (cleared on every host change) */
   "REC:videoMeta": (meta: VideoMeta | null) => void;
   /** Someone's browser can't play the current video */
@@ -177,6 +181,8 @@ export interface ClientToServerEvents {
   "CMD:historyQueue": (data: { id: number }) => void;
   /** Host only: take this entry out of the room's history */
   "CMD:historyRemove": (data: { id: number }) => void;
+  /** Watch later: add a title or link, remove, reorder, play/queue a saved link, where a saved title starts */
+  "CMD:watchlist": (cmd: WatchlistCommand) => void;
   /** Ignored by the server unless `url` is still the room's video */
   "CMD:videoMeta": (data: { url: string; meta: VideoMeta | null }) => void;
   /** Rate limited server-side; broadcast as REC:playbackIssue */
@@ -289,6 +295,7 @@ export function createRoomCommands(
     historyPlay: (id: number) => emit("CMD:historyPlay", { id }),
     historyQueue: (id: number) => emit("CMD:historyQueue", { id }),
     historyRemove: (id: number) => emit("CMD:historyRemove", { id }),
+    watchlist: (cmd: WatchlistCommand) => emit("CMD:watchlist", cmd),
     setVideoMeta: (url: string, meta: VideoMeta | null) =>
       emit("CMD:videoMeta", { url, meta }),
     reportPlaybackIssue: (reason: string) =>

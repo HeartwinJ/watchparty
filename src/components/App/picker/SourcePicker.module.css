@@ -501,6 +501,10 @@
   overflow: hidden;
 }
 
+.headActs {
+  margin-top: var(--wp-sp-2);
+}
+
 .headMeta {
   display: flex;
   gap: 8px;

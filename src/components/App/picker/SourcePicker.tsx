@@ -24,6 +24,7 @@ import {
 } from "./pickerLogic";
 import type { PickerActions } from "./types";
 import { useAutoSubtitles } from "./useAutoSubtitles";
+import { savedItemFor, titleInputFromRef } from "../watchlist/logic";
 
 export function SourcePicker({ room }: { room: Room }) {
   const ui = useRoomUi();
@@ -66,6 +67,7 @@ export function usePickerActions(room: Room): PickerActions {
   const currentMeta = room.state.videoMeta;
   const media = room.state.roomMedia;
   const canStopVideo = !!media && !isWebRTCShare(media);
+  const watchlist = room.state.watchlist;
   return useMemo<PickerActions>(
     () => ({
       playUrl: (url, opts) => {
@@ -107,8 +109,29 @@ export function usePickerActions(room: Room): PickerActions {
       canStopVideo,
       sharing,
       currentMeta,
+      watchLater: {
+        isSaved: (catalogId) => Boolean(savedItemFor(watchlist, catalogId)),
+        toggle: (title) => {
+          const saved = savedItemFor(store.get().watchlist, title.id);
+          cmd.watchlist(
+            saved
+              ? { action: "remove", id: saved.id }
+              : { action: "add", item: titleInputFromRef(title) },
+          );
+        },
+        addLink: (url) => cmd.watchlist({ action: "addLink", url }),
+      },
     }),
-    [cmd, playlist, store, share, sharing, currentMeta, canStopVideo],
+    [
+      cmd,
+      playlist,
+      store,
+      share,
+      sharing,
+      currentMeta,
+      canStopVideo,
+      watchlist,
+    ],
   );
 }
 

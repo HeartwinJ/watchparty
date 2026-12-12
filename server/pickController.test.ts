@@ -9,11 +9,38 @@ import {
   PickController,
   pickVideoMeta,
   queuePoolItems,
+  watchlistPoolItems,
   type PickActor,
   type PickDeps,
 } from "./pickController.ts";
 import { PICK_LIMITS, type TasteProfile } from "./pickTogether.ts";
 import type { HistoryEntry } from "./utils/history.ts";
+import type { StoredWatchlistItem } from "./watchlist.ts";
+
+const saved = (
+  id: string,
+  extra: Partial<StoredWatchlistItem> = {},
+): StoredWatchlistItem => ({
+  id,
+  kind: "title",
+  type: "movie",
+  catalogId: "tt2",
+  title: "Saved film",
+  year: 2001,
+  poster: "https://img.example.com/saved.jpg",
+  addedBy: { id: "a", name: "A" },
+  addedAt: 1,
+  ...extra,
+});
+const savedLink = (id: string) =>
+  saved(id, {
+    kind: "link",
+    type: null,
+    catalogId: null,
+    title: "clip.mp4",
+    poster: null,
+    url: "https://example.com/clip.mp4",
+  });
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) {
@@ -66,6 +93,7 @@ function setup(
   opts: {
     lists?: Record<string, DiscoverItem[] | Error>;
     queue?: PlaylistVideo[];
+    watchlist?: StoredWatchlistItem[];
     history?: HistoryEntry[];
     roomSize?: number;
     discover?: boolean;
@@ -95,9 +123,11 @@ function setup(
     chat: (line) => chat.push(line),
     roomSize: () => opts.roomSize ?? 2,
     queue: () => opts.queue ?? [],
+    watchlist: () => opts.watchlist ?? [],
     history: () => opts.history ?? [],
     seriesProgress: opts.seriesProgress,
     playQueueItem: vi.fn(() => true),
+    playWatchlistItem: vi.fn(() => true),
     playHistoryItem: vi.fn(),
     discover: () => (opts.discover === false ? null : discover),
     catalog: () =>
@@ -160,6 +190,25 @@ function setup(
 }
 
 describe("pool items", () => {
+  it("Watch later items: titles keep their addon id, links get an opaque id and never a URL", () => {
+    const items = watchlistPoolItems([
+      saved("w1"),
+      saved("w2", { type: "series", catalogId: "tt9" }),
+      savedLink("w3"),
+    ]);
+    expect(items.map((i) => [i.card.id, i.card.type, i.card.movie])).toEqual([
+      ["tt2", "movie", true],
+      ["tt9", "series", false],
+      ["watch:w3", null, true],
+    ]);
+    expect(items[0]).toMatchObject({
+      card: { source: "watchlist", note: "On Watch later", name: "Saved film" },
+      catalogId: "tt2",
+    });
+    expect(items[2].catalogId).toBeNull();
+    expect(JSON.stringify(items)).not.toContain("example.com/clip");
+  });
+
   it("turns catalog titles into cards ranked by list position", () => {
     expect(catalogPoolItem(disc("tt1"), 0, 1).rank).toBe(1);
     const p = catalogPoolItem(
@@ -716,6 +765,39 @@ describe("PickController", () => {
       expect.objectContaining({ id: 7, url: "https://example.com/7.mp4" }),
       "a",
     );
+  });
+
+  it("Watch later: saved titles replace the catalog's copy and open the picker, saved links play in the room", async () => {
+    const t = setup({ watchlist: [saved("w1"), savedLink("w2")], roomSize: 1 });
+    const a = t.actor("a");
+    t.pick.command(a, { action: "start", types: ["movie"] });
+    await flush();
+    t.pick.command(a, { action: "genres", genres: [], types: ["movie"] });
+    const cards = t.held("a");
+    // tt2 is in the catalog too: one card, the room's
+    expect(cards.filter((c) => c.id === "tt2")).toEqual([
+      expect.objectContaining({ source: "watchlist", note: "On Watch later" }),
+    ]);
+    // The room's own items come first
+    expect(cards.slice(0, 2).map((c) => c.source)).toEqual([
+      "watchlist",
+      "watchlist",
+    ]);
+    t.pick.command(a, { action: "swipe", id: "tt2", vote: "yes" });
+    await flush();
+    expect(t.last()).toMatchObject({
+      result: { play: { kind: "streams", meta: { id: "tt2" } } },
+    });
+    t.pick.command(a, { action: "continue" });
+    t.pick.command(a, { action: "swipe", id: "watch:w2", vote: "yes" });
+    expect(t.last()).toMatchObject({ result: { play: { kind: "room" } } });
+    t.pick.command(a, { action: "play" });
+    expect(t.deps.playWatchlistItem).toHaveBeenCalledWith("w2", "a");
+    vi.mocked(t.deps.playWatchlistItem).mockReturnValueOnce(false);
+    t.pick.command(a, { action: "play" });
+    expect(t.replies.a).toEqual([
+      "That video isn't on the Watch later list anymore.",
+    ]);
   });
 
   it("no match: everyone through their deck gives the shortlist; anyone can choose", async () => {

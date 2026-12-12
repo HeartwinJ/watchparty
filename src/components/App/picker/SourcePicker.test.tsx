@@ -95,6 +95,52 @@ describe("usePickerActions", () => {
     expect(room.store.set).toHaveBeenCalledWith({ isFileShareModalOpen: true });
   });
 
+  it("saves titles and links for later, and takes a saved title off again", () => {
+    const saved: WatchlistItem = {
+      id: "w1",
+      kind: "title",
+      type: "series",
+      catalogId: show.id,
+      title: show.name,
+      year: null,
+      poster: null,
+      addedBy: { id: "x" },
+      addedAt: 1,
+    };
+    const room = fakeRoom({ watchlist: [] });
+    Object.assign(room.cmd, { watchlist: vi.fn() });
+    Object.assign(room.store, { get: () => ({ watchlist: [] }) });
+    const { result } = renderHook(() => usePickerActions(room));
+    const later = result.current.watchLater!;
+    expect(later.isSaved(show.id)).toBe(false);
+    later.toggle(show);
+    expect(room.cmd.watchlist).toHaveBeenCalledWith({
+      action: "add",
+      item: {
+        type: "series",
+        catalogId: show.id,
+        title: show.name,
+        year: show.year,
+        poster: show.poster,
+      },
+    });
+    later.addLink("https://v.example.com/a.mp4");
+    expect(room.cmd.watchlist).toHaveBeenCalledWith({
+      action: "addLink",
+      url: "https://v.example.com/a.mp4",
+    });
+    const on = fakeRoom({ watchlist: [saved] });
+    Object.assign(on.cmd, { watchlist: vi.fn() });
+    Object.assign(on.store, { get: () => ({ watchlist: [saved] }) });
+    const r2 = renderHook(() => usePickerActions(on)).result.current;
+    expect(r2.watchLater!.isSaved(show.id)).toBe(true);
+    r2.watchLater!.toggle(show);
+    expect(on.cmd.watchlist).toHaveBeenCalledWith({
+      action: "remove",
+      id: "w1",
+    });
+  });
+
   it("reports who is sharing", () => {
     expect(
       renderHook(() => usePickerActions(fakeRoom({ isPublishing: true })))
