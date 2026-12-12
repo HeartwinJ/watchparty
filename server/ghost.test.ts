@@ -42,6 +42,9 @@ describe("ghost spectate helpers", () => {
   });
 
   it("allows only reads", () => {
-    expect([...GHOST_ALLOWED_EVENTS]).toEqual(["CMD:askHost"]);
+    expect([...GHOST_ALLOWED_EVENTS]).toEqual([
+      "CMD:askHost",
+      "CMD:historyList",
+    ]);
   });
 });

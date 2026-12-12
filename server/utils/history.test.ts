@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "./db.ts";
 import {
   HISTORY_MAX_ROWS,
+  HISTORY_ROOM_MAX_ROWS,
   HISTORY_SAVE_INTERVAL_MS,
   HistoryRecorder,
   deleteHistory,
@@ -9,6 +10,7 @@ import {
   getAttachedDisplayName,
   getHistoryEntry,
   listRoomHistory,
+  listRoomItems,
   isFinished,
   listHistory,
   parseDuration,
@@ -197,17 +199,72 @@ describe("history table", () => {
     expect(listHistory(db)[0].finished).toBe(false);
   });
 
-  it("prunes to the newest rows and deletes by id", () => {
+  it("caps each room on its own, so a busy room can't push out the others", () => {
     const db = newDb();
-    for (let i = 0; i < HISTORY_MAX_ROWS + 5; i++) {
+    upsertHistory(db, write({ roomId: "/quiet" }), 0);
+    for (let i = 0; i < HISTORY_ROOM_MAX_ROWS + 5; i++) {
+      upsertHistory(
+        db,
+        write({ roomId: "/busy", itemKey: "k" + i, url: "https://e.com/" + i }),
+        i + 1,
+      );
+    }
+    expect(listRoomHistory(db, "/busy", 1000)).toHaveLength(
+      HISTORY_ROOM_MAX_ROWS,
+    );
+    // The oldest of the busy room went, the quiet room's (older still) entry stayed
+    expect(
+      listRoomHistory(db, "/busy", 1000).map((e) => e.itemKey),
+    ).not.toContain("k4");
+    expect(listRoomHistory(db, "/quiet")).toHaveLength(1);
+  });
+
+  it("keeps a global bound and deletes by id", () => {
+    const db = newDb();
+    for (let i = 0; i < 30; i++) {
       upsertHistory(db, write({ roomId: "/r" + i }), i);
     }
+    expect(HISTORY_MAX_ROWS).toBeGreaterThan(HISTORY_ROOM_MAX_ROWS);
+    // Under the bound nothing goes
+    expect(pruneHistory(db)).toBe(0);
+    expect(pruneHistory(db, { max: 10 })).toBe(20);
     const items = listHistory(db, 1000);
-    expect(items).toHaveLength(HISTORY_MAX_ROWS);
-    expect(items.at(-1)!.roomId).toBe("/r5");
-    expect(pruneHistory(db, 10)).toBe(HISTORY_MAX_ROWS - 10);
-    expect(deleteHistory(db, items[0].id)).toBe(true);
-    expect(deleteHistory(db, items[0].id)).toBe(false);
+    expect(items).toHaveLength(10);
+    expect(items.at(-1)!.roomId).toBe("/r20");
+    expect(pruneHistory(db, { roomId: "/r29", perRoom: 0 })).toBe(1);
+    expect(deleteHistory(db, items[1].id)).toBe(true);
+    expect(deleteHistory(db, items[1].id)).toBe(false);
+  });
+
+  it("lists a room's items without URLs, metadata or the room id", () => {
+    const db = newDb();
+    upsertHistory(
+      db,
+      write({
+        ...describeHistoryItem(AIO, meta)!,
+        url: AIO,
+        meta,
+        duration: 1000,
+      }),
+      5,
+    );
+    upsertHistory(db, write({ roomId: "/other" }), 6);
+    const items = listRoomItems(db, "/room");
+    expect(items).toEqual([
+      {
+        id: expect.any(Number),
+        kind: "aiostreams",
+        title: "Example Show",
+        subtitle: "S02E04 · The Fourth",
+        poster: meta.poster,
+        position: 100,
+        duration: 1000,
+        updatedAt: 5,
+        finished: false,
+        group: "meta:tt0000001",
+      },
+    ]);
+    expect(JSON.stringify(items)).not.toContain(SECRET);
   });
 });
 
@@ -317,6 +374,38 @@ describe("HistoryRecorder", () => {
       finished: true,
     });
     expect(lookupYoutube).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the room about every write and change, and contains failing hooks", async () => {
+    const db = newDb();
+    const onWrite = vi.fn();
+    const onChange = vi.fn();
+    const rec = new HistoryRecorder(db, "/room", {
+      onWrite,
+      onChange,
+      lookupYoutube: async () => ({ name: "Named" }),
+    });
+    rec.save(snap({ video: AIO, meta, position: 30 }));
+    expect(onWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ roomId: "/room", meta, position: 30 }),
+    );
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // Not recorded: no hooks
+    rec.save(snap({ position: 3 }));
+    expect(onWrite).toHaveBeenCalledTimes(1);
+    // The YouTube title arriving later is a change too
+    rec.save(snap({ video: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onChange.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    expect(() => rec.save(snap({ position: 60 }))).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      "[history] hook failed:",
+      expect.anything(),
+    );
+    warn.mockRestore();
   });
 });
 

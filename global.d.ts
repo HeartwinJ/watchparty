@@ -224,6 +224,54 @@ interface MyRooms {
   limit: number | null;
 }
 
+/** One entry of a room's History tab (REC:history, server/room/history.ts). Never carries the video URL. */
+interface RoomHistoryItem {
+  /** Use it in CMD:historyPlay / historyQueue / historyRemove (the server resolves the URL) */
+  id: number;
+  kind: "aiostreams" | "youtube" | "url";
+  title: string;
+  /** "S02E04 · Episode title", "E05" or null */
+  subtitle: string | null;
+  poster: string | null;
+  /** Seconds */
+  position: number;
+  /** Seconds, null when no viewer reported it */
+  duration: number | null;
+  /** ms since epoch */
+  updatedAt: number;
+  finished: boolean;
+  /** Same title (a series' episodes share one) */
+  group: string;
+}
+
+/** REC:history: the room's watch history, newest first (at most 50) */
+interface RoomHistoryInfo {
+  items: RoomHistoryItem[];
+}
+
+/**
+ * An account's progress in one series, across every room it watched in (GET /history/series,
+ * server/utils/seriesProgress.ts). Only that account ever sees it; never carries a URL.
+ */
+interface SeriesProgressItem {
+  /** "meta:tt0903747" / "meta:kitsu:11" (= a history item's `group`) */
+  seriesId: string;
+  title: string;
+  poster: string | null;
+  /** The episode it last watched */
+  season: number | null;
+  episode: number;
+  episodeTitle: string | null;
+  /** Seconds */
+  position: number;
+  duration: number | null;
+  finished: boolean;
+  /** ms since epoch */
+  updatedAt: number;
+  /** The episode after it when it's finished and the catalog knows one; null otherwise */
+  next: { season: number | null; episode: number; title: string | null } | null;
+}
+
 /**
  * CMD:subtitleSync (room auto-sync, see server/subtitleAutoSync.ts). `key` names the subtitle (e.g. "room:<url>").
  * claim: "I can compute it"; result: what it found (offset null = no confident match); failed: couldn't compute.

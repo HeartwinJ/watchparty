@@ -615,7 +615,8 @@ export function createApp(
   // Public: the /reset/:token page's API (single-use links from the admin page)
   app.use(createPasswordResetRouter({ db }));
 
-  // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume
+  // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume and the account's series progress
+  // (GET /history/series, DELETE /history/series/:seriesId, POST /history/series/:seriesId/resume)
   app.use(
     createHistoryRouter({
       db,
@@ -633,6 +634,13 @@ export function createApp(
         room.saveRoom();
         return room.roomId;
       },
+      nextEpisode: async (meta) => {
+        const ep = await addonServices.catalog.nextEpisode(meta.type, meta.id);
+        return ep
+          ? { season: ep.season, episode: ep.episode, title: ep.title }
+          : null;
+      },
+      resolveNext: () => Room.nextEpisodeResolver,
     }),
   );
 

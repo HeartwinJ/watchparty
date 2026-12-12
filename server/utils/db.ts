@@ -152,6 +152,26 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_events_at ON audit_events (at);
   CREATE INDEX audit_events_kind ON audit_events (kind, at);`,
+  // 10: the room's History tab (history is now capped per room, so it needs a per-room index) and each account's
+  // progress per series across every room it watched in (utils/seriesProgress.ts). One row per account + series
+  // (seriesId = history's groupKey, "meta:tt0903747"); url is server-only (resuming), deleted with the account.
+  `CREATE INDEX history_room ON history (roomId, updatedAt);
+  CREATE TABLE series_progress (
+    userId TEXT NOT NULL,
+    seriesId TEXT NOT NULL,
+    episodeId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    poster TEXT,
+    meta TEXT NOT NULL,
+    url TEXT NOT NULL,
+    season INTEGER,
+    episode INTEGER NOT NULL,
+    position REAL NOT NULL,
+    duration REAL,
+    finished INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (userId, seriesId)
+  );`,
 ];
 
 /** The schema version a fully migrated database has (its PRAGMA user_version) */

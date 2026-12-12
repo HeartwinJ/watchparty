@@ -21,6 +21,7 @@ import {
   type TasteProfile,
 } from "./pickTogether.ts";
 import type { TasteSwipe } from "./taste.ts";
+import { furthestEpisode } from "./utils/seriesProgress.ts";
 import {
   formatEpisodeCode,
   HISTORY_MIN_POSITION,
@@ -60,6 +61,14 @@ export interface PickDeps {
   /** Plays a queue item (and takes it out of the queue); false when it isn't there anymore */
   playQueueItem: (url: string, by: string) => boolean;
   playHistoryItem: (entry: HistoryEntry, by: string) => void;
+  /**
+   * These accounts' progress in a series, across every room they watched it in (utils/seriesProgress.ts). Optional:
+   * without it only the room's history counts.
+   */
+  seriesProgress?: (
+    userIds: string[],
+    seriesId: string,
+  ) => { meta: VideoMeta | null; finished: boolean; updatedAt: number }[];
   discover: () => Discover | null;
   catalog: () => Catalog | null;
   /** Accounts only */
@@ -213,6 +222,8 @@ export class PickController {
   private fetched = new Set<string>();
   /** Card id → the queue URL / history entry (never sent to clients) */
   private roomItems = new Map<string, { url: string; entry?: HistoryEntry }>();
+  /** clientId → account of the people who started or joined the session (series progress); guests aren't in it */
+  private accounts = new Map<string, string>();
   private lastEnded: PickState = { status: "none" };
 
   constructor(deps: PickDeps) {
@@ -337,6 +348,7 @@ export class PickController {
     this.session = s;
     this.fetched.clear();
     this.roomItems.clear();
+    this.accounts.clear();
     const queue = queuePoolItems(this.deps.queue());
     this.deps.queue().forEach((v) => {
       if (v?.url) {
@@ -363,6 +375,7 @@ export class PickController {
     if (!actor.userId) {
       return;
     }
+    this.accounts.set(actor.clientId, actor.userId);
     this.deps.loadTaste(actor.userId).then(
       (taste) => {
         if (this.session === s) {
@@ -454,7 +467,11 @@ export class PickController {
     }
   }
 
-  /** Movies play as they are; a series starts at S1E1, or the room's next unwatched episode when it has history */
+  /**
+   * Movies play as they are; a series starts at the next unwatched episode, else S1E1. "Watched" is the union of the
+   * room's history and the series progress of the accounts in the session: the furthest episode in it (still
+   * unfinished: that episode again; finished: the one after it).
+   */
   private async resolvePlay(s: PickSession, item: PoolItem) {
     const card = item.card;
     let meta: VideoMeta | null = null;
@@ -479,11 +496,22 @@ export class PickController {
     if (!catalog || !card.type) {
       return null;
     }
-    const watched = this.deps
-      .history()
-      .find(
-        (e) => e.meta && baseOf(e.meta) === card.id && e.meta.episode != null,
-      );
+    const s = this.session;
+    const userIds = s
+      ? s
+          .participantIds()
+          .map((id) => this.accounts.get(id))
+          .filter((id): id is string => Boolean(id))
+      : [];
+    const watched = furthestEpisode([
+      ...this.deps
+        .history()
+        .filter((e) => e.meta && baseOf(e.meta) === card.id),
+      // Progress is keyed like history's groups (the IMDb id when the metadata has one)
+      ...(userIds.length
+        ? (this.deps.seriesProgress?.(userIds, "meta:" + card.id) ?? [])
+        : []),
+    ]);
     if (watched?.meta) {
       if (!watched.finished) {
         return { ...watched.meta, bingeGroup: null };
