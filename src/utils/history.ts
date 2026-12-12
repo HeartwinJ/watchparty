@@ -120,3 +120,147 @@ function formatClock(seconds: number) {
   const sec = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
+
+// --- Series progress (GET /history/series): the account's place in each show, across every room ---
+
+export async function fetchSeriesProgress(
+  signal?: AbortSignal,
+): Promise<SeriesProgressItem[]> {
+  const response = await apiFetch("/history/series", { signal });
+  if (!response.ok) {
+    throw new Error(`series ${response.status}`);
+  }
+  const data: unknown = await response.json();
+  return Array.isArray(data) ? (data as SeriesProgressItem[]) : [];
+}
+
+export async function deleteSeriesProgress(seriesId: string): Promise<void> {
+  const response = await apiFetch(
+    `/history/series/${encodeURIComponent(seriesId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`series delete ${response.status}`);
+  }
+}
+
+/** Why a series couldn't start (the next episode needs AIOStreams and a stream for it) */
+export class SeriesResumeError extends Error {
+  constructor(reason: string) {
+    super(
+      reason === "aiostreams_not_configured"
+        ? "The next episode needs Movies & Shows, which isn't set up here."
+        : reason === "no_stream"
+          ? "Couldn't find a stream for the next episode."
+          : reason === "no_next_episode"
+            ? "There's no next episode yet."
+            : "Couldn't start it. Try again in a moment.",
+    );
+    this.name = "SeriesResumeError";
+  }
+}
+
+/** Starts a new room on the episode the account is in, or the next one when it's finished, and goes there */
+export async function resumeSeries(seriesId: string): Promise<string> {
+  const response = await apiFetch(
+    `/history/series/${encodeURIComponent(seriesId)}/resume`,
+    { method: "POST" },
+  );
+  await throwIfRoomLimit(response);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new SeriesResumeError(body?.error ?? "");
+  }
+  const { roomId } = (await response.json()) as { roomId: string };
+  navigate("/watch/" + encodeURIComponent(roomId));
+  return roomId;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** "S02E04", or "E05" without a season */
+export const episodeLabel = (season: number | null, episode: number) =>
+  season === null ? `E${pad2(episode)}` : `S${pad2(season)}E${pad2(episode)}`;
+
+/** One card of Home's Continue watching: a room's history entry, or the account's place in a series */
+export interface ContinueCardModel {
+  key: string;
+  title: string;
+  subtitle: string | null;
+  poster: string | null;
+  group: string;
+  updatedAt: number;
+  /** 0–1, null = no bar */
+  progress: number | null;
+  /** "12 min left", "Next episode" */
+  left: string;
+  source:
+    | { kind: "history"; item: HistoryItem }
+    | { kind: "series"; series: SeriesProgressItem };
+}
+
+/**
+ * The Continue watching row: the account's series progress (one card per show, wherever each episode was watched:
+ * the episode it's in, or the next one when that's finished and the catalog knows it) plus the unfinished history of
+ * the rooms it hosts for everything else, newest first. A show with series progress never also shows a room entry.
+ */
+export function continueCards(
+  items: HistoryItem[],
+  series: SeriesProgressItem[],
+  max = 12,
+): ContinueCardModel[] {
+  const covered = new Set(series.map((s) => s.seriesId));
+  const cards: ContinueCardModel[] = [];
+  for (const s of series) {
+    if (!s.finished) {
+      cards.push({
+        key: "s:" + s.seriesId,
+        title: s.title,
+        subtitle:
+          [episodeLabel(s.season, s.episode), s.episodeTitle]
+            .filter(Boolean)
+            .join(" · ") || null,
+        poster: s.poster,
+        group: s.seriesId,
+        updatedAt: s.updatedAt,
+        progress: historyProgress(s),
+        left: formatTimeLeft(s),
+        source: { kind: "series", series: s },
+      });
+    } else if (s.next) {
+      cards.push({
+        key: "s:" + s.seriesId,
+        title: s.title,
+        subtitle:
+          [episodeLabel(s.next.season, s.next.episode), s.next.title]
+            .filter(Boolean)
+            .join(" · ") || null,
+        poster: s.poster,
+        group: s.seriesId,
+        updatedAt: s.updatedAt,
+        progress: null,
+        left: "Next episode",
+        source: { kind: "series", series: s },
+      });
+    }
+  }
+  for (const item of continueWatching(
+    items.filter((i) => !covered.has(i.group)),
+    max,
+  )) {
+    cards.push({
+      key: "h:" + item.id,
+      title: item.title,
+      subtitle: item.subtitle,
+      poster: item.poster,
+      group: item.group,
+      updatedAt: item.updatedAt,
+      progress: historyProgress(item),
+      left: formatTimeLeft(item),
+      source: { kind: "history", item },
+    });
+  }
+  return cards.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, max);
+}

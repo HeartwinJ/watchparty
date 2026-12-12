@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serverPath } from "./api";
 import {
+  continueCards,
   continueWatching,
+  deleteSeriesProgress,
+  episodeLabel,
+  fetchSeriesProgress,
+  resumeSeries,
+  SeriesResumeError,
   deleteHistoryItem,
   fetchHistory,
   resumeHistoryItem,
@@ -23,6 +29,66 @@ const item = (over: Partial<HistoryItem>): HistoryItem => ({
   finished: false,
   group: "g1",
   ...over,
+});
+
+const series = (over: Partial<SeriesProgressItem>): SeriesProgressItem => ({
+  seriesId: "meta:tt1",
+  title: "Show",
+  poster: null,
+  season: 2,
+  episode: 4,
+  episodeTitle: "Fourth",
+  position: 600,
+  duration: 1320,
+  finished: false,
+  updatedAt: 5,
+  next: null,
+  ...over,
+});
+
+describe("continueCards", () => {
+  it("shows one card per show from the series progress, and room entries for the rest", () => {
+    const cards = continueCards(
+      [
+        // Another episode of the same show in a hosted room: the progress wins
+        item({ id: 1, group: "meta:tt1", updatedAt: 9 }),
+        item({ id: 2, group: "g2", title: "Movie", updatedAt: 3 }),
+      ],
+      [
+        series({}),
+        series({
+          seriesId: "meta:tt2",
+          title: "Other",
+          finished: true,
+          updatedAt: 8,
+          next: { season: 3, episode: 1, title: "Premiere" },
+        }),
+        // Finished, no next episode known: nothing to continue
+        series({ seriesId: "meta:tt3", finished: true, updatedAt: 7 }),
+      ],
+    );
+    expect(
+      cards.map((c) => [c.key, c.title, c.subtitle, c.left, c.progress]),
+    ).toEqual([
+      ["s:meta:tt2", "Other", "S03E01 · Premiere", "Next episode", null],
+      ["s:meta:tt1", "Show", "S02E04 · Fourth", "12 min left", 600 / 1320],
+      ["h:2", "Movie", null, "40 min left", 0.2],
+    ]);
+  });
+
+  it("labels episodes without a season and caps the row", () => {
+    expect(episodeLabel(null, 5)).toBe("E05");
+    const cards = continueCards(
+      [],
+      [
+        series({ season: null, episode: 5, episodeTitle: null }),
+        series({ seriesId: "meta:tt9" }),
+      ],
+      1,
+    );
+    expect(cards).toHaveLength(1);
+    expect(cards[0].subtitle).toBe("E05");
+  });
 });
 
 describe("continueWatching", () => {
@@ -128,5 +194,47 @@ describe("history API", () => {
     expect(window.location.pathname).toBe("/watch/calm-otter");
     fetchMock.mockResolvedValueOnce(json({}, 404));
     await expect(resumeHistoryItem(5)).rejects.toThrow("history resume 404");
+  });
+
+  it("fetches, removes and resumes series progress", async () => {
+    window.history.replaceState(null, "", "/");
+    fetchMock.mockResolvedValueOnce(json([series({})]));
+    expect(await fetchSeriesProgress()).toHaveLength(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${serverPath}/history/series`);
+    fetchMock.mockResolvedValueOnce(json({}));
+    await expect(fetchSeriesProgress()).resolves.toEqual([]);
+    fetchMock.mockResolvedValueOnce(json({}, 500));
+    await expect(fetchSeriesProgress()).rejects.toThrow("series 500");
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await deleteSeriesProgress("meta:tt1");
+    expect(fetchMock.mock.calls.at(-1)).toEqual([
+      `${serverPath}/history/series/meta%3Att1`,
+      expect.objectContaining({ method: "DELETE" }),
+    ]);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    await expect(deleteSeriesProgress("meta:tt1")).rejects.toThrow(
+      "series delete 500",
+    );
+
+    fetchMock.mockResolvedValueOnce(json({ roomId: "calm-otter" }));
+    await expect(resumeSeries("meta:tt1")).resolves.toBe("calm-otter");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe(
+      `${serverPath}/history/series/meta%3Att1/resume`,
+    );
+    expect(window.location.pathname).toBe("/watch/calm-otter");
+    for (const [error, text] of [
+      ["aiostreams_not_configured", "isn't set up"],
+      ["no_stream", "Couldn't find a stream"],
+      ["no_next_episode", "no next episode"],
+      ["weird", "Try again"],
+    ]) {
+      fetchMock.mockResolvedValueOnce(json({ error }, 502));
+      const e = await resumeSeries("meta:tt1").catch((x) => x);
+      expect(e).toBeInstanceOf(SeriesResumeError);
+      expect(e.message).toContain(text);
+    }
+    fetchMock.mockResolvedValueOnce(new Response("nope", { status: 500 }));
+    await expect(resumeSeries("meta:tt1")).rejects.toThrow("Try again");
   });
 });

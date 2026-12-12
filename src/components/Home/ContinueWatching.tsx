@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { IconPlayerPlayFilled, IconX } from "@tabler/icons-react";
 import {
-  continueWatching,
+  continueCards,
   deleteHistoryItem,
+  deleteSeriesProgress,
   fetchHistory,
-  formatTimeLeft,
-  historyProgress,
+  fetchSeriesProgress,
   resumeHistoryItem,
-  type HistoryItem,
+  resumeSeries,
+  SeriesResumeError,
+  type ContinueCardModel,
 } from "../../utils/history";
 import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
@@ -15,17 +17,22 @@ import { RoomLimitError } from "../../utils/rooms";
 import styles from "./ContinueWatching.module.css";
 
 /**
- * Home's "Continue watching" row: unfinished items from the server-side history, newest first, one per
- * title. A card starts a new room paused where it was left. Hidden while loading, on errors and when empty.
+ * Home's "Continue watching" row: the account's place in each series (across every room) and the unfinished history
+ * of the rooms it hosts, newest first, one per title. A card starts a new room paused where it was left (or on a
+ * series' next episode). Hidden while loading, on errors and when empty.
  */
 export const ContinueWatching = () => {
-  const [items, setItems] = useState<HistoryItem[]>([]);
-  const [resuming, setResuming] = useState<number | null>(null);
+  const [cards, setCards] = useState<ContinueCardModel[]>([]);
+  const [resuming, setResuming] = useState<string | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetchHistory(200, ctrl.signal)
-      .then((all) => setItems(continueWatching(all)))
+    Promise.all([
+      fetchHistory(200, ctrl.signal),
+      // Older servers, or a failure: the room history alone still works
+      fetchSeriesProgress(ctrl.signal).catch(() => []),
+    ])
+      .then(([all, series]) => setCards(continueCards(all, series)))
       .catch((e) => {
         if (!ctrl.signal.aborted) {
           console.warn("[history]", e);
@@ -34,38 +41,46 @@ export const ContinueWatching = () => {
     return () => ctrl.abort();
   }, []);
 
-  if (items.length === 0) {
+  if (cards.length === 0) {
     return null;
   }
 
-  const resume = async (item: HistoryItem) => {
+  const resume = async (card: ContinueCardModel) => {
     if (resuming !== null) {
       return;
     }
-    setResuming(item.id);
+    setResuming(card.key);
     try {
-      await resumeHistoryItem(item.id);
+      if (card.source.kind === "series") {
+        await resumeSeries(card.source.series.seriesId);
+      } else {
+        await resumeHistoryItem(card.source.item.id);
+      }
     } catch (e) {
       console.warn("[history]", e);
       toast(
-        e instanceof RoomLimitError
+        e instanceof RoomLimitError || e instanceof SeriesResumeError
           ? e.message
-          : `Couldn't resume ${item.title}. Try again in a moment.`,
+          : `Couldn't resume ${card.title}. Try again in a moment.`,
         { tone: "danger" },
       );
       setResuming(null);
     }
   };
 
-  const remove = async (item: HistoryItem) => {
-    const previous = items;
-    setItems(items.filter((i) => i.id !== item.id));
+  const remove = async (card: ContinueCardModel) => {
+    const previous = cards;
+    setCards(cards.filter((c) => c.key !== card.key));
     try {
-      await deleteHistoryItem(item.id);
+      if (card.source.kind === "series") {
+        await deleteSeriesProgress(card.source.series.seriesId);
+      } else {
+        await deleteHistoryItem(card.source.item.id);
+      }
     } catch (e) {
       console.warn("[history]", e);
-      setItems(previous);
-      toast(`Couldn't remove ${item.title}.`, { tone: "danger" });
+      setCards(previous);
+      toast(`Couldn't remove ${card.title}.`, { tone: "danger" });
     }
   };
 
@@ -75,13 +90,13 @@ export const ContinueWatching = () => {
         <h2 id="continue-title">Continue watching</h2>
       </div>
       <ul className={styles.row}>
-        {items.map((item) => (
+        {cards.map((card) => (
           <ContinueCard
-            key={item.id}
-            item={item}
-            busy={resuming === item.id}
-            onResume={() => resume(item)}
-            onRemove={() => remove(item)}
+            key={card.key}
+            card={card}
+            busy={resuming === card.key}
+            onResume={() => resume(card)}
+            onRemove={() => remove(card)}
           />
         ))}
       </ul>
@@ -90,19 +105,19 @@ export const ContinueWatching = () => {
 };
 
 const ContinueCard = ({
-  item,
+  card: item,
   busy,
   onResume,
   onRemove,
 }: {
-  item: HistoryItem;
+  card: ContinueCardModel;
   busy: boolean;
   onResume: () => void;
   onRemove: () => void;
 }) => {
   const [posterFailed, setPosterFailed] = useState(false);
-  const progress = historyProgress(item);
-  const timeLeft = formatTimeLeft(item);
+  const progress = item.progress;
+  const timeLeft = item.left;
   const label = [item.title, item.subtitle, timeLeft]
     .filter(Boolean)
     .join(", ");
