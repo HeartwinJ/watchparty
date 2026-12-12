@@ -64,3 +64,20 @@ export const canonicalYouTubeUrl = (input: string): string => {
   const id = youTubeVideoId(input);
   return id ? `https://www.youtube.com/watch?v=${id}` : input;
 };
+
+const PLAYLIST_ID = /^[A-Za-z0-9_-]{2,64}$/;
+
+/** The playlist id (`list=`) of a YouTube link: playlist?list=ID, or watch?v=VIDEO&list=ID. Undefined otherwise. */
+export const youTubePlaylistId = (input: string): string | undefined => {
+  const id = parse(input)?.searchParams.get("list");
+  return id && PLAYLIST_ID.test(id) ? id : undefined;
+};
+
+/**
+ * Whether a YouTube link needs more than canonicalYouTubeUrl before it can play: it names a playlist, or it isn't a
+ * video at all (a channel, the home page). Both would otherwise leave the player on the previous video.
+ */
+export const isYouTubeListOrPage = (input: string): boolean =>
+  isYouTubeUrl(input) &&
+  (youTubePlaylistId(input) !== undefined ||
+    youTubeVideoId(input) === undefined);

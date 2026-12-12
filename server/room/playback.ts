@@ -3,8 +3,13 @@
 // tracker is ../introSkip.ts); host changes themselves are Room.cmdHost.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
-import { canonicalYouTubeUrl } from "../utils/youtubeUrl.ts";
+import { expandYouTubeLink } from "../utils/youtube.ts";
+import {
+  canonicalYouTubeUrl,
+  isYouTubeListOrPage,
+} from "../utils/youtubeUrl.ts";
 import { parsePlaybackIssue, parseVideoMetaCommand } from "../videoMeta.ts";
+import { queueVideos } from "./queue.ts";
 import { applyReadyCheck } from "./readyCheck.ts";
 import { loadSubtitleTiming, setLoadedTiming } from "./subtitles.ts";
 import type { SocketHandlers } from "./types.ts";
@@ -49,8 +54,31 @@ export function registerPlaybackHandlers(
 }
 
 function startHosting(room: Room, socket: Socket, data: string) {
+  if (isYouTubeListOrPage(data)) {
+    return hostYouTubeList(room, socket, data);
+  }
   // Pasted YouTube links come in many forms (m., music., no www, Shorts): one form plays everywhere
   room.cmdHost(socket, canonicalYouTubeUrl(data));
+}
+
+/** A YouTube playlist link: play the linked (or first) video and queue the rest of the list after it */
+async function hostYouTubeList(room: Room, socket: Socket, data: string) {
+  const expanded = await expandYouTubeLink(data);
+  if (room.destroyed) {
+    return;
+  }
+  if (!expanded) {
+    room.cmdHost(socket, canonicalYouTubeUrl(data));
+    return;
+  }
+  if ("error" in expanded) {
+    socket.emit("errorMessage", expanded.error);
+    return;
+  }
+  const [first, ...rest] = expanded.videos;
+  room.cmdHost(socket, first.url);
+  room.history.setHint(first.url, first);
+  queueVideos(room, socket, rest, expanded.title);
 }
 
 function playVideo(room: Room, socket: Socket) {

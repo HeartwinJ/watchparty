@@ -234,8 +234,8 @@ videoMeta} | {kind: "title", title}, {mode}?)` ("Pick another", Watch later), `p
   maps the actions onto the room (`usePickerActions`): links use `cmd.setMedia` / `playlist.add` like the old toolbar,
   share actions open the existing `ScreenShareModal` / `FileShareModal` via `store.set`.
 - Levels (a frame stack): root (empty state: "Stop video" while a non-share video plays (not in queue mode), share
-  actions + recent sources; pasted link: type badge + Play now /
-  Add to queue; text: chips All / Movies & Shows / YouTube, poster grid + YouTube list) → title (movie: header +
+  actions + recent sources; pasted link: type badge (+ a note for YouTube playlists, which the server expands, see
+  `docs/protocol.md`) + Play now / Add to queue; text: chips All / Movies & Shows / YouTube, poster grid + YouTube list) → title (movie: header +
   streams; series/anime: season selector + episodes) → episode (header + subtitles found + streams). Esc goes back one
   level then closes, Backspace in an empty input goes back, breadcrumbs are buttons.
 - Keyboard model (`options.tsx`): each row registers with `useOption(id, {primary, secondary})`, the input keeps

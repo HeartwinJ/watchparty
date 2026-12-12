@@ -1,7 +1,11 @@
 // The queue (playlist): CMD:playlistNext/Add/Move/Delete, and Pick together's "Play now" for a queued item.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
-import { fetchYoutubeVideo, getYoutubeVideoID } from "../utils/youtube.ts";
+import {
+  expandYouTubeLink,
+  fetchYoutubeVideo,
+  getYoutubeVideoID,
+} from "../utils/youtube.ts";
 import { canonicalYouTubeUrl } from "../utils/youtubeUrl.ts";
 import { parsePlaylistAdd } from "../videoMeta.ts";
 import type { SocketHandlers } from "./types.ts";
@@ -164,11 +168,49 @@ function playlistMove(room: Room, raw: unknown) {
   room.io.of(room.roomId).emit("playlist", room.playlist);
 }
 
-// CMD:playlistAdd: a URL string, or {url, name?, img?, meta?} from the source picker
-function playlistAddCommand(room: Room, socket: Socket, raw: unknown) {
+// CMD:playlistAdd: a URL string, or {url, name?, img?, meta?} from the source picker. A YouTube playlist link queues
+// its videos.
+async function playlistAddCommand(room: Room, socket: Socket, raw: unknown) {
   const item = parsePlaylistAdd(raw);
-  if (item) {
+  if (!item) {
+    return;
+  }
+  const expanded = await expandYouTubeLink(item.url);
+  if (room.destroyed) {
+    return;
+  }
+  if (!expanded) {
     return playlistAdd(room, socket, item.url, item);
+  }
+  if ("error" in expanded) {
+    socket.emit("errorMessage", expanded.error);
+    return;
+  }
+  queueVideos(room, socket, expanded.videos, expanded.title);
+}
+
+/**
+ * Adds a YouTube playlist's videos to the end of the queue at once, with one chat line
+ * `{cmd: "playlistAddMany", msg: JSON {count, title}}` (title = the playlist's, may be "").
+ */
+export function queueVideos(
+  room: Room,
+  socket: Socket,
+  videos: PlaylistVideo[],
+  title: string,
+) {
+  if (!videos.length) {
+    return;
+  }
+  room.playlist.push(...videos);
+  room.io.of(room.roomId).emit("playlist", room.playlist);
+  room.addChatMessage(socket, {
+    id: socket.clientId,
+    cmd: "playlistAddMany",
+    msg: JSON.stringify({ count: videos.length, title: title.slice(0, 200) }),
+  });
+  if (!room.video) {
+    playlistNext(room, null);
   }
 }
 

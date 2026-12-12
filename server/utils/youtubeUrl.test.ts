@@ -3,6 +3,8 @@ import {
   canonicalYouTubeUrl,
   isYouTubeUrl,
   youTubeVideoId,
+  youTubePlaylistId,
+  isYouTubeListOrPage,
 } from "./youtubeUrl.ts";
 
 const ID = "dQw4w9WgXcQ";
@@ -96,5 +98,45 @@ describe("canonicalYouTubeUrl", () => {
     ]) {
       expect(canonicalYouTubeUrl(url)).toBe(url);
     }
+  });
+});
+
+describe("youTubePlaylistId", () => {
+  it("reads list= from playlist and watch links on YouTube hosts", () => {
+    expect(
+      youTubePlaylistId("https://www.youtube.com/playlist?list=PLabc_-123"),
+    ).toBe("PLabc_-123");
+    expect(
+      youTubePlaylistId(
+        "https://music.youtube.com/watch?v=aaaaaaaaaaa&list=OLAK5uy_x",
+      ),
+    ).toBe("OLAK5uy_x");
+    expect(
+      youTubePlaylistId("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+    ).toBe(undefined);
+    expect(youTubePlaylistId("https://example.com/?list=PLabc")).toBe(
+      undefined,
+    );
+    expect(
+      youTubePlaylistId("https://www.youtube.com/playlist?list=bad%20id"),
+    ).toBe(undefined);
+  });
+});
+
+describe("isYouTubeListOrPage", () => {
+  it("is true for playlists and YouTube pages that aren't a video", () => {
+    expect(
+      isYouTubeListOrPage("https://www.youtube.com/playlist?list=PLabc"),
+    ).toBe(true);
+    expect(
+      isYouTubeListOrPage(
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa&list=PLabc",
+      ),
+    ).toBe(true);
+    expect(isYouTubeListOrPage("https://www.youtube.com/@channel")).toBe(true);
+    expect(
+      isYouTubeListOrPage("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+    ).toBe(false);
+    expect(isYouTubeListOrPage("https://example.com/a.mp4")).toBe(false);
   });
 });

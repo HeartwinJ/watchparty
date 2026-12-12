@@ -61,6 +61,18 @@ describe("detectLink", () => {
     ).toBeUndefined();
   });
 
+  it("says what a YouTube playlist link does", () => {
+    expect(
+      detectLink("https://www.youtube.com/playlist?list=PL1")?.note,
+    ).toMatch(/first video and queues the rest/);
+    expect(
+      detectLink("https://www.youtube.com/watch?v=abcdefghijk&list=PL1")?.note,
+    ).toMatch(/this video, then queues the rest/);
+    expect(
+      detectLink("https://www.youtube.com/watch?v=abcdefghijk")?.note,
+    ).toBeUndefined();
+  });
+
   it("returns null for search text", () => {
     expect(detectLink("shawshank redemption")).toBeNull();
     expect(isUrlInput("http//nope")).toBe(false);

@@ -55,6 +55,8 @@ export function describeChatCommand(
     }
     case "playlistAdd":
       return `added ${mediaName(msg)} to the queue`;
+    case "playlistAddMany":
+      return describePlaylistAddMany(msg);
     case "watchlistAdd":
       // msg is the saved title (never a URL)
       return `saved ${msg} for later`;
@@ -108,6 +110,22 @@ export function describeChatCommand(
             : undefined;
     default:
       return undefined;
+  }
+}
+
+/** `playlistAddMany`: msg is JSON {count, title} (a YouTube playlist's videos) → "added 12 videos from Mix to the queue" */
+function describePlaylistAddMany(msg: string | undefined): string | undefined {
+  try {
+    const d = JSON.parse(msg ?? "") as { count?: unknown; title?: unknown };
+    if (typeof d.count !== "number" || !Number.isInteger(d.count)) {
+      return undefined;
+    }
+    const videos = d.count === 1 ? "1 video" : `${d.count} videos`;
+    const from =
+      typeof d.title === "string" && d.title ? ` from ${d.title}` : "";
+    return `added ${videos}${from} to the queue`;
+  } catch {
+    return undefined;
   }
 }
 
