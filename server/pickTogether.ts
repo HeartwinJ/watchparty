@@ -30,7 +30,7 @@ export const PICK_TYPES: readonly PickContentType[] = [
   "series",
   "anime",
 ];
-const VOTES: readonly PickVote[] = ["yes", "no", "seen"];
+const VOTES: readonly PickVote[] = ["yes", "no", "seen", "later"];
 const ID_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 const GENRE_MAX_LENGTH = 40;
 
@@ -205,7 +205,10 @@ export function scoreItem(
   return score;
 }
 
-/** Share of agreeing yes/no votes between every two people (seen-it doesn't count), or null below 3 shared votes */
+/**
+ * Share of agreeing yes/no votes between every two people (seen it and Watch later don't count), or null below 3
+ * shared votes
+ */
 export function tasteOverlap(votes: Map<string, PickVote>[]): number | null {
   let common = 0;
   let agree = 0;
@@ -213,7 +216,7 @@ export function tasteOverlap(votes: Map<string, PickVote>[]): number | null {
     for (let j = i + 1; j < votes.length; j++) {
       for (const [id, v] of votes[i]) {
         const w = votes[j].get(id);
-        if (v === "seen" || !w || w === "seen") {
+        if (!w || !isYesNo(v) || !isYesNo(w)) {
           continue;
         }
         common++;
@@ -225,6 +228,8 @@ export function tasteOverlap(votes: Map<string, PickVote>[]): number | null {
   }
   return common >= 3 ? Math.round((agree / common) * 100) : null;
 }
+
+const isYesNo = (v: PickVote) => v === "yes" || v === "no";
 
 // --- The session ---
 
@@ -463,7 +468,7 @@ export class PickSession {
 
   /**
    * A swipe on a dealt card. "match" when that made everyone in the session say yes to it (at least 2 people, or 1
-   * when they're alone in the room).
+   * when they're alone in the room). "later" is only for catalog titles (ignored on the room's own items).
    */
   swipe(
     clientId: string,
@@ -473,7 +478,12 @@ export class PickSession {
   ): SwipeOutcome {
     const p = this.people.get(clientId);
     const index = p ? p.dealt.indexOf(id) : -1;
-    if (!p || this.status !== "active" || index === -1) {
+    if (
+      !p ||
+      this.status !== "active" ||
+      index === -1 ||
+      (vote === "later" && !isCatalogTitle(this.pool.get(id)!.card))
+    ) {
       return "ignored";
     }
     p.dealt.splice(index, 1);

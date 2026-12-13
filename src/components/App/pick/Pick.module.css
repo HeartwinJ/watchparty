@@ -215,7 +215,7 @@
   align-self: flex-start;
 }
 
-/* "Yes" / "No" / "Seen it" stamp while dragging */
+/* "Yes" / "No" / "Seen it" / "Watch later" stamp while dragging */
 .stamp {
   position: absolute;
   top: var(--wp-sp-4);
@@ -245,8 +245,17 @@
   color: var(--wp-text);
 }
 
+.stamp[data-vote="later"] {
+  top: auto;
+  bottom: var(--wp-sp-4);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--wp-accent-text);
+}
+
 .voteButtons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: var(--wp-sp-3);
 }
@@ -369,6 +378,13 @@
   }
   .deck {
     min-height: 380px;
+  }
+  /* Four answers on one row on a phone */
+  .voteButtons {
+    gap: var(--wp-sp-2);
+  }
+  .voteButtons > * {
+    --button-padding-x: var(--wp-sp-2);
   }
 }
 

@@ -1,8 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@mantine/core";
-import { IconCheck, IconEye, IconMovie, IconX } from "@tabler/icons-react";
+import {
+  IconBookmark,
+  IconCheck,
+  IconEye,
+  IconMovie,
+  IconX,
+} from "@tabler/icons-react";
 import { getMeta, isAbortError, type Meta } from "../../../api/addons";
-import { cardFacts, keyVote, seasonsText, swipeVote } from "./logic";
+import {
+  canSaveForLater,
+  cardFacts,
+  keyVote,
+  seasonsText,
+  swipeVote,
+} from "./logic";
 import { isCatalogCard } from "../watchlist/logic";
 import styles from "./Pick.module.css";
 
@@ -13,6 +25,15 @@ const VOTE_LABEL: Record<PickVote, string> = {
   yes: "Yes",
   no: "No",
   seen: "Seen it",
+  later: "Watch later",
+};
+
+/** Where a card flies off to for each answer */
+const FLY_TRANSFORM: Record<PickVote, string> = {
+  yes: "translateX(120%) rotate(12deg)",
+  no: "translateX(-120%) rotate(-12deg)",
+  seen: "translateY(80%)",
+  later: "translateY(-80%)",
 };
 
 /** Metadata of catalog titles ("more info", seasons), kept for the page's lifetime */
@@ -150,8 +171,9 @@ export function PickCardBody({
 type Drag = { x: number; y: number; dx: number; dy: number; id: number };
 
 /**
- * The private deck: the top card can be dragged (right = yes, left = no, down = seen it) or answered with the
- * buttons and ←/→/↓. A card flies off before `onVote` takes it away.
+ * The private deck: the top card can be dragged (right = yes, left = no, down = seen it, up = Watch later) or
+ * answered with the buttons and ←/→/↓/↑. Watch later is only offered on catalog titles (`canSaveForLater`). A card
+ * flies off before `onVote` takes it away.
  */
 export function Deck({
   cards,
@@ -178,8 +200,9 @@ export function Deck({
   }, [top?.id]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const later = Boolean(top && canSaveForLater(top));
   const vote = (v: PickVote) => {
-    if (!top || leaving) {
+    if (!top || leaving || (v === "later" && !later)) {
       return;
     }
     setLeaving({ id: top.id, vote: v });
@@ -192,8 +215,10 @@ export function Deck({
   };
   const voteRef = useRef(vote);
   voteRef.current = vote;
+  const laterRef = useRef(later);
+  laterRef.current = later;
 
-  // ← no, → yes, ↓ seen it (not while typing somewhere)
+  // ← no, → yes, ↓ seen it, ↑ Watch later (not while typing somewhere)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -211,7 +236,7 @@ export function Deck({
       ) {
         return;
       }
-      const v = keyVote(e.key);
+      const v = keyVote(e.key, laterRef.current);
       if (v) {
         e.preventDefault();
         voteRef.current(v);
@@ -243,7 +268,7 @@ export function Deck({
       return;
     }
     const width = cardRef.current?.getBoundingClientRect().width || 360;
-    const v = swipeVote(drag.dx, drag.dy, width);
+    const v = swipeVote(drag.dx, drag.dy, width, later);
     if (v) {
       vote(v);
     } else {
@@ -252,16 +277,13 @@ export function Deck({
   };
 
   const width = cardRef.current?.getBoundingClientRect().width || 360;
-  const pending = drag ? swipeVote(drag.dx, drag.dy, width) : null;
+  const pending = drag ? swipeVote(drag.dx, drag.dy, width, later) : null;
   const fly = leaving?.id === top.id ? leaving.vote : null;
   const transform = fly
-    ? fly === "yes"
-      ? "translateX(120%) rotate(12deg)"
-      : fly === "no"
-        ? "translateX(-120%) rotate(-12deg)"
-        : "translateY(80%)"
+    ? FLY_TRANSFORM[fly]
     : drag
-      ? `translate(${drag.dx}px, ${Math.max(0, drag.dy)}px) rotate(${drag.dx / 20}deg)`
+      ? // Up only on cards that can go on Watch later
+        `translate(${drag.dx}px, ${later ? drag.dy : Math.max(0, drag.dy)}px) rotate(${drag.dx / 20}deg)`
       : undefined;
   const stamp = fly ?? pending;
 
@@ -318,6 +340,16 @@ export function Deck({
         >
           Seen it
         </Button>
+        {later && (
+          <Button
+            variant="default"
+            color="gray"
+            leftSection={<IconBookmark size={18} />}
+            onClick={() => vote("later")}
+          >
+            Watch later
+          </Button>
+        )}
         <Button
           leftSection={<IconCheck size={18} />}
           onClick={() => vote("yes")}
@@ -326,7 +358,10 @@ export function Deck({
         </Button>
       </div>
       <div className={styles.hint}>
-        Swipe, or use ← no · → yes · ↓ seen it. Your answers stay private.
+        {later
+          ? "Swipe, or use ← no · → yes · ↑ watch later · ↓ seen it."
+          : "Swipe, or use ← no · → yes · ↓ seen it."}{" "}
+        Your answers stay private.
       </div>
     </>
   );

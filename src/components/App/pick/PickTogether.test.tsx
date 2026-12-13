@@ -256,7 +256,7 @@ describe("the deck", () => {
     // Not from a text field, and not with modifiers
     const n = room.pick.swipe.mock.calls.length;
     fireEvent.keyDown(card1, { key: "ArrowRight", ctrlKey: true });
-    fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    fireEvent.keyDown(document.body, { key: "Enter" });
     const outside = document.createElement("input");
     document.body.appendChild(outside);
     fireEvent.keyDown(outside, { key: "ArrowRight" });
@@ -342,6 +342,51 @@ describe("the deck", () => {
     // The poster failed to load: a placeholder
     fireEvent.error(screen.getByTestId("pick-card").querySelector("img")!);
     expect(screen.getByTestId("pick-card").querySelector("img")).toBe(null);
+  });
+
+  it("Watch later: the button, ↑ and an upward drag save a catalog title", async () => {
+    const room = deckRoom([card()]);
+    expect(screen.getByText(/↑ watch later/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Watch later" }));
+    await waitFor(() =>
+      expect(room.pick.swipe).toHaveBeenLastCalledWith("tt1", "later"),
+    );
+    fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    await waitFor(() => expect(room.pick.swipe).toHaveBeenCalledTimes(2));
+    expect(room.pick.swipe).toHaveBeenLastCalledWith("tt1", "later");
+    const el = screen.getByTestId("pick-card");
+    fireEvent.pointerDown(el, { clientX: 100, clientY: 300, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: 110, clientY: 120, pointerId: 1 });
+    // The card follows upwards and says what it'll do
+    expect(el.style.transform).toContain("-180px");
+    expect(el.querySelector("[data-vote]")?.textContent).toBe("Watch later");
+    fireEvent.pointerUp(el, { clientX: 110, clientY: 120, pointerId: 1 });
+    await waitFor(() => expect(room.pick.swipe).toHaveBeenCalledTimes(3));
+    expect(room.pick.swipe).toHaveBeenLastCalledWith("tt1", "later");
+  });
+
+  it("Watch later isn't offered on room items, saved links or titles already saved", async () => {
+    for (const c of [
+      card({ id: "queue:abc", source: "queue", type: null }),
+      card({ id: "continue:7", source: "continue" }),
+      card({ id: "watch:w1", source: "watchlist", type: null }),
+      card({ source: "watchlist", note: "On Watch later" }),
+    ]) {
+      const room = deckRoom([c]);
+      expect(screen.queryByRole("button", { name: "Watch later" })).toBe(null);
+      expect(screen.queryByText(/watch later ·/)).toBe(null);
+      fireEvent.keyDown(document.body, { key: "ArrowUp" });
+      const el = screen.getByTestId("pick-card");
+      fireEvent.pointerDown(el, { clientX: 100, clientY: 300, pointerId: 1 });
+      fireEvent.pointerMove(el, { clientX: 100, clientY: 100, pointerId: 1 });
+      // Doesn't move up, no stamp
+      expect(el.style.transform).not.toContain("-200px");
+      expect(el.querySelector("[data-vote]")).toBe(null);
+      fireEvent.pointerUp(el, { clientX: 100, clientY: 100, pointerId: 1 });
+      await new Promise((r) => setTimeout(r, 250));
+      expect(room.pick.swipe).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("room items: no catalog lookups, a note, and no 'more info' without a description", () => {

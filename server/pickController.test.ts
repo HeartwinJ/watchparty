@@ -136,6 +136,7 @@ function setup(
       opts.taste ?? (async () => ({ genres: {}, exclude: new Set<string>() })),
     ),
     recordSwipe: vi.fn(),
+    saveForLater: vi.fn(),
     log: vi.fn(),
     now: () => now,
   };
@@ -795,6 +796,66 @@ describe("PickController", () => {
     expect(t.replies.a).toEqual([
       "That video isn't on the Watch later list anymore.",
     ]);
+  });
+
+  it("Watch later answers save catalog titles for the swiper, never room items or links", async () => {
+    const t = setup({
+      watchlist: [saved("w1"), savedLink("w2")],
+      queue: [
+        {
+          url: "https://example.com/q.mp4",
+          name: "Queued",
+          duration: 0,
+          type: "file",
+        },
+      ],
+      roomSize: 1,
+    });
+    const a = t.actor("a", "user-a");
+    t.pick.command(a, { action: "start", types: ["movie"] });
+    await flush();
+    t.pick.command(a, { action: "genres", genres: [], types: ["movie"] });
+    const ids = t.held("a").map((c) => c.id);
+    const q = ids.find((id) => id.startsWith("queue:"))!;
+    // Room items and saved links: ignored (no save, no taste, the card stays)
+    for (const id of [q, "watch:w2"]) {
+      t.pick.command(a, { action: "swipe", id, vote: "later" });
+    }
+    expect(t.deps.saveForLater).not.toHaveBeenCalled();
+    expect(t.deps.recordSwipe).not.toHaveBeenCalled();
+    expect(t.last()).toMatchObject({ participants: [{ swiped: 0 }] });
+    // A catalog title: saved as the swiper, no URL, and kept for taste
+    t.pick.command(a, { action: "swipe", id: "tt1", vote: "later" });
+    expect(t.deps.saveForLater).toHaveBeenCalledWith("a", {
+      type: "movie",
+      catalogId: "tt1",
+      title: "Film tt1",
+      year: 2020,
+      poster: "https://img.example.com/tt1.jpg",
+    });
+    expect(t.deps.recordSwipe).toHaveBeenCalledWith(
+      "user-a",
+      expect.objectContaining({ itemId: "tt1", vote: "later" }),
+    );
+    // Already on the list: passed on too (the list ignores the duplicate)
+    t.pick.command(a, { action: "swipe", id: "tt2", vote: "later" });
+    expect(t.deps.saveForLater).toHaveBeenLastCalledWith(
+      "a",
+      expect.objectContaining({ catalogId: "tt2" }),
+    );
+    // Alone in the room, later isn't a yes: no match
+    expect(t.last().status).toBe("active");
+    // A failing save is only logged
+    vi.mocked(t.deps.saveForLater).mockImplementation(() => {
+      throw new Error("boom");
+    });
+    t.pick.command(a, { action: "swipe", id: "tt3", vote: "later" });
+    expect(t.deps.log).toHaveBeenCalledWith(
+      "[pick] saving for later failed: Error",
+    );
+    expect(
+      JSON.stringify(vi.mocked(t.deps.saveForLater).mock.calls),
+    ).not.toMatch(/https:\/\/example\.com/);
   });
 
   it("no match: everyone through their deck gives the shortlist; anyone can choose", async () => {

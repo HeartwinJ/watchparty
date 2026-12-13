@@ -130,7 +130,7 @@ function baseId(meta: VideoMeta | null | undefined): string | null {
 
 /**
  * Genre weights −1…1 from weighted signals (history: +1 finished / +0.5 started; swipes: yes +1, no −0.7, seen
- * +0.5), normalized by the strongest one.
+ * +0.5, Watch later +0.5), normalized by the strongest one.
  */
 export function tasteFromSignals(
   signals: { genres: string[]; weight: number }[],
@@ -154,7 +154,13 @@ export function tasteFromSignals(
   );
 }
 
-const SWIPE_WEIGHT: Record<PickVote, number> = { yes: 1, no: -0.7, seen: 0.5 };
+const SWIPE_WEIGHT: Record<PickVote, number> = {
+  yes: 1,
+  no: -0.7,
+  seen: 0.5,
+  // Interest, but not watched: it stays in their decks
+  later: 0.5,
+};
 
 /**
  * The account's profile: history genres come from the catalog (`genresOf`, cached; a failed lookup only drops that
@@ -178,7 +184,10 @@ export async function buildTasteProfile(
         weight: w.weight,
       };
     }),
-    ...swipes.map((s) => ({ genres: s.genres, weight: SWIPE_WEIGHT[s.vote] })),
+    ...swipes.map((s) => ({
+      genres: s.genres,
+      weight: SWIPE_WEIGHT[s.vote] ?? 0,
+    })),
   ];
   return {
     genres: tasteFromSignals(signals),

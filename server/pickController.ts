@@ -68,6 +68,11 @@ export interface PickDeps {
   playWatchlistItem: (id: string, by: string) => boolean;
   playHistoryItem: (entry: HistoryEntry, by: string) => void;
   /**
+   * A "later" swipe: adds the catalog title to the room's Watch later list as that person, like CMD:watchlist add
+   * (validated there; a duplicate does nothing, a full list tells them)
+   */
+  saveForLater: (clientId: string, title: WatchlistTitleInput) => void;
+  /**
    * These accounts' progress in a series, across every room they watched it in (utils/seriesProgress.ts). Optional:
    * without it only the room's history counts.
    */
@@ -359,6 +364,22 @@ export class PickController {
         const outcome = s.swipe(actor.clientId, cmd.id, cmd.vote, roomSize);
         if (outcome === "ignored") {
           return;
+        }
+        if (cmd.vote === "later" && item?.catalogId && item.card.type) {
+          // Only catalog titles get here (the session ignores "later" on anything else): no URL involved
+          try {
+            this.deps.saveForLater(actor.clientId, {
+              type: item.card.type,
+              catalogId: item.catalogId,
+              title: item.card.name,
+              year: item.card.year,
+              poster: item.card.poster,
+            });
+          } catch (e) {
+            this.deps.log?.(
+              `[pick] saving for later failed: ${(e as Error)?.name}`,
+            );
+          }
         }
         if (actor.userId && item?.catalogId && item.card.type) {
           try {
