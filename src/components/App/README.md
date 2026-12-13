@@ -64,18 +64,6 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   The invite UI (`shell/invite.ts`: `inviteLink()`, `inviteLinkWithPassword(pw)` → `/watch/<room>#pw=<pw>`,
   `roomPassword(access)`) offers "Copy invite link" and, for the host while a password is required, "Copy link with
   password" (top bar Invite menu and the People panel).
-- **Ghost spectate** (`GHOST_SPECTATE`, server/ghost.ts): `REC:ghost {active: true}` (only to that socket, right after
-  connecting; `connect` resets `state.ghost` to false) sets `state.ghost`. The page is then view only: `cmd` drops
-  every command but `CMD:askHost` (`GHOST_ALLOWED_COMMANDS`), the `player.room*` actions do nothing (a YouTube click is
-  undone), and the UI hides what acts for the room: chat input, replies and reactions (`Chat readOnly`), quick chat,
-  queue and Watch later edits and "Add to queue", the picker (trigger, `/`, phone "Change", "Play something"), Stop video, Delete room,
-  play/pause, seek bar, ±10 s, speed and loop, subtitle picks other than the room's and embedded tracks (Search, File,
-  URL, auto tracks), the auto-sync wand and the Everyone/Just me switch (timing changes are local, `useSubtitles`
-  `justMe`), the ready-check pill, the next-episode card, the skip-intro notice, the call (top bar button, tiles;
-  `useCall.join` refuses and `REC:ghost` tears a starting rejoin down), the room-wide settings and the people menu.
-  `shell/GhostIndicator.tsx` (top bar, only for the ghost) shows "Ghost mode — you're invisible" and **Join visibly**
-  (`room.joinVisibly()`: adds `?visible=1` to the URL and reconnects with `visible: "1"` in the socket query; a
-  `?visible=1` link does that from the start). Screen/file shares don't play for ghosts (their WebRTC needs signaling).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
   The YouTube player's own PLAYING/PAUSED are never sent to the room (nobody can click inside it: no YouTube
@@ -125,8 +113,6 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `shell/RoomSettingsModal.tsx`             | Per-device + room-wide settings (host: title, watch time, ready check, next-episode, intro skip, SponsorBlock, room pw) |
 | `shell/Schedule.tsx`                      | Watch time: host form, summary, Add to calendar, top bar chip, empty-player countdown, "It's time" toast                |
 | `sponsorBlock/SponsorSkipNotice.tsx`      | "Skipped sponsor (0:32) · Undo" (see SponsorBlock below)                                                                |
-| `shell/GhostIndicator.tsx`                | Ghost spectate: "Ghost mode — you're invisible" + "Join visibly" (only the ghost sees it)                               |
-| `ghost.test.tsx`                          | Ghost spectate: view-only room page, no commands but CMD:askHost, Join visibly / `?visible=1`                           |
 | `shell/shortcuts.ts`                      | `/` opens the picker; `wp:show-shortcuts` event for the shortcuts overlay                                               |
 | `shell/invite.ts`, `roomInfo.ts`          | Invite links (+ `#pw=`), copy + toast; short media titles, per-person playback state                                    |
 | `shell/roomSettingsForm.ts`               | Pure helpers for the settings form (title, next-episode seconds, room password, skip intro chips/custom)                |
@@ -173,7 +159,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   `connect` handler asks again after a reconnect once it was opened. Rows look like the Queue's (`qItem`, `thumb`)
   with a copper progress bar on the thumbnail. Play (`cmd.historyPlay(id)`) resumes for everyone where the room left
   off (from the start once finished), the ⋯ menu adds to the queue (`historyQueue`) and, for `canControlRoom(state)`,
-  removes the entry (`historyRemove`). Ghosts see the list without any buttons. Entries only ever carry titles, never
+  removes the entry (`historyRemove`). Entries only ever carry titles, never
   URLs.
 - Breakpoints: ≤ 1100px hides the avatars, ≤ 960px turns Invite into an icon, ≤ 768px is the phone layout.
 - `<SyncIndicator room={room} />` sits at the start of the top bar's right-hand group (`RoomTopBar.tsx`) and
@@ -192,10 +178,10 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   intro, read-only).
 - **Notifications** (`hooks/useRoomNotifications.ts`, `shell/Notifications.tsx`, pure logic in
   `src/utils/notifications.ts`, all tested): only while `roomSettings.notifications` is on (host switch in the settings
-  modal, default off) and never for ghosts. `useRoomNotifications(room, roomId, roomName)` (in `App.tsx`) diffs the room
+  modal, default off) `useRoomNotifications(room, roomId, roomName)` (in `App.tsx`) diffs the room
   state after the first roster (what was there on join isn't news) and, while `document.visibilityState` is hidden,
   shows a `Notification` for: chat from others (`isPersonMessage`: no system, personless or own lines; links replaced
-  by `[link]`, truncated), people joining (the roster never has ghosts), a new `roomMedia` (after 1.5 s so `videoMeta`
+  by `[link]`, truncated), people joining, a new `roomMedia` (after 1.5 s so `videoMeta`
   can arrive; `videoTitle` never returns a URL), a ready check that starts waiting for us and a call starting while we're
   not in it, plus the scheduled start (`useScheduleAlarm`'s `onAlarm`). Tags are `wp:<roomId>:<kind>`, so each kind
   replaces the last; `createNotifyLimiter` allows one per kind per 8 s and 6 a minute, chat and joins held back are
@@ -218,7 +204,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   `ScheduleSetting` (host, in "Everyone in this room" under the title) has native date and time inputs (local time,
   `toInputValues`/`fromInputValues`; starts at the next full hour at least an hour away), an optional note (≤ 80),
   Schedule/Update and Clear; `scheduleInputError` explains a past or too-far time before the server would refuse it.
-  Everyone else (and ghosts) get `ScheduleSummary`. `AddToCalendar` downloads an .ics made in the browser
+  Everyone else gets `ScheduleSummary`. `AddToCalendar` downloads an .ics made in the browser
   (`buildIcs`: UID from the room id and start, DTSTART/DTEND in UTC, 2 h, SUMMARY = note or room name, URL and
   DESCRIPTION = `scheduleRoomLink(origin, roomId)`, which is built from the room id only, so it never carries `#pw=`) or
   opens a Google Calendar template link (`googleCalendarUrl`). `ScheduleCountdown` sits at the top of the empty-player
@@ -262,7 +248,7 @@ videoMeta} | {kind: "title", title}, {mode}?)` ("Pick another", Watch later), `p
 - **Queue tab**: a `SegmentedControl` switches between **Up next** (the queue, as before) and **Watch later**
   (`WatchLaterList`, with counts in the labels). A row is a button: a saved link plays for the room (`{action: "play"}`),
   a saved title opens the source picker on its streams. The ⋯ menu has Find streams / Play now, Add to queue, Move
-  up/down and Remove (× too). The footer's "Find something to save" opens the picker. View only for ghosts.
+  up/down and Remove (× too). The footer's "Find something to save" opens the picker.
 - **Opening a saved title** (`useWatchLater.use(item, mode)`): sends `{action: "open", id}` and waits for
   `REC:watchlistOpen` (`state.watchlistOpen`): `meta` opens `openPickerAt({kind: "streams", videoMeta}, {mode})` (the
   movie, or the room's next unwatched episode of a series), null (or no answer within `OPEN_TIMEOUT_MS`) opens the
@@ -336,7 +322,7 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   change while `roomSettings.sponsorBlock` has a category, and sends `REC:sponsorSegments {video, segments,
 unskipped}` (also on connect); `useRoom` keeps it in `state.sponsorSegments` and clears it on every `REC:host`.
 - `activeSponsorSegments` (`logic/sponsorBlock.ts`) = the enabled categories minus `unskipped`. `useSponsorBlock`
-  polls the YouTube player 4× a second while playing (not paused, loading, live or a ghost) and sends
+  polls the YouTube player 4× a second while playing (not paused, loading or live) and sends
   `CMD:sponsorSkip {uuid}` when we're inside one (`sponsorSegmentAt`, not in its last 0.75 s; once per 3 s per
   segment). Every viewer reports; the server skips on the first and ignores repeats for 5 s, so the earliest player
   wins.
@@ -344,7 +330,7 @@ unskipped}` (also on connect); `useRoom` keeps it in `state.sponsorSegments` and
 end}` → `state.sponsorSkip`. `SponsorSkipNotice` (in `PlayerArea`, the intro notice's spot and styles; the intro
   notice hides while it's up) shows "Skipped sponsor (0:32) · Undo" for 8 s. Undo sends `CMD:sponsorSkip {uuid,
 action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sends `REC:sponsorSkip null` and seeks
-  everyone back to its start with a normal seek chat line. Ghosts see the notice without Undo.
+  everyone back to its start with a normal seek chat line.
 - `SeekBar` marks the active segments (`segments` prop, `--wp-success`) and names the category in the hover tip.
 - Settings: `SponsorBlockSetting`, a multi-select chip row of the categories (`SPONSOR_CATEGORY_LABELS`); none = off.
 
@@ -354,7 +340,7 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   target** (`player.toggleFullscreen()`; iOS without element fullscreen falls back to `webkitEnterFullscreen` on the
   video; phones lock to landscape where supported). Menus portal into it (phone outside fullscreen: bottom sheet in the
   body), so controls, menus, chat bubbles and quick chat work in fullscreen.
-- **Nothing playing**: the "Nothing playing" card with Play something (a ghost: "Waiting for someone…"), or, while
+- **Nothing playing**: the "Nothing playing" card with Play something, or, while
   someone is in the voice call, the **meeting grid** (`call/MeetingView.tsx`, see **Meeting view** under the call). No
   control bar either way: it only shows with media.
 - **Buffering spinner** and `state.buffering`: `usePlayer` samples the `<video>` every 250 ms with `StallDetector`
@@ -448,8 +434,7 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   resumes this device), seekbackward/seekforward → `roomSeekBy(∓10)`, seekto → `roomSeek` (a `fastSeek` scrub seeks
   locally and tells the room 400 ms after the last one), nexttrack → the next-episode card's Play now while it's offered,
   else the queue's Play now on item 0 (`nextTrackKind`); only registered while that's possible. Seeking isn't offered
-  for shares or media without a duration; `previoustrack` is left unset (there's no "previous" in the room). Ghosts get
-  the metadata but no handlers. `playbackState` follows `roomPaused`; `setPositionState` (duration, position, rate) is
+  for shares or media without a duration; `previoustrack` is left unset (there's no "previous" in the room). `playbackState` follows `roomPaused`; `setPositionState` (duration, position, rate) is
   checked every second and re-sent only when the OS's extrapolation is off by > 1 s or the duration/rate/state changed
   (`positionNeedsUpdate`); no finite duration (live, loading) clears it. Everything is feature-detected
   (`setActionHandler` throws for unknown actions in some browsers) and cleared when nothing plays or the page leaves the
@@ -462,8 +447,7 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   `<html>` attributes of the page (`copyDocumentStyles`, plus stylesheets added later), and `PipView` is a React portal
   into its body: the real `#leftVideo` element is **moved** into it (`ElementMover`: a comment keeps its place in the
   page, so it goes back exactly there), with `SubtitleCues` (this device's style; `--wp-sub-vw` makes the text a bit
-  larger in the small window) and a small bar that auto-hides after 2 s: play/pause and ±10 s for everyone (not for a
-  ghost), the sync state (read-only), a subtitle list (`subtitleTrackChoices`, shared with the CC menu: auto, room and
+  larger in the small window) and a small bar that auto-hides after 2 s: play/pause and ±10 s for everyone, the sync state (read-only), a subtitle list (`subtitleTrackChoices`, shared with the CC menu: auto, room and
   embedded tracks, Off) and **Back to tab**; a click on the video is play/pause. The player keys pressed in the window
   (Space/k incl. holding Space, ←/→, ↑/↓, m, v, `[`/`]`) are re-dispatched on the page's window
   (`forwardPlayerKeys`); f, c and `?` aren't. Moving the element doesn't reload it: playback, drift sync, hls.js/dash.js
@@ -690,7 +674,7 @@ Voice, plus an optional camera (see **Camera** below).
 - **Meeting view** (`MeetingView.tsx`, `meeting.ts` `showMeeting`, `tileLayout.ts` `meetingGridLayout`, all tested):
   while the room has no media (`roomMedia` empty; a screen or file share counts as media) and the call has at least
   one member (us or anyone else: one person waiting is enough), PlayerArea renders the meeting grid instead of the
-  "Nothing playing" card and instead of the floating strip. Never for a ghost (no call state). One tile per member in
+  "Nothing playing" card and instead of the floating strip. One tile per member in
   join order, us as "You": camera video when `camera` is on and frames arrive (our own from `CallVideo.local`,
   mirrored; others' only while we're in the call, since only then do we have peer connections), otherwise the avatar;
   speaking ring (`state.call.speaking`), muted mic, camera-off icon, "Reconnecting…" (their socket or our peer
@@ -732,8 +716,8 @@ Voice, plus an optional camera (see **Camera** below).
   (`applyDeck`: appended, or replaced for `replace` / a new session id), and `state.pickOpen` for the dialog. A swipe
   takes the card off at once (`removeCard`) and sends `CMD:pick {action: "swipe"}`; the server deals more.
 - Toasts while the dialog is closed: "Alex started Pick together · Join" for everyone not in it (also on connect, so
-  late joiners see it), "It's a match: …" / the shortlist with **Show**, and "Alex ended Pick together." Ghosts get
-  none, and every entry point is hidden for them: the ⋯ menu's **Pick together**, the empty stage's button, the meeting view's bar (nothing playing, people in the call), the phone strip's cards button and the
+  late joiners see it), "It's a match: …" / the shortlist with **Show**, and "Alex ended Pick together." Entry points:
+  the ⋯ menu's **Pick together**, the empty stage's button, the meeting view's bar (nothing playing, people in the call), the phone strip's cards button and the
   top bar pill (`PickPill`: "Picking · 3", "It's a match", "Shortlist"; desktop only). `openPickTogether(room)` joins
   a running session or opens the dialog.
 - `PickTogether.tsx` is a Mantine modal (full screen on phones) that follows `pickStage()`: start (the starter picks
@@ -764,8 +748,8 @@ Voice, plus an optional camera (see **Camera** below).
 
 ## Install as an app
 
-The room page reports `setRoomActivity({playing, ghost})` (`pwa/pwa.ts`, from `App.tsx`) so the install nudge
-(`pwa/PwaPrompts.tsx`) never shows over a playing video or to a ghost; it hides when the room starts playing and comes
+The room page reports `setRoomActivity({playing})` (`pwa/pwa.ts`, from `App.tsx`) so the install nudge
+(`pwa/PwaPrompts.tsx`) never shows over a playing video; it hides when the room starts playing and comes
 back once paused. The "A newer version is available · Reload" toast never reloads by itself; reloading the room is safe
 (it rejoins and keeps the call marker). The layout pads for `--wp-safe-top/left/right` (notches and the status bar when
 installed on a phone, `viewport-fit=cover`); the phone bottom sheet keeps clear of the side insets.
