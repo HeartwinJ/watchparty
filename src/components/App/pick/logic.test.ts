@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDeck,
+  canSaveForLater,
   cardFacts,
   countsText,
   describePickMatch,
@@ -124,8 +125,26 @@ describe("gestures and keys", () => {
     expect(swipeVote(60, 0, 200)).toBe(null); // under 80 px
     expect(swipeVote(90, 0, 400)).toBe(null); // under a quarter of 400
     expect(swipeVote(10, 130, 400)).toBe("seen");
-    expect(swipeVote(10, -200, 400)).toBe(null); // up does nothing
+    expect(swipeVote(10, -200, 400)).toBe(null); // up does nothing without Watch later
     expect(swipeVote(0, 0, 400)).toBe(null);
+  });
+
+  it("swiping up saves for Watch later when the card allows it", () => {
+    expect(swipeVote(10, -130, 400, true)).toBe("later");
+    expect(swipeVote(0, -100, 400, true)).toBe(null); // under 110 px
+    expect(swipeVote(-120, -100, 400, true)).toBe("no"); // more sideways than up
+    expect(swipeVote(100, -150, 400, true)).toBe("later"); // more up than sideways
+    expect(swipeVote(10, 130, 400, true)).toBe("seen");
+  });
+
+  it("only catalog titles not on Watch later yet can be saved from the deck", () => {
+    const c = (source: PickCard["source"], type: PickCard["type"] = "movie") =>
+      ({ source, type }) as PickCard;
+    expect(canSaveForLater(c("catalog"))).toBe(true);
+    expect(canSaveForLater(c("catalog", null))).toBe(false);
+    expect(canSaveForLater(c("watchlist"))).toBe(false);
+    expect(canSaveForLater(c("queue"))).toBe(false);
+    expect(canSaveForLater(c("continue"))).toBe(false);
   });
 
   it("maps the arrow keys", () => {
@@ -133,6 +152,8 @@ describe("gestures and keys", () => {
     expect(keyVote("ArrowLeft")).toBe("no");
     expect(keyVote("ArrowDown")).toBe("seen");
     expect(keyVote("ArrowUp")).toBe(null);
+    expect(keyVote("ArrowUp", true)).toBe("later");
+    expect(keyVote("ArrowDown", true)).toBe("seen");
   });
 });
 

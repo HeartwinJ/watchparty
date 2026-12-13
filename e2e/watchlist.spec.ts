@@ -124,3 +124,32 @@ test("a title saved from Pick together shows for everyone and comes up in the ne
   }
   expect(found).toBe(true);
 });
+
+test("Watch later in a Pick together deck saves the title for the room", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+
+  await a.page.getByRole("button", { name: "Pick together" }).click();
+  await dialog(a.page)
+    .getByRole("button", { name: "Start and invite everyone" })
+    .click();
+  await dialog(a.page).getByRole("button", { name: "Start swiping" }).click();
+  await expect(card(a.page)).toBeVisible();
+  // The button saves the first card, ↑ the next one
+  const first = (await card(a.page).getAttribute("aria-label"))!;
+  await dialog(a.page).getByRole("button", { name: "Watch later" }).click();
+  await expect(card(a.page)).not.toHaveAttribute("aria-label", first);
+  const second = (await card(a.page).getAttribute("aria-label"))!;
+  await a.page.keyboard.press("ArrowUp");
+  await expect(card(a.page)).not.toHaveAttribute("aria-label", second);
+
+  // B sees both on the room's list
+  const list = await openWatchLater(b.page);
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list).toContainText(first);
+  await expect(list).toContainText(second);
+});

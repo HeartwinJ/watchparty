@@ -725,8 +725,11 @@ Voice, plus an optional camera (see **Camera** below).
   loading, deck, waiting (through the deck), matched and shortlist. Progress rows show `progressText` only, never
   votes; the countdown is the session's `deadline`.
 - `Deck.tsx`: the top card over a hint of the next. Pointer drags move it (`swipeVote`: sideways ≥ max(80 px, ¼ of the
-  card) = yes/no, down ≥ 110 px = seen it; a stamp shows the pending vote), the buttons and ←/→/↓ vote too (only from
-  inside the dialog, never from a text field). The card flies off for `FLY_MS` before the vote is sent. Catalog shows
+  card) = yes/no, down ≥ 110 px = seen it, up ≥ 110 px = Watch later; a stamp shows the pending vote), the buttons and
+  ←/→/↓/↑ vote too (only from inside the dialog, never from a text field). **Watch later** (`later`, the bookmark
+  button between Seen it and Yes) is only offered on catalog titles not saved yet (`canSaveForLater`): on queue,
+  Continue, saved links and "On Watch later" cards the button and the hint's "↑ watch later" are hidden, ↑ does
+  nothing and the card doesn't move up. The card flies off for `FLY_MS` before the vote is sent. Catalog shows
   fetch `getMeta` for "2 seasons · 16 episodes"; films only on **More info** (full description and genres). Titles
   from the room's Watch later list count as catalog titles too (`isCatalogCard`) and carry the note "On Watch later".
 - `Outcome.tsx`: the reveal and the shortlist. **Play now**: `{kind: "room"}` sends `CMD:pick {action: "play"}`;

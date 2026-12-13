@@ -134,6 +134,9 @@ describe("parsePickCommand", () => {
     expect(
       parsePickCommand({ action: "swipe", id: "kitsu:11", vote: "seen" }),
     ).toEqual({ action: "swipe", id: "kitsu:11", vote: "seen" });
+    expect(
+      parsePickCommand({ action: "swipe", id: "tt1", vote: "later" }),
+    ).toEqual({ action: "swipe", id: "tt1", vote: "later" });
     expect(parsePickCommand({ action: "choose", id: "queue:abc" })).toEqual({
       action: "choose",
       id: "queue:abc",
@@ -258,6 +261,10 @@ describe("ranking", () => {
     ]);
     expect(tasteOverlap([a, b])).toBe(67);
     expect(tasteOverlap([a])).toBeNull();
+    // Watch later counts like seen it: not at all
+    const c = new Map<string, PickVote>([...a, ["4", "later"], ["5", "later"]]);
+    const d = new Map<string, PickVote>([...b, ["5", "later"]]);
+    expect(tasteOverlap([c, d])).toBe(67);
     expect(
       tasteOverlap([new Map([["1", "yes"]]), new Map([["1", "yes"]])]),
     ).toBeNull();
@@ -502,6 +509,39 @@ describe("PickSession", () => {
     // A shortlist pick can't "keep swiping"
     expect(s.keepSwiping()).toBe(false);
     expect(s.choose("one", { id: "b" })).toBe(false);
+  });
+
+  it("Watch later: never a match, neither yes nor no on the shortlist, catalog titles only", () => {
+    const s = withPeople(session(), "a", "b");
+    s.addItems([
+      item("tt1"),
+      item("tt2"),
+      item("queue:abc", { source: "queue", type: null }, 0.5, null),
+      item("watch:w1", { source: "watchlist", type: null }, 0.5, null),
+      item("continue:h1", { source: "continue" }, 0.5, null),
+      item("tt3", { source: "watchlist" }),
+    ]);
+    s.deal("a");
+    s.deal("b");
+    // Not on a room item or saved link: ignored, the card stays dealt
+    for (const id of ["queue:abc", "watch:w1", "continue:h1"]) {
+      expect(s.swipe("a", id, "later", 2)).toBe("ignored");
+      expect(s.dealtCards("a").map((c) => c.id)).toContain(id);
+    }
+    // A title already on Watch later can be answered
+    expect(s.swipe("a", "tt3", "later", 2)).toBe("ok");
+    // Everyone saying later (or yes + later) isn't a match
+    expect(s.swipe("a", "tt1", "later", 2)).toBe("ok");
+    expect(s.swipe("b", "tt1", "later", 2)).toBe("ok");
+    expect(s.swipe("a", "tt2", "yes", 2)).toBe("ok");
+    expect(s.swipe("b", "tt2", "later", 2)).toBe("ok");
+    expect(s.status).toBe("active");
+    s.toShortlist();
+    const snap = s.snapshot() as Extract<PickState, { status: "shortlist" }>;
+    // tt1 had only later votes (no yes, no no): not on it; tt2 counts the one yes
+    expect(snap.shortlist.map((x) => [x.card.id, x.yes, x.no])).toEqual([
+      ["tt2", 1, 0],
+    ]);
   });
 
   it("an empty shortlist when nobody voted", () => {

@@ -6,7 +6,7 @@ import { buildTasteProfile, recordTasteSwipe } from "../taste.ts";
 import { listRoomHistory } from "../utils/history.ts";
 import { seriesProgressOf } from "../utils/seriesProgress.ts";
 import { playQueueItem } from "./queue.ts";
-import { playWatchlistItem } from "./watchlist.ts";
+import { addWatchlistTitle, playWatchlistItem } from "./watchlist.ts";
 import type { SocketHandlers } from "./types.ts";
 
 export function registerPickHandlers(
@@ -47,6 +47,12 @@ export function createPickController(room: Room) {
       seriesProgressOf(room.db, userIds, seriesId),
     playQueueItem: (url, by) => playQueueItem(room, url, by),
     playWatchlistItem: (id, by) => playWatchlistItem(room, id, by),
+    saveForLater: (clientId, title) => {
+      const socket = room.socketOf(clientId);
+      if (socket && !room.destroyed) {
+        addWatchlistTitle(room, socket, title);
+      }
+    },
     playHistoryItem: (entry, by) =>
       room.cmdHost(
         room.socketOf(by) ?? null,

@@ -12,6 +12,7 @@ import { Room } from "./room.ts";
 import type { Discover } from "./addons/discover.ts";
 import type { Catalog } from "./addons/catalog.ts";
 import { PICK_LIMITS } from "./pickTogether.ts";
+import { WATCHLIST_LIMITS } from "./watchlist.ts";
 
 const ROOM = "/pick-room";
 
@@ -336,5 +337,84 @@ describe("Pick together over sockets", () => {
     expect(b.lastOf("REC:pick")).toMatchObject({
       participants: [{ clientId: a.id, away: true }],
     });
+  });
+
+  it("a Watch later answer saves the title for the room like CMD:watchlist add", async () => {
+    const film = (id: string, name: string) => ({
+      id,
+      type: "movie",
+      name,
+      year: 2001,
+      poster: `https://img.example.com/${id}.jpg`,
+      description: null,
+      genres: ["Drama"],
+      rating: 7,
+      runtime: null,
+      movie: true,
+    });
+    Room.pickServices = {
+      discover: {
+        list: async (type: string) =>
+          type === "movie"
+            ? [film("tt1", "One"), film("tt2", "Two"), film("tt3", "Three")]
+            : [],
+        supportsGenre: () => true,
+      } as unknown as Discover,
+      catalog: { meta: async () => ({ genres: [] }) } as unknown as Catalog,
+    };
+    const t = await setup();
+    cleanups.push(t.close);
+    t.room.playlist = [
+      {
+        url: "https://example.com/q.mp4",
+        name: "Queued",
+        duration: 0,
+        type: "file",
+      },
+    ];
+    const a = await t.join("member");
+    const watcher = await t.join("guest");
+    a.pick({ action: "start", types: ["movie"] });
+    await settle();
+    a.pick({ action: "genres", genres: [], types: ["movie"] });
+    await settle();
+    // A queue item can't go on Watch later: ignored
+    const queued = a.held().find((c) => c.source === "queue")!;
+    a.pick({ action: "swipe", id: queued.id, vote: "later" });
+    await settle();
+    expect(t.room.watchlist.items).toEqual([]);
+    a.pick({ action: "swipe", id: "tt1", vote: "later" });
+    await settle();
+    // Saved as the swiper, for everyone, with the chat line; never a URL
+    expect(t.room.watchlist.items).toMatchObject([
+      { kind: "title", catalogId: "tt1", title: "One", addedBy: { id: a.id } },
+    ]);
+    expect(t.room.watchlist.items[0].url).toBeUndefined();
+    expect(watcher.lastOf("REC:watchlist")).toMatchObject([
+      { catalogId: "tt1" },
+    ]);
+    expect(watcher.lastOf("REC:chat")).toMatchObject({
+      id: a.id,
+      cmd: "watchlistAdd",
+      msg: "One",
+    });
+    expect(t.db.prepare("SELECT itemId, vote FROM taste_swipes").all()).toEqual(
+      [{ itemId: "tt1", vote: "later" }],
+    );
+    // Not a yes: alone with a watcher, no match
+    expect(a.lastOf("REC:pick")).toMatchObject({ status: "active" });
+    // A full list: the swiper is told
+    t.room.watchlist.items.splice(0);
+    for (let i = 0; i < WATCHLIST_LIMITS.max; i++) {
+      t.room.watchlist.addTitle(
+        { type: "movie", catalogId: `tt${i + 100}`, title: "X" },
+        { id: "x" },
+        1,
+      );
+    }
+    a.pick({ action: "swipe", id: "tt2", vote: "later" });
+    await settle();
+    expect(a.lastOf("errorMessage")).toMatch(/Watch later list is full/);
+    expect(watcher.got("errorMessage")).toEqual([]);
   });
 });

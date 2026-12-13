@@ -108,33 +108,48 @@ export function removeCard(prev: PickDeckState, id: string): PickDeckState {
 }
 
 /**
- * A drag that went far enough: right = yes, left = no, down = seen it. `width` is the card's width; a sideways
- * drag needs a quarter of it (at least 80 px), a downward one 110 px and more down than sideways.
+ * Whether a card can be saved for Watch later from the deck: catalog titles not on the list yet. The room's own
+ * items (queue, Continue, saved links) and titles already on Watch later don't offer it.
+ */
+export function canSaveForLater(card: PickCard): boolean {
+  return card.source === "catalog" && card.type !== null;
+}
+
+/**
+ * A drag that went far enough: right = yes, left = no, down = seen it, up = Watch later (only with `later`).
+ * `width` is the card's width; a sideways drag needs a quarter of it (at least 80 px), an up or down one 110 px and
+ * more up/down than sideways.
  */
 export function swipeVote(
   dx: number,
   dy: number,
   width: number,
+  later = false,
 ): PickVote | null {
   const sideways = Math.max(80, width * 0.25);
-  if (Math.abs(dx) >= sideways && Math.abs(dx) >= dy) {
+  if (Math.abs(dx) >= sideways && Math.abs(dx) >= Math.abs(dy)) {
     return dx > 0 ? "yes" : "no";
   }
   if (dy >= 110 && dy > Math.abs(dx)) {
     return "seen";
   }
+  if (later && dy <= -110 && -dy > Math.abs(dx)) {
+    return "later";
+  }
   return null;
 }
 
-/** ← no, → yes, ↓ seen it */
-export function keyVote(key: string): PickVote | null {
+/** ← no, → yes, ↓ seen it, ↑ Watch later (only with `later`) */
+export function keyVote(key: string, later = false): PickVote | null {
   return key === "ArrowRight"
     ? "yes"
     : key === "ArrowLeft"
       ? "no"
       : key === "ArrowDown"
         ? "seen"
-        : null;
+        : key === "ArrowUp" && later
+          ? "later"
+          : null;
 }
 
 /** "2019 · Movie · 120 min · ★ 7.8" pieces for a card */

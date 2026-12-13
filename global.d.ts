@@ -487,8 +487,11 @@ interface CallModeratedEvent {
 /** What a Pick together session can include: Cinemeta movies and series, Kitsu anime */
 type PickContentType = "movie" | "series" | "anime";
 
-/** A swipe: "seen" counts as neither yes nor no (and marks it watched for that person's taste) */
-type PickVote = "yes" | "no" | "seen";
+/**
+ * A swipe: "seen" counts as neither yes nor no (and marks it watched for that person's taste); "later" (catalog
+ * titles only) counts as neither too and saves the title to the room's Watch later list
+ */
+type PickVote = "yes" | "no" | "seen" | "later";
 
 /** One card of a Pick together deck. Never carries a URL. */
 interface PickCard {

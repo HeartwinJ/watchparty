@@ -220,4 +220,23 @@ describe("profile", () => {
     const empty = await buildTasteProfile(db, "nobody", genresOf);
     expect(empty).toEqual({ genres: {}, exclude: new Set() });
   });
+
+  it("a Watch later swipe is interest (+0.5) and doesn't count as seen", async () => {
+    const db = newDb();
+    recordTasteSwipe(db, "u1", {
+      itemId: "tt1",
+      type: "movie",
+      vote: "yes",
+      genres: ["Comedy"],
+    });
+    recordTasteSwipe(db, "u1", {
+      itemId: "tt2",
+      type: "movie",
+      vote: "later",
+      genres: ["Thriller"],
+    });
+    const profile = await buildTasteProfile(db, "u1", async () => []);
+    expect(profile.genres).toEqual({ comedy: 1, thriller: 0.5 });
+    expect(profile.exclude.size).toBe(0);
+  });
 });

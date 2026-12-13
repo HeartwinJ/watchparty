@@ -8,6 +8,7 @@ import { seriesProgressOf } from "../utils/seriesProgress.ts";
 import { listRoomHistory, safeUrlName } from "../utils/history.ts";
 import { fetchYoutubeVideo, getYoutubeVideoID } from "../utils/youtube.ts";
 import {
+  parseTitleInput,
   parseWatchlistCommand,
   WATCHLIST_LIMITS,
   youTubeThumbnail,
@@ -45,15 +46,9 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
   }
   const by = room.getActor(socket);
   switch (cmd.action) {
-    case "add": {
-      const { result, item } = room.watchlist.addTitle(
-        cmd.item,
-        by,
-        Date.now(),
-      );
-      added(room, socket, result, item);
+    case "add":
+      addWatchlistTitle(room, socket, cmd.item);
       return;
-    }
     case "addLink": {
       if (room.watchlist.hasUrl(cmd.url)) {
         return;
@@ -120,6 +115,23 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
       return;
     }
   }
+}
+
+/**
+ * Adds a catalog title as that person (CMD:watchlist add, a Watch later swipe in Pick together): validated like the
+ * command, a duplicate does nothing, a full list tells them
+ */
+export function addWatchlistTitle(room: Room, socket: Socket, raw: unknown) {
+  const input = parseTitleInput(raw);
+  if (!input) {
+    return;
+  }
+  const { result, item } = room.watchlist.addTitle(
+    input,
+    room.getActor(socket),
+    Date.now(),
+  );
+  added(room, socket, result, item);
 }
 
 /** After an add: the new list for everyone and a chat line, or why it wasn't added */
