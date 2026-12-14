@@ -1,0 +1,79 @@
+/* "Skip intro" / "Skip recap": bottom-right over the player, above the control bar (also in fullscreen) */
+.skip {
+  position: absolute;
+  right: var(--wp-sp-5);
+  bottom: 96px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  min-height: 40px;
+  padding: var(--wp-sp-2) var(--wp-sp-4);
+  border: 1px solid var(--wp-accent);
+  border-radius: var(--wp-r-full);
+  background: var(--wp-glass);
+  backdrop-filter: var(--wp-glass-blur);
+  -webkit-backdrop-filter: var(--wp-glass-blur);
+  box-shadow: var(--wp-sh-2);
+  color: var(--wp-on-video);
+  font-family: var(--wp-font);
+  font-size: var(--wp-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  z-index: var(--wp-z-chat-overlay);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  animation: wpSkipIn var(--wp-dur-slow) var(--wp-ease);
+  transition:
+    bottom var(--wp-dur-slow) var(--wp-ease),
+    background var(--wp-dur-fast) var(--wp-ease),
+    color var(--wp-dur-fast) var(--wp-ease);
+}
+
+.skip:hover {
+  background: var(--wp-accent);
+  color: var(--wp-on-accent);
+}
+
+.skip:focus-visible {
+  outline: 2px solid var(--wp-accent);
+  outline-offset: 2px;
+}
+
+/* The controls hide while idle, so the button drops down (same as the skip notices) */
+[data-idle="true"] > .skip {
+  bottom: var(--wp-sp-5);
+}
+
+/* Small players (phones): tighter to the edge, above the smaller control bar */
+@container (max-width: 520px) {
+  .skip {
+    right: var(--wp-sp-2);
+    bottom: 64px;
+    min-height: 36px;
+    padding: var(--wp-sp-1) var(--wp-sp-3);
+  }
+
+  [data-idle="true"] > .skip {
+    bottom: var(--wp-sp-2);
+  }
+}
+
+@keyframes wpSkipIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skip {
+    animation: none;
+    transition: none;
+  }
+}

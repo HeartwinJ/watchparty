@@ -62,6 +62,9 @@ export function describeChatCommand(
       return `saved ${msg} for later`;
     case "seek":
       return `jumped to ${formatTimestamp(msg)}`;
+    case "episodeSkip":
+      // msg is the segment's kind (the Skip intro / Skip recap button)
+      return msg === "recap" ? "skipped the recap" : "skipped the intro";
     case "play":
       return `started the video at ${formatTimestamp(msg)}`;
     case "pause":
@@ -223,6 +226,17 @@ function describeRoomSettingsChange(msg: string | undefined) {
   if (typeof change.nextEpisodeOffset === "number") {
     return `set the next-episode card to ${change.nextEpisodeOffset}s before the end`;
   }
+  if (typeof change.skipIntro === "boolean") {
+    return change.skipIntro
+      ? "turned on skipping intros automatically"
+      : "turned off skipping intros automatically";
+  }
+  if (typeof change.skipIntroFallback === "number") {
+    return change.skipIntroFallback > 0
+      ? `set videos without intro timestamps to start at ${formatSkipIntro(change.skipIntroFallback)}`
+      : "set videos without intro timestamps to start at the beginning";
+  }
+  // Chat lines from before intro timestamps (one number of seconds)
   if (typeof change.skipIntro === "number") {
     return change.skipIntro > 0
       ? `set skip intro to ${formatSkipIntro(change.skipIntro)}`

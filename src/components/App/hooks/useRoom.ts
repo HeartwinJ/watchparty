@@ -24,6 +24,7 @@ import { createInitialRoomState } from "../roomState";
 import { getMediaDisplayName } from "../logic/media";
 import { useStore } from "./useStore";
 import { useSponsorBlock } from "./useSponsorBlock";
+import { useEpisodeSegments } from "./useEpisodeSegments";
 import { getJoinSeekTarget } from "../logic/sync";
 import { useRoomSocket, type RoomSocketHandlers } from "./useRoomSocket";
 import { usePlayer } from "./usePlayer";
@@ -156,6 +157,7 @@ export function useRoom(roomId: string) {
   const call = useCall({ store, cmd, clientId, roomId, player });
   const pick = usePickTogether({ store, cmd, clientId });
   useSponsorBlock({ state, store, cmd, player });
+  useEpisodeSegments({ state, store, cmd, player });
 
   const actions = useMemo(() => {
     const updateName = (name: string) => {
@@ -215,6 +217,9 @@ export function useRoom(roomId: string) {
         // The new video's segments come with REC:sponsorSegments
         sponsorSegments: null,
         sponsorSkip: null,
+        // …and REC:episodeSegments
+        episodeSegments: null,
+        episodeSkip: null,
       });
       const video = player.html().getVideoEl();
 
@@ -478,6 +483,10 @@ export function useRoom(roomId: string) {
         store.set({ sponsorSegments }),
       "REC:sponsorSkip": (info) =>
         store.set({ sponsorSkip: info ? { ...info, at: Date.now() } : null }),
+      "REC:episodeSegments": (episodeSegments) =>
+        store.set({ episodeSegments }),
+      "REC:episodeSkip": (info) =>
+        store.set({ episodeSkip: info ? { ...info, at: Date.now() } : null }),
       "REC:playbackIssue": (issue) =>
         store.set({ playbackIssue: { ...issue, at: Date.now() } }),
       "REC:roomSettings": (roomSettings) => {

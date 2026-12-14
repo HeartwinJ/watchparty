@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeSkipIntro,
   formatSkipIntro,
   INTRO_SKIP_NOTICE_MS,
   isSkipIntroPreset,
@@ -20,7 +21,7 @@ describe("formatSkipIntro", () => {
 describe("skipIntroPresetLabel / isSkipIntroPreset", () => {
   it("labels the chips", () => {
     expect([0, 15, 30, 45, 60, 90, 120].map(skipIntroPresetLabel)).toEqual([
-      "Off",
+      "None",
       "15s",
       "30s",
       "45s",
@@ -65,5 +66,19 @@ describe("showIntroSkipNotice", () => {
         now: 1001,
       }),
     ).toBe(false);
+  });
+});
+
+describe("describeSkipIntro", () => {
+  it("summarizes the switch and the fallback", () => {
+    expect(describeSkipIntro({ skipIntro: false, skipIntroFallback: 90 })).toBe(
+      "off (a Skip intro button appears)",
+    );
+    expect(describeSkipIntro({ skipIntro: true, skipIntroFallback: 0 })).toBe(
+      "automatic",
+    );
+    expect(describeSkipIntro({ skipIntro: true, skipIntroFallback: 90 })).toBe(
+      "automatic; videos without timestamps start at 1:30",
+    );
   });
 });

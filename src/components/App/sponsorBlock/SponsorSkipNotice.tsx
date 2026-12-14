@@ -48,6 +48,13 @@ export function SponsorSkipNoticeView(props: {
   onUndo?: () => void;
 }) {
   return (
+    <SkipNoticeView text={sponsorSkipText(props.info)} onUndo={props.onUndo} />
+  );
+}
+
+/** "Skipped … · Undo", shared by the SponsorBlock and episode skip notices (the intro notice's spot and styles) */
+export function SkipNoticeView(props: { text: string; onUndo?: () => void }) {
+  return (
     <div
       className={styles.notice}
       role="status"
@@ -55,7 +62,7 @@ export function SponsorSkipNoticeView(props: {
       onPointerUp={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <span className={styles.text}>{sponsorSkipText(props.info)}</span>
+      <span className={styles.text}>{props.text}</span>
       {props.onUndo && (
         <>
           <span className={styles.dot} aria-hidden="true">

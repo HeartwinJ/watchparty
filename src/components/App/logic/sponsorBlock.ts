@@ -1,5 +1,6 @@
 // SponsorBlock (room setting `sponsorBlock`, see server/sponsorBlock.ts): which segments this player skips, what the
 // seek bar marks, the settings' labels and the "Skipped sponsor" notice. Pure, so it's tested without a room.
+import { segmentAt, segmentLength } from "./segments";
 
 /** Mirrors SPONSOR_CATEGORIES in server/sponsorBlock.ts, with the settings' labels */
 export const SPONSOR_CATEGORY_LABELS: Record<SponsorCategory, string> = {
@@ -40,10 +41,6 @@ export const DEFAULT_SPONSOR_CATEGORIES: SponsorCategory[] = [
 
 /** How long the "Skipped sponsor · Undo" notice stays up */
 export const SPONSOR_SKIP_NOTICE_MS = 8000;
-/** Don't report the same segment again within this time (the server ignores repeats anyway) */
-export const SPONSOR_REPORT_COOLDOWN_MS = 3000;
-/** Closer than this to a segment's end, playing on is as good as skipping */
-const END_SLACK_SEC = 0.75;
 
 /** The segments the room skips for the current video: enabled categories, minus the ones someone chose to watch */
 export function activeSponsorSegments(
@@ -64,18 +61,12 @@ export function sponsorSegmentAt(
   segments: readonly SponsorSegment[],
   time: number,
 ): SponsorSegment | undefined {
-  if (!Number.isFinite(time)) {
-    return undefined;
-  }
-  return segments.find((s) => time >= s.start && time < s.end - END_SLACK_SEC);
+  return segmentAt(segments, time);
 }
 
 /** "Skipped sponsor (0:32)" */
 export function sponsorSkipText(info: SponsorSkipInfo): string {
-  const seconds = Math.max(1, Math.round(info.end - info.start));
-  const m = Math.floor(seconds / 60);
-  const length = `${m}:${String(seconds % 60).padStart(2, "0")}`;
-  return `Skipped ${SKIPPED_NAMES[info.category] ?? "segment"} (${length})`;
+  return `Skipped ${SKIPPED_NAMES[info.category] ?? "segment"} (${segmentLength(info)})`;
 }
 
 /** The settings summary: "Off", "Sponsors", "Sponsors, Intros and 2 more" */

@@ -30,6 +30,18 @@ describe("describeChatCommand roomSettings", () => {
     expect(settings({ skipIntro: 90 })).toBe("set skip intro to 1:30");
     expect(settings({ skipIntro: 15 })).toBe("set skip intro to 0:15");
     expect(settings({ skipIntro: 0 })).toBe("turned off skip intro");
+    expect(settings({ skipIntro: true })).toBe(
+      "turned on skipping intros automatically",
+    );
+    expect(settings({ skipIntro: false })).toBe(
+      "turned off skipping intros automatically",
+    );
+    expect(settings({ skipIntroFallback: 90 })).toBe(
+      "set videos without intro timestamps to start at 1:30",
+    );
+    expect(settings({ skipIntroFallback: 0 })).toBe(
+      "set videos without intro timestamps to start at the beginning",
+    );
     expect(settings({ sponsorBlock: [] })).toBe("turned off SponsorBlock");
     expect(settings({ sponsorBlock: ["sponsor", "intro"] })).toBe(
       "set SponsorBlock to skip sponsors and intros",
@@ -235,6 +247,17 @@ describe("describeChatCommand schedule", () => {
     expect(describeChatCommand("schedule", '{"at":"x"}')).toBeUndefined();
     expect(describeChatCommand("schedule", JSON.stringify({ at }))).toMatch(
       /^scheduled the room for /,
+    );
+  });
+});
+
+describe("describeChatCommand episodeSkip", () => {
+  it("says what was skipped with the button", () => {
+    expect(describeChatCommand("episodeSkip", "intro")).toBe(
+      "skipped the intro",
+    );
+    expect(describeChatCommand("episodeSkip", "recap")).toBe(
+      "skipped the recap",
     );
   });
 });

@@ -21,6 +21,7 @@ import { formatTimestamp } from "../../../utils/utils";
 import type { Room } from "../hooks/useRoom";
 import { SeekBar } from "./SeekBar";
 import { activeSponsorSegments } from "../logic/sponsorBlock";
+import { episodeSegmentsFor } from "../logic/episodeSegments";
 import { PlayerMenu } from "./PlayerMenu";
 import { SubtitlesMenu } from "./SubtitlesMenu";
 import { AudioMenu, hasAudioMenu } from "./AudioMenu";
@@ -107,6 +108,10 @@ export function ControlBar(props: {
           segments={activeSponsorSegments(
             state.sponsorSegments,
             state.roomSettings.sponsorBlock,
+            state.roomMedia,
+          )}
+          episodeSegments={episodeSegmentsFor(
+            state.episodeSegments,
             state.roomMedia,
           )}
         />

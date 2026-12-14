@@ -45,6 +45,7 @@ import {
   titleToSend,
 } from "./roomSettingsForm";
 import {
+  describeSkipIntro,
   formatSkipIntro,
   SKIP_INTRO_PRESETS,
   skipIntroPresetLabel,
@@ -151,10 +152,7 @@ export const RoomSettingsModal = ({
               : "Only the room's host can change the title, the watch time, the ready check, the next-episode card, skip intro, SponsorBlock, notifications and the room password."}
           </p>
           <p className={styles.settingsNote}>
-            Skip intro:{" "}
-            {state.roomSettings.skipIntro
-              ? `videos start at ${formatSkipIntro(state.roomSettings.skipIntro)}`
-              : "off"}
+            Skip intro: {describeSkipIntro(state.roomSettings)}
           </p>
           <p className={styles.settingsNote}>
             SponsorBlock (YouTube):{" "}
@@ -294,7 +292,8 @@ const RoomWideSettings = ({ room, roomId }: { room: Room; roomId: string }) => {
       />
       <SkipIntroSetting
         value={roomSettings.skipIntro}
-        onChange={(skipIntro) => send({ skipIntro })}
+        fallback={roomSettings.skipIntroFallback}
+        onChange={send}
       />
       <SponsorBlockSetting
         value={roomSettings.sponsorBlock ?? []}
@@ -314,10 +313,43 @@ const RoomWideSettings = ({ room, roomId }: { room: Room; roomId: string }) => {
 };
 
 /**
- * Skip intro: preset chips (Off, 15s … 2:00) plus Custom with a seconds input (1–600). A chip is sent right away;
- * the custom value after it stops changing (or on blur).
+ * Skip intro: a switch (intros of shows and anime with community timestamps are skipped for everyone; off = a Skip
+ * intro button appears instead) and, while it's on, the fixed fallback for videos without timestamps.
  */
 export const SkipIntroSetting = ({
+  value,
+  fallback,
+  onChange,
+}: {
+  value: boolean;
+  fallback: number;
+  onChange: (
+    patch: Partial<Pick<RoomSettings, "skipIntro" | "skipIntroFallback">>,
+  ) => void;
+}) => (
+  <>
+    <Switch
+      labelPosition="left"
+      classNames={{ root: styles.switchRow, body: styles.switchBody }}
+      label="Skip intros automatically"
+      description="Uses community timestamps for shows and anime to skip the intro for everyone. When it's off, a Skip intro button appears instead (recaps always get a Skip recap button)."
+      checked={value}
+      onChange={(e) => onChange({ skipIntro: e.currentTarget.checked })}
+    />
+    {value && (
+      <SkipIntroFallbackSetting
+        value={fallback}
+        onChange={(skipIntroFallback) => onChange({ skipIntroFallback })}
+      />
+    )}
+  </>
+);
+
+/**
+ * Skip intro's fallback: preset chips (None, 15s … 2:00) plus Custom with a seconds input (1–600). A chip is sent
+ * right away; the custom value after it stops changing (or on blur).
+ */
+export const SkipIntroFallbackSetting = ({
   value,
   onChange,
 }: {
@@ -340,8 +372,8 @@ export const SkipIntroSetting = ({
   const preview = Number(shown);
   return (
     <Input.Wrapper
-      label="Skip intro"
-      description="Every video the room switches to from the beginning (a pick, the queue, the next episode) starts this far in. Not for resumed videos, screen/file shares, live streams or short videos (under 5 minutes or twice the skip)."
+      label="When a video has no timestamps, start this far in"
+      description="For videos the room switches to from the beginning (a pick, the queue, the next episode) without intro timestamps. Not for resumed videos, screen/file shares, live streams or short videos (under 5 minutes or twice the skip)."
     >
       <Chip.Group
         multiple={false}
@@ -373,7 +405,7 @@ export const SkipIntroSetting = ({
       {chip === "custom" && (
         <NumberInput
           mt={8}
-          aria-label="Custom skip intro in seconds"
+          aria-label="Custom fallback skip in seconds"
           description={
             Number.isFinite(preview) && preview > 0
               ? `Starts at ${formatSkipIntro(Math.min(SKIP_INTRO_CUSTOM_MAX, preview))}`

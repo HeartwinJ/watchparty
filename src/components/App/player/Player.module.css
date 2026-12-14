@@ -374,6 +374,16 @@
   pointer-events: none;
 }
 
+/* An episode's intro/recap/credits (catalog videos): lighter marks, since they're not always skipped */
+.segment[data-kind] {
+  background: var(--wp-on-video-2);
+  opacity: 0.5;
+}
+
+.segment[data-kind="credits"] {
+  background: var(--wp-text-3);
+}
+
 .knob {
   position: absolute;
   top: 50%;
