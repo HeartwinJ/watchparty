@@ -148,3 +148,24 @@ describe("SeekBar SponsorBlock segments", () => {
     expect(slider.textContent).not.toContain("Sponsors");
   });
 });
+
+describe("SeekBar episode segments", () => {
+  it("marks intros, recaps and credits and names them in the hover tip", () => {
+    const { slider } = setup({
+      episodeSegments: [
+        { id: "a", kind: "recap", start: 0, end: 30 },
+        { id: "b", kind: "intro", start: 60, end: 120 },
+        { id: "c", kind: "credits", start: 540, end: 600 },
+      ],
+    });
+    const marks = slider.querySelectorAll("[data-kind]");
+    expect(marks).toHaveLength(3);
+    expect((marks[1] as HTMLElement).style.left).toBe("10%");
+    fireEvent.pointerMove(slider, { clientX: 250, pointerType: "mouse" });
+    expect(slider.textContent).toContain("1:30 · Intro");
+    fireEvent.pointerMove(slider, { clientX: 1050, pointerType: "mouse" });
+    expect(slider.textContent).toContain("Credits");
+    fireEvent.pointerMove(slider, { clientX: 700, pointerType: "mouse" });
+    expect(slider.textContent).not.toMatch(/Intro|Recap|Credits/);
+  });
+});

@@ -21,6 +21,8 @@ import { ControlBar, type MenuName } from "./ControlBar";
 import { NextEpisodeCard } from "../nextEpisode/NextEpisodeCard";
 import { IntroSkipNotice } from "../introSkip/IntroSkipNotice";
 import { SponsorSkipNotice } from "../sponsorBlock/SponsorSkipNotice";
+import { EpisodeSkipNotice } from "../episodeSegments/EpisodeSkipNotice";
+import { EpisodeSkipButton } from "../episodeSegments/EpisodeSkipButton";
 import { ChatOverlay } from "./ChatOverlay";
 import { ChatPanel } from "./ChatPanel";
 import {
@@ -816,11 +818,13 @@ export const PlayerArea = ({
       )}
 
       <SponsorSkipNotice room={room} />
+      <EpisodeSkipNotice room={room} />
       {/* A ghost sees neither the room's prompts (their buttons act for everyone) nor the call */}
       {!state.ghost && (
         <>
           <NextEpisodeCard room={room} />
           <IntroSkipNotice room={room} />
+          <EpisodeSkipButton room={room} currentTime={playback.currentTime} />
           {meeting ? (
             // The grid shows everyone (and their video), so the floating strip would only repeat it
             <MeetingView room={room} fullscreen={fullscreen} phone={phone} />

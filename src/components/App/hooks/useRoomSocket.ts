@@ -49,6 +49,8 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   "REC:introSkip": true,
   "REC:sponsorSegments": true,
   "REC:sponsorSkip": true,
+  "REC:episodeSegments": true,
+  "REC:episodeSkip": true,
   signalSS: true,
   "REC:roomSettings": true,
   "REC:schedule": true,

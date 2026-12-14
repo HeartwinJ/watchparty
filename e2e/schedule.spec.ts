@@ -41,7 +41,7 @@ test("the host schedules a watch time and a guest sees it before and after joini
   });
   const dialog = await openSettings(owner.page);
   await dialog.getByLabel("Date").fill(date);
-  await dialog.getByLabel("Time").fill("21:00");
+  await dialog.getByLabel(/^Time/).fill("21:00");
   await dialog.getByLabel("Note (optional)").fill("Movie night");
   await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Update" })).toBeVisible();

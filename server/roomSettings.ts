@@ -15,7 +15,8 @@ export const DEFAULT_ROOM_SETTINGS: Readonly<RoomSettings> = Object.freeze({
   readyCheck: true,
   nextEpisodeOffset: 25,
   autoSyncSubtitles: false,
-  skipIntro: 0,
+  skipIntro: false,
+  skipIntroFallback: 0,
   sponsorBlock: DEFAULT_SPONSOR_CATEGORIES as SponsorCategory[],
   notifications: false,
 });
@@ -27,6 +28,7 @@ export const ROOM_SETTINGS_KEYS = [
   "nextEpisodeOffset",
   "autoSyncSubtitles",
   "skipIntro",
+  "skipIntroFallback",
   "sponsorBlock",
   "notifications",
 ] as const satisfies readonly (keyof RoomSettings)[];
@@ -98,9 +100,19 @@ export function parseRoomSettingsPatch(
   if (offset !== undefined) {
     patch.nextEpisodeOffset = offset;
   }
-  const skipIntro = normalizeSkipIntro(data.skipIntro);
-  if (skipIntro !== undefined) {
-    patch.skipIntro = skipIntro;
+  if (typeof data.skipIntro === "boolean") {
+    patch.skipIntro = data.skipIntro;
+  }
+  const fallback = normalizeSkipIntro(data.skipIntroFallback);
+  if (fallback !== undefined) {
+    patch.skipIntroFallback = fallback;
+  }
+  // Rooms (and clients) from before episode timestamps had one number of seconds, 0 = off: n > 0 keeps skipping n
+  // seconds into videos without timestamps
+  const legacy = normalizeSkipIntro(data.skipIntro);
+  if (legacy !== undefined) {
+    patch.skipIntro = legacy > 0;
+    patch.skipIntroFallback ??= legacy;
   }
   const sponsorBlock = normalizeSponsorCategories(data.sponsorBlock);
   if (sponsorBlock !== undefined) {

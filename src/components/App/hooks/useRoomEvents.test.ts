@@ -271,6 +271,30 @@ describe("useRoom room events", () => {
     expect(state().sponsorSkip).toBeNull();
   });
 
+  it("stores episode segments and skips, and clears them on REC:host", async () => {
+    const { socket, state } = await setup();
+    const info: EpisodeSegmentsInfo = {
+      video: "https://example.com/ep.mkv",
+      segments: [{ id: "i", kind: "intro", start: 60, end: 120 }],
+      unskipped: [],
+    };
+    act(() => socket.receive("REC:episodeSegments", info));
+    expect(state().episodeSegments).toEqual(info);
+    act(() =>
+      socket.receive("REC:episodeSkip", { ...info.segments[0], manual: false }),
+    );
+    expect(state().episodeSkip).toMatchObject({ id: "i" });
+    expect(state().episodeSkip?.at).toBeGreaterThan(0);
+    act(() => socket.receive("REC:episodeSkip", null));
+    expect(state().episodeSkip).toBeNull();
+    act(() =>
+      socket.receive("REC:episodeSkip", { ...info.segments[0], manual: true }),
+    );
+    await act(async () => socket.receive("REC:host", host()));
+    expect(state().episodeSegments).toBeNull();
+    expect(state().episodeSkip).toBeNull();
+  });
+
   it("stores the next episode card with the time it arrived", async () => {
     const { socket, state } = await setup();
     act(() =>

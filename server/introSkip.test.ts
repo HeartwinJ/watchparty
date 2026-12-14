@@ -140,3 +140,17 @@ describe("IntroSkipTracker", () => {
     expect(t.clear()).toBe(false);
   });
 });
+
+describe("IntroSkipTracker.timestampsArrived", () => {
+  it("only while the skip is this video's, untouched and near the skip point", () => {
+    const t = new IntroSkipTracker();
+    t.start("v", 90);
+    expect(t.timestampsArrived("w", 90)).toBe(false);
+    expect(t.timestampsArrived("v", 90 + 31)).toBe(false);
+    expect(t.timestampsArrived("v", 100)).toBe(true);
+    t.interact();
+    expect(t.timestampsArrived("v", 90)).toBe(false);
+    t.start("v", 0);
+    expect(t.timestampsArrived("v", 0)).toBe(false);
+  });
+});

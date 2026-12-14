@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { formatTimestamp } from "../../../utils/utils";
 import { SPONSOR_CATEGORY_LABELS } from "../logic/sponsorBlock";
+import { EPISODE_SEGMENT_LABELS } from "../logic/episodeSegments";
 import styles from "./Player.module.css";
 
 /**
@@ -17,6 +18,8 @@ export function SeekBar(props: {
   disabled?: boolean;
   /** SponsorBlock segments the room skips: marked on the track, named in the hover tip */
   segments?: readonly SponsorSegment[];
+  /** An episode's intro/recap/credits: marked on the track, named in the hover tip */
+  episodeSegments?: readonly EpisodeSegment[];
 }) {
   const { duration, onSeek, zeroTime } = props;
   const ref = useRef<HTMLDivElement>(null);
@@ -37,10 +40,11 @@ export function SeekBar(props: {
   const tip = drag ?? hover;
   const disabled = props.disabled || !valid;
   const segments = valid ? (props.segments ?? []) : [];
-  const tipSegment =
-    tip === null
-      ? undefined
-      : segments.find((s) => tip >= s.start && tip < s.end);
+  const episodeSegments = valid ? (props.episodeSegments ?? []) : [];
+  const inside = (s: { start: number; end: number }) =>
+    tip !== null && tip >= s.start && tip < s.end;
+  const tipSegment = segments.find(inside);
+  const tipEpisode = episodeSegments.find(inside);
 
   return (
     <div
@@ -131,6 +135,17 @@ export function SeekBar(props: {
             }}
           />
         ))}
+        {episodeSegments.map((s) => (
+          <div
+            key={s.id}
+            className={styles.segment}
+            data-kind={s.kind}
+            style={{
+              left: pct(s.start),
+              width: `calc(${pct(s.end)} - ${pct(s.start)})`,
+            }}
+          />
+        ))}
         {tip !== null && valid && (
           <div className={styles.hoverLine} style={{ left: pct(tip) }} />
         )}
@@ -140,6 +155,7 @@ export function SeekBar(props: {
         <div className={styles.seekTip} style={{ left: pct(tip) }}>
           {formatTimestamp(tip, zeroTime)}
           {tipSegment && ` · ${SPONSOR_CATEGORY_LABELS[tipSegment.category]}`}
+          {tipEpisode && ` · ${EPISODE_SEGMENT_LABELS[tipEpisode.kind]}`}
         </div>
       )}
     </div>

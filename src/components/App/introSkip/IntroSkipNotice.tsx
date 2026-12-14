@@ -7,15 +7,16 @@ import {
   showIntroSkipNotice,
 } from "../logic/introSkip";
 import { showSponsorSkipNotice } from "../sponsorBlock/SponsorSkipNotice";
+import { showEpisodeSkipNotice } from "../episodeSegments/EpisodeSkipNotice";
 import styles from "./IntroSkipNotice.module.css";
 
 /**
  * "Skipped intro (1:30) · Watch from start": shown to everyone for a few seconds when the room started a video past
- * its intro (REC:introSkip). Render it inside PlayerArea so it lives in the fullscreen element. The button is a normal
+ * its intro with the fixed fallback (REC:introSkip: Skip intro on, a video without intro timestamps). Render it inside PlayerArea so it lives in the fullscreen element. The button is a normal
  * room seek to 0 (everyone follows, and it shows as a seek in chat).
  */
 export function IntroSkipNotice({ room }: { room: Room }) {
-  const { introSkip, isLiveStream, sponsorSkip } = room.state;
+  const { introSkip, isLiveStream, sponsorSkip, episodeSkip } = room.state;
   const [, setTick] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   // Re-render once the notice has been up long enough, so it goes away on its own
@@ -35,6 +36,7 @@ export function IntroSkipNotice({ room }: { room: Room }) {
     dismissedAt === introSkip.at ||
     // A SponsorBlock skip's notice sits in the same spot
     showSponsorSkipNotice(sponsorSkip, Date.now()) ||
+    showEpisodeSkipNotice(episodeSkip, Date.now()) ||
     !showIntroSkipNotice({ info: introSkip, isLiveStream, now: Date.now() })
   ) {
     return null;

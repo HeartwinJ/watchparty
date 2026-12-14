@@ -106,7 +106,8 @@ describe("SponsorBlock", () => {
         readyCheck: true,
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
-        skipIntro: 0,
+        skipIntro: false,
+        skipIntroFallback: 0,
         notifications: false,
         sponsorBlock: ["sponsor"],
       },
@@ -133,13 +134,18 @@ describe("guests", () => {
         readyCheck: true,
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
-        skipIntro: 90,
+        skipIntro: true,
+        skipIntroFallback: 90,
         notifications: false,
         sponsorBlock: [],
       },
     });
     expect(screen.getByText(/Only the room's host can change/)).toBeTruthy();
-    expect(screen.getByText(/videos start at 1:30/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Skip intro:\s*automatic; videos without timestamps start at 1:30/,
+      ),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("Room title")).toBeNull();
   });
 
@@ -230,29 +236,60 @@ describe("owners", () => {
     });
   });
 
-  it("send a skip intro preset chip, not the current one again", () => {
-    const { room } = setup();
+  it("turn skip intro on and off; the fallback shows only while it's on", () => {
+    const { room, unmount } = setup();
+    expect(screen.queryByRole("radio", { name: "1:30" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("switch", { name: /Skip intros automatically/ }),
+    );
+    expect(room.cmd.setRoomSettings).toHaveBeenLastCalledWith({
+      skipIntro: true,
+    });
+    unmount();
+    const on = setup("owner", {
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS, skipIntro: true },
+    });
+    fireEvent.click(
+      screen.getByRole("switch", { name: /Skip intros automatically/ }),
+    );
+    expect(on.room.cmd.setRoomSettings).toHaveBeenLastCalledWith({
+      skipIntro: false,
+    });
+  });
+
+  it("send a fallback preset chip, not the current one again", () => {
+    const { room } = setup("owner", {
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS, skipIntro: true },
+    });
     fireEvent.click(screen.getByRole("radio", { name: "1:30" }));
-    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({ skipIntro: 90 });
+    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({
+      skipIntroFallback: 90,
+    });
     room.cmd.setRoomSettings.mockClear();
-    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
+    fireEvent.click(screen.getByRole("radio", { name: "None" }));
     expect(room.cmd.setRoomSettings).not.toHaveBeenCalled();
   });
 
-  it("send a custom skip intro after a pause or on blur, with an m:ss preview", () => {
+  it("send a custom fallback after a pause or on blur, with an m:ss preview", () => {
     vi.useFakeTimers();
-    const { room } = setup();
+    const { room } = setup("owner", {
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS, skipIntro: true },
+    });
     fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
-    const input = screen.getByLabelText("Custom skip intro in seconds");
+    const input = screen.getByLabelText("Custom fallback skip in seconds");
     expect(screen.getByText("1–600 seconds")).toBeTruthy();
     fireEvent.change(input, { target: { value: "75" } });
     expect(screen.getByText("Starts at 1:15")).toBeTruthy();
     act(() => vi.advanceTimersByTime(500));
-    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({ skipIntro: 75 });
+    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({
+      skipIntroFallback: 75,
+    });
     room.cmd.setRoomSettings.mockClear();
     fireEvent.change(input, { target: { value: "20" } });
     fireEvent.blur(input);
-    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({ skipIntro: 20 });
+    expect(room.cmd.setRoomSettings).toHaveBeenCalledWith({
+      skipIntroFallback: 20,
+    });
   });
 
   it("show the custom input for a non-preset value", () => {
@@ -262,7 +299,8 @@ describe("owners", () => {
         readyCheck: true,
         nextEpisodeOffset: 25,
         autoSyncSubtitles: false,
-        skipIntro: 75,
+        skipIntro: true,
+        skipIntroFallback: 75,
         notifications: false,
         sponsorBlock: [],
       },

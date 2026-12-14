@@ -67,6 +67,9 @@ async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
     SPONSORBLOCK_URL: "off",
+    INTRODB_URL: "off",
+    THEINTRODB_URL: "off",
+    ANISKIP_URL: "off",
     APP_PASSWORD: "",
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "hunter22",

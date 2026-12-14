@@ -10,6 +10,7 @@ import {
 } from "../utils/youtubeUrl.ts";
 import { parsePlaybackIssue, parseVideoMetaCommand } from "../videoMeta.ts";
 import { queueVideos } from "./queue.ts";
+import { episodeDuration, loadEpisodeSegments } from "./episodeSegments.ts";
 import { applyReadyCheck } from "./readyCheck.ts";
 import { loadSubtitleTiming, setLoadedTiming } from "./subtitles.ts";
 import type { SocketHandlers } from "./types.ts";
@@ -40,6 +41,7 @@ export function registerPlaybackHandlers(
   // The current video's duration in seconds (for the history's finished flag)
   on("CMD:duration", (data: unknown) => {
     room.history.setDuration(room.video, data);
+    episodeDuration(room, data);
     if (room.introSkip.duration(room.video, data, room.videoTS) === "undo") {
       undoIntroSkip(room);
     }
@@ -192,17 +194,18 @@ function setTimestamp(room: Room, socket: Socket, data: unknown) {
 }
 
 /** Forgets the current video's skip and hides everyone's "Skipped intro" notice */
-function endIntroSkip(room: Room) {
+export function endIntroSkip(room: Room) {
   if (room.introSkip.clear()) {
     room.io.of(room.roomId).emit("REC:introSkip", null);
   }
 }
 
 /**
- * The skipped video turned out too short (CMD:duration) before anyone touched playback: everyone back to 0, like
- * a host change (reports from the skip point are ignored for a second), without a chat line.
+ * The skipped video turned out too short (CMD:duration), or real intro timestamps arrived (room/episodeSegments.ts),
+ * before anyone touched playback: everyone back to 0, like a host change (reports from the skip point are ignored for
+ * a second), without a chat line.
  */
-function undoIntroSkip(room: Room) {
+export function undoIntroSkip(room: Room) {
   endIntroSkip(room);
   room.history.setIntroSkip(room.video, 0);
   room.videoTS = 0;
@@ -242,6 +245,7 @@ function setVideoMeta(room: Room, raw: unknown) {
     setLoadedTiming(room, timing);
     room.io.of(room.roomId).emit("REC:subtitleOffset", timing);
   }
+  loadEpisodeSegments(room);
 }
 
 // CMD:playbackIssue {reason}: this viewer's browser can't play the video. Rate limited, then shown to everyone.

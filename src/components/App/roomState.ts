@@ -97,6 +97,10 @@ export interface RoomState {
   sponsorSegments: SponsorSegmentsInfo | null;
   /** The latest REC:sponsorSkip (the "Skipped sponsor · Undo" notice), with a receive timestamp */
   sponsorSkip: (SponsorSkipInfo & { at: number }) | null;
+  /** Intro/recap/credits segments of the current catalog video (REC:episodeSegments); cleared by REC:host */
+  episodeSegments: EpisodeSegmentsInfo | null;
+  /** The latest REC:episodeSkip (the "Skipped intro · Undo" notice), with a receive timestamp */
+  episodeSkip: (EpisodeSkipInfo & { at: number }) | null;
   // Client-side conversion (see useConvert)
   /** Per-device "Auto-convert when needed" (default on). Kept as `convertEnabled` for compatibility. */
   convertEnabled: boolean;
@@ -180,7 +184,8 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   readyCheck: true,
   nextEpisodeOffset: 25,
   autoSyncSubtitles: false,
-  skipIntro: 0,
+  skipIntro: false,
+  skipIntroFallback: 0,
   sponsorBlock: [...DEFAULT_SPONSOR_CATEGORIES],
   notifications: false,
 };
@@ -254,6 +259,8 @@ export function createInitialRoomState(): RoomState {
     introSkipStart: null,
     sponsorSegments: null,
     sponsorSkip: null,
+    episodeSegments: null,
+    episodeSkip: null,
     convertEnabled: readAutoConvert(),
     playback: undefined,
     convertProgress: undefined,

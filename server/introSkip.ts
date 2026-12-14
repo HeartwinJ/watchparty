@@ -1,5 +1,7 @@
-// Skip intro (roomSettings.skipIntro): a video the room switches to starts this many seconds in instead of at 0.
-// Pure helpers plus a tiny per-video tracker; the Room applies the effects (REC:host videoTS, REC:introSkip, REC:seek).
+// Skip intro's fixed fallback (roomSettings.skipIntro on + skipIntroFallback seconds): a video the room switches to
+// starts this many seconds in instead of at 0. Episodes with community timestamps (episodeSegments.ts) skip their
+// real intro instead: when those arrive while this skip is still fresh, it's undone. Pure helpers plus a tiny
+// per-video tracker; the Room applies the effects (REC:host videoTS, REC:introSkip, REC:seek).
 
 /** The longest skip, in seconds (10 minutes) */
 export const SKIP_INTRO_MAX = 600;
@@ -11,7 +13,7 @@ export const SKIP_INTRO_MIN_DURATION = 300;
  */
 export const SKIP_INTRO_UNDO_WINDOW = 30;
 
-/** The skip-intro setting: an integer number of seconds, clamped to 0–600 (0 = off). */
+/** The skip-intro fallback setting: an integer number of seconds, clamped to 0–600 (0 = off). */
 export function normalizeSkipIntro(raw: unknown): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
     return undefined;
@@ -87,6 +89,19 @@ export class IntroSkipTracker {
     const was = this.video !== null;
     this.start(null, 0);
     return was;
+  }
+
+  /**
+   * Real timestamps (an intro, or confirmed none) arrived for `video`: whether the fixed skip should be undone so they
+   * take over, i.e. it's this video's, nobody has played/paused/seeked and the room is still near the skip point.
+   */
+  timestampsArrived(video: string | null, roomTime: number): boolean {
+    return (
+      this.video !== null &&
+      video === this.video &&
+      !this.interacted &&
+      roomTime <= this.seconds + SKIP_INTRO_UNDO_WINDOW
+    );
   }
 
   /** CMD:duration for `video`, with the room's current time */

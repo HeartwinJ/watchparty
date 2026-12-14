@@ -52,6 +52,13 @@ const defaults = {
   // SponsorBlock for YouTube videos: where segments come from (the public server, keyless; only a hash prefix of the
   // video id is sent). A mirror you run is fetched without the private-network guard. "off" disables it.
   SPONSORBLOCK_URL: "https://sponsor.ajay.app",
+  // Intro/recap/credits timestamps for catalog episodes (keyless; only the IMDb/MyAnimeList id + season/episode is
+  // sent, by the server): IntroDB first, TheIntroDB when IntroDB has no intro, AniSkip for Kitsu anime (its Kitsu →
+  // MyAnimeList id mapping asks Kitsu's public API). Blank = the public server; a mirror you run is fetched without
+  // the private-network guard; "off" disables that source.
+  INTRODB_URL: "",
+  THEINTRODB_URL: "",
+  ANISKIP_URL: "",
   SUBTITLE_LANGS: "en", // Preferred subtitle languages for /addon/subtitles, ISO 639-1, comma-separated, e.g. "en,es"
 };
 

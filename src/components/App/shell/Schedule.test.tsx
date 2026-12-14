@@ -51,8 +51,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// Starts with the label (a required field's label ends in an asterisk; "Time" mustn't match "…timestamps…")
 const input = (label: string) =>
-  screen.getByLabelText(label, { exact: false }) as HTMLInputElement;
+  screen.getByLabelText(new RegExp(`^${label}`)) as HTMLInputElement;
 
 describe("the host's form", () => {
   it("schedules a time with a note", () => {

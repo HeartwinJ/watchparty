@@ -4,7 +4,8 @@
 // rest is held back until `GET /__release?token=<token>`, so one browser can be made
 // to stall while the others keep playing. `?nocors` serves a file without CORS headers
 // (a video host that doesn't allow other sites to read its files).
-// It also fakes the Cinemeta and Kitsu catalogs under /cinemeta and /kitsu for Pick together
+// It also fakes the Cinemeta and Kitsu catalogs under /cinemeta and /kitsu for Pick together, and IntroDB's
+// /segments under /introdb (tt9000101: an intro at 0:03–0:40 and credits at the end; anything else: nothing)
 // (e2e/serve.ts points CINEMETA_URL / KITSU_URL here), so no test reaches the real addons.
 import http from "node:http";
 import fs from "node:fs";
@@ -45,6 +46,32 @@ function fakeCatalog(pathname: string): unknown {
   return null;
 }
 
+/** IntroDB's /segments answer for the e2e episode */
+function fakeIntroDb(url: URL): unknown {
+  if (url.pathname !== "/introdb/segments") {
+    return null;
+  }
+  const known = url.searchParams.get("imdb_id") === "tt9000101";
+  const seg = (start: number, end: number) => ({
+    start_sec: start,
+    end_sec: end,
+    start_ms: start * 1000,
+    end_ms: end * 1000,
+    confidence: 1,
+    submission_count: 1,
+  });
+  return {
+    imdb_id: url.searchParams.get("imdb_id"),
+    intro: known ? seg(3, 40) : null,
+    recap: null,
+    outro: known ? seg(570, 600) : null,
+    post_credits: null,
+    no_intro: false,
+    no_recap: false,
+    no_outro: false,
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.searchParams.has("nocors")) {
@@ -62,7 +89,7 @@ const server = http.createServer(async (req, res) => {
     res.end("ok");
     return;
   }
-  const catalog = fakeCatalog(url.pathname);
+  const catalog = fakeCatalog(url.pathname) ?? fakeIntroDb(url);
   if (catalog) {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(catalog));

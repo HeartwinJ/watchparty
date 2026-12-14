@@ -55,12 +55,12 @@ export function roomPasswordToSend(draft: string): string | undefined {
   return pw;
 }
 
-/** The custom skip-intro input's limits (0 is the "Off" chip, not a custom value) */
+/** The custom fallback skip input's limits (0 is the "None" chip, not a custom value) */
 export const SKIP_INTRO_CUSTOM_MIN = 1;
 export const SKIP_INTRO_CUSTOM_MAX = SKIP_INTRO_MAX;
 
 /**
- * The skip-intro seconds to send for the custom NumberInput (number, or a string while typing): rounded and clamped to
+ * The fallback skip seconds to send for the custom NumberInput (number, or a string while typing): rounded and clamped to
  * 1–600, or undefined when it's empty/invalid or unchanged.
  */
 export function skipIntroToSend(

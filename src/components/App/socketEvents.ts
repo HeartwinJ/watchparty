@@ -70,6 +70,10 @@ export interface ServerToClientEvents {
   "REC:sponsorSegments": (info: SponsorSegmentsInfo | null) => void;
   /** The room skipped a SponsorBlock segment (a REC:seek to its end comes with it); null hides the notice */
   "REC:sponsorSkip": (info: SponsorSkipInfo | null) => void;
+  /** Intro/recap/credits segments of the current catalog video (connect, lookup, duration, undo); null = none */
+  "REC:episodeSegments": (info: EpisodeSegmentsInfo | null) => void;
+  /** The room skipped an intro/recap (a REC:seek to its end comes with it); null hides the notice */
+  "REC:episodeSkip": (info: EpisodeSkipInfo | null) => void;
   signalSS: (data: {
     msg: SignalMessage;
     from: string;
@@ -171,6 +175,15 @@ export interface ClientToServerEvents {
   "CMD:askHost": () => void;
   /** SponsorBlock: our player reached a segment (the first report skips the room), or "undo" (watch it after all) */
   "CMD:sponsorSkip": (data: { uuid: string; action?: "undo" }) => void;
+  /**
+   * Episode segments: our player reached an intro while the room skips intros (`{id}`), someone pressed Skip
+   * intro/recap (`manual`), or "undo" (watch it after all)
+   */
+  "CMD:episodeSkip": (data: {
+    id: string;
+    manual?: boolean;
+    action?: "undo";
+  }) => void;
   "CMD:playlistNext": (endedUrl: string) => void;
   "CMD:playlistAdd": (item: string | PlaylistAddItem) => void;
   "CMD:playlistMove": (data: { index: number; toIndex: number }) => void;
@@ -289,6 +302,13 @@ export function createRoomCommands(
     sponsorSkip: (uuid: string) => emit("CMD:sponsorSkip", { uuid }),
     sponsorUndo: (uuid: string) =>
       emit("CMD:sponsorSkip", { uuid, action: "undo" }),
+    /** Our player reached an intro the room skips */
+    episodeSkip: (id: string) => emit("CMD:episodeSkip", { id }),
+    /** The Skip intro / Skip recap button */
+    episodeSkipNow: (id: string) =>
+      emit("CMD:episodeSkip", { id, manual: true }),
+    episodeUndo: (id: string) =>
+      emit("CMD:episodeSkip", { id, action: "undo" }),
     playlistNext: (endedUrl: string) => emit("CMD:playlistNext", endedUrl),
     playlistAdd: (url: string) => emit("CMD:playlistAdd", url),
     playlistAddItem: (item: PlaylistAddItem) => emit("CMD:playlistAdd", item),

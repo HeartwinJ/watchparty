@@ -87,22 +87,53 @@ describe("parseRoomSettingsPatch", () => {
     ).toEqual(["notifications"]);
   });
 
-  it("normalizes skip intro to whole seconds in 0–600", () => {
-    expect(parseRoomSettingsPatch({ skipIntro: 90 })).toEqual({
-      skipIntro: 90,
+  it("takes skip intro as a switch plus fallback seconds in 0–600", () => {
+    expect(parseRoomSettingsPatch({ skipIntro: true })).toEqual({
+      skipIntro: true,
     });
-    expect(parseRoomSettingsPatch({ skipIntro: 0 })).toEqual({ skipIntro: 0 });
-    expect(parseRoomSettingsPatch({ skipIntro: 89.6 })).toEqual({
-      skipIntro: 90,
+    expect(parseRoomSettingsPatch({ skipIntroFallback: 89.6 })).toEqual({
+      skipIntroFallback: 90,
     });
-    expect(parseRoomSettingsPatch({ skipIntro: 5000 })).toEqual({
-      skipIntro: 600,
+    expect(parseRoomSettingsPatch({ skipIntroFallback: 5000 })).toEqual({
+      skipIntroFallback: 600,
     });
-    expect(parseRoomSettingsPatch({ skipIntro: -3 })).toEqual({
-      skipIntro: 0,
+    expect(parseRoomSettingsPatch({ skipIntroFallback: -3 })).toEqual({
+      skipIntroFallback: 0,
     });
     expect(parseRoomSettingsPatch({ skipIntro: "90" })).toBeUndefined();
     expect(parseRoomSettingsPatch({ skipIntro: NaN })).toBeUndefined();
+    expect(parseRoomSettingsPatch({ skipIntroFallback: "9" })).toBeUndefined();
+  });
+
+  it("migrates the old numeric skip intro", () => {
+    expect(parseRoomSettingsPatch({ skipIntro: 90 })).toEqual({
+      skipIntro: true,
+      skipIntroFallback: 90,
+    });
+    expect(parseRoomSettingsPatch({ skipIntro: 89.6 })).toEqual({
+      skipIntro: true,
+      skipIntroFallback: 90,
+    });
+    expect(parseRoomSettingsPatch({ skipIntro: 0 })).toEqual({
+      skipIntro: false,
+      skipIntroFallback: 0,
+    });
+    expect(parseRoomSettingsPatch({ skipIntro: 5000 })).toEqual({
+      skipIntro: true,
+      skipIntroFallback: 600,
+    });
+    // An explicit fallback wins over the old number
+    expect(
+      parseRoomSettingsPatch({ skipIntro: 30, skipIntroFallback: 10 }),
+    ).toEqual({ skipIntro: true, skipIntroFallback: 10 });
+    expect(normalizeRoomSettings({ skipIntro: 45 })).toMatchObject({
+      skipIntro: true,
+      skipIntroFallback: 45,
+    });
+    expect(normalizeRoomSettings({ skipIntro: 0 })).toMatchObject({
+      skipIntro: false,
+      skipIntroFallback: 0,
+    });
   });
 
   it("returns undefined when nothing valid is left", () => {
@@ -121,7 +152,8 @@ describe("normalizeRoomSettings", () => {
       readyCheck: true,
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     });
@@ -130,7 +162,8 @@ describe("normalizeRoomSettings", () => {
       readyCheck: true,
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     });
