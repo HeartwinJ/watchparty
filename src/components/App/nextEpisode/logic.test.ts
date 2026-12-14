@@ -89,15 +89,51 @@ describe("countdown and labels", () => {
     });
   });
 
-  it("reads the offset from the room settings", () => {
+  const VIDEO = "https://cdn.example.com/ep.mkv";
+  const room = (
+    segments: { kind: EpisodeSegmentKind; start: number }[] | null,
+    video = VIDEO,
+    nextEpisodeOffset = 25,
+  ) => ({
+    roomMedia: VIDEO,
+    roomSettings: { ...DEFAULT_ROOM_SETTINGS, nextEpisodeOffset },
+    episodeSegments: segments && {
+      video,
+      unskipped: [],
+      segments: segments.map((s, i) => ({ ...s, id: `x${i}`, end: 1200 })),
+    },
+  });
+
+  it("reads the offset from the room settings without credits", () => {
+    expect(nextEpisodeOffset(room(null), 1200)).toBe(25);
+    expect(nextEpisodeOffset(room(null, VIDEO, 60), 1200)).toBe(60);
+    expect(nextEpisodeOffset(room([{ kind: "intro", start: 30 }]), 1200)).toBe(
+      25,
+    );
+  });
+
+  it("starts at the current video's credits", () => {
+    const credits = [{ kind: "credits" as const, start: 1110 }];
+    expect(nextEpisodeOffset(room(credits), 1200)).toBe(90);
+    // Another video's segments, an unknown duration, or bad data: the setting
     expect(
-      nextEpisodeOffset({ roomSettings: { ...DEFAULT_ROOM_SETTINGS } }),
+      nextEpisodeOffset(room(credits, "https://other.example/x"), 1200),
     ).toBe(25);
-    expect(
-      nextEpisodeOffset({
-        roomSettings: { ...DEFAULT_ROOM_SETTINGS, nextEpisodeOffset: 60 },
-      }),
-    ).toBe(60);
+    expect(nextEpisodeOffset(room(credits), Number.NaN)).toBe(25);
+    expect(nextEpisodeOffset(room(credits), 2000)).toBe(25);
+  });
+
+  it("offers from the credits on", () => {
+    const offset = nextEpisodeOffset(
+      room([{ kind: "credits", start: 1110 }]),
+      1200,
+    );
+    expect(shouldOfferNextEpisode({ ...base, currentTime: 1100, offset })).toBe(
+      false,
+    );
+    expect(shouldOfferNextEpisode({ ...base, currentTime: 1110, offset })).toBe(
+      true,
+    );
   });
 });
 

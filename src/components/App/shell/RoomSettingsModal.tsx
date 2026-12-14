@@ -266,7 +266,7 @@ const RoomWideSettings = ({ room, roomId }: { room: Room; roomId: string }) => {
       />
       <NumberInput
         label="Next-episode card"
-        description={`Seconds before the end of an episode to offer the next one (${NEXT_EPISODE_OFFSET_MIN}–${NEXT_EPISODE_OFFSET_MAX}).`}
+        description={`When an episode's credits start, or this many seconds before the end when they're unknown (${NEXT_EPISODE_OFFSET_MIN}–${NEXT_EPISODE_OFFSET_MAX}).`}
         min={NEXT_EPISODE_OFFSET_MIN}
         max={NEXT_EPISODE_OFFSET_MAX}
         step={5}

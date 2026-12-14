@@ -292,11 +292,14 @@ buffered", progress, heavy, reason}` or null; `picker/ConvertStatus.tsx` renders
 ## Next episode
 
 - Server-authoritative (`server/nextEpisodeController.ts`). `useNextEpisode` sends `cmd.nextEpisode({action: "offer",
-url, time, duration})` every 5 s while this player is within `state.roomSettings.nextEpisodeOffset` seconds of the end
-  of an AIOStreams episode with an empty queue and no loop (`shouldOfferNextEpisode`); `usePlayer.onVideoEnded` sends
+url, time, duration})` every 5 s while this player is inside the card's window (`nextEpisodeOffset(state, duration)`
+  in `logic.ts`: from the current video's credits in `state.episodeSegments`, else
+  `state.roomSettings.nextEpisodeOffset` seconds before the end; `server/nextEpisodeWindow.ts` is shared with the
+  server) of an AIOStreams episode with an empty queue and no loop (`shouldOfferNextEpisode`); `usePlayer.onVideoEnded` sends
   `{action: "ended", url}`. `state.nextEpisode` is the latest `REC:nextEpisode` (+ `at`).
 - `NextEpisodeCard` (mounted in `PlayerArea`, so it shows in fullscreen) renders `offered`: thumbnail/poster, "Up next ·
-  S01E03 · Title", the countdown (`startAt - this player's currentTime`, so it pauses with the room) and Play now /
+  S01E03 · Title", the countdown (`startAt - this player's currentTime`, so it pauses with the room; the progress bar spans the same
+  window, e.g. the whole credits) and Play now /
   Cancel (room-wide). `cancelled`/`starting`/`failed` become a toast + the player OSD; `failed` offers "Open picker"
   (on the next episode's streams when it's known). No Esc shortcut: Esc already exits fullscreen/menus.
 - The card never gets a URL: the server keeps the stream and hosts it with `withDisplayName` + `videoMeta`.
@@ -338,7 +341,7 @@ unskipped}` (also on connect, and again once `CMD:duration` resolves credits tha
 - Skip button: `EpisodeSkipButton` (in `PlayerArea`, not for ghosts, bottom-right above the controls like the notices,
   so it works in fullscreen; smaller on phones) shows "Skip intro"/"Skip recap" while `playback.currentTime` is inside
   one of `skipButtonSegments`: recaps always, intros the room doesn't skip on its own (setting off, or unskipped).
-  Credits never (seek bar only). Pressing it sends `CMD:episodeSkip {id, manual: true}` (anyone may, like a seek; the
+  Credits never (seek bar only; their start shows the next-episode card). Pressing it sends `CMD:episodeSkip {id, manual: true}` (anyone may, like a seek; the
   server posts "skipped the intro" in chat).
 - A skip is a `REC:seek` to the segment's end plus `REC:episodeSkip {id, kind, start, end, manual}` →
   `state.episodeSkip`. `EpisodeSkipNotice` (the shared `SkipNoticeView` from `SponsorSkipNotice.tsx`; the fixed-skip

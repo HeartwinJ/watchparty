@@ -63,6 +63,7 @@ async function setup(resolver: NextEpisodeResolver | null) {
     db.close();
     await new Promise((r) => server.close(r));
     Room.nextEpisodeResolver = null;
+    Room.episodeSegments = null;
   };
   return { room, join, close };
 }
@@ -227,6 +228,65 @@ describe("Room next episode", () => {
     offer(1140);
     await settle();
     expect(resolver).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the card when the episode's credits start", async () => {
+    // Credits run to the end (resolved with CMD:duration): from 1080 s of 1200, a 120 s window
+    Room.episodeSegments = {
+      lookup: vi.fn(async () => ({
+        segments: [
+          {
+            id: "introdb:credits",
+            kind: "credits" as const,
+            start: 1080,
+            end: null,
+          },
+        ],
+        noIntro: false,
+      })),
+    };
+    const resolver = vi.fn(found);
+    const t = await watching(resolver);
+    const segments = next<EpisodeSegmentsInfo | null>(
+      t.b,
+      "REC:episodeSegments",
+      (s) => Boolean(s?.segments.length),
+    );
+    t.a.emit("CMD:duration", 1200);
+    expect((await segments)?.segments[0]).toMatchObject({
+      kind: "credits",
+      start: 1080,
+      end: 1200,
+    });
+    const offer = (time: number) =>
+      t.a.emit("CMD:nextEpisode", {
+        action: "offer",
+        url: STREAM,
+        time,
+        duration: 1200,
+      });
+    offer(1070); // before the credits
+    await settle();
+    expect(resolver).not.toHaveBeenCalled();
+    const offered = next<NextEpisodeState>(
+      t.b,
+      "REC:nextEpisode",
+      (s) => s.state === "offered",
+    );
+    offer(1080);
+    expect(await offered).toMatchObject({ startAt: 1200 });
+
+    // Seeking around inside the credits keeps it; back into the episode withdraws it
+    t.a.emit("CMD:seek", 1100);
+    await settle();
+    expect(t.room.nextEpisode.snapshot().state).toBe("offered");
+    const none = next<NextEpisodeState>(
+      t.b,
+      "REC:nextEpisode",
+      (s) => s.state === "none",
+    );
+    t.a.emit("CMD:seek", 900);
+    await none;
   });
 
   it("does nothing without AIOStreams or with a queue", async () => {

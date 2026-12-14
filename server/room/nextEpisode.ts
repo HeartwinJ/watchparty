@@ -2,6 +2,7 @@
 // from the room.
 import { Room } from "../room.ts";
 import { NextEpisodeController } from "../nextEpisodeController.ts";
+import { nextEpisodeWindow } from "../nextEpisodeWindow.ts";
 import type { SocketHandlers } from "./types.ts";
 
 export function registerNextEpisodeHandlers(
@@ -25,7 +26,13 @@ export function createNextEpisodeController(room: Room) {
     videoMeta: () => room.videoMeta,
     playlistLength: () => room.playlist.length,
     loop: () => room.loop,
-    offset: () => room.roomSettings.nextEpisodeOffset,
+    // The current video's credits (room.episodes is reset on every host change), with the duration the offer reported
+    offset: (duration) =>
+      nextEpisodeWindow({
+        offset: room.roomSettings.nextEpisodeOffset,
+        duration,
+        segments: room.episodes.snapshot()?.segments,
+      }),
     resolver: () => Room.nextEpisodeResolver,
     emit: (state) => {
       if (!room.destroyed) {

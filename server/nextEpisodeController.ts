@@ -3,7 +3,8 @@
  *
  * Flow for one video:
  *   idle ──CMD:nextEpisode {action:"offer", url, time, duration}──▶ resolving
- *     (any viewer whose player is within `offset` seconds of the end sends it; only the first one counts)
+ *     (any viewer whose player is inside the card's window sends it: from the credits, or `offset` seconds before the
+ *     end when they're unknown, see nextEpisodeWindow.ts; only the first one counts)
  *   resolving ──found──▶ offered (REC:nextEpisode {state:"offered", next, startAt})
  *   resolving ──no next episode──▶ done (nothing is shown: finale, not aired yet)
  *   resolving ──lookup failed / no playable stream──▶ done (REC:nextEpisode {state:"failed"}: a toast)
@@ -49,8 +50,11 @@ export interface NextEpisodeHost {
   videoMeta(): VideoMeta | null;
   playlistLength(): number;
   loop(): boolean;
-  /** Seconds before the end at which the card shows (RoomSettings.nextEpisodeOffset) */
-  offset(): number;
+  /**
+   * Seconds before the end at which the card shows for the current video, `duration` seconds long: from the credits
+   * when the episode has timestamps, else RoomSettings.nextEpisodeOffset (nextEpisodeWindow.ts)
+   */
+  offset(duration: number): number;
   resolver(): NextEpisodeResolver | null;
   emit(state: NextEpisodeState): void;
   /** Hosts the next episode for the whole room (by = who pressed Play now, null when automatic) */
@@ -126,7 +130,7 @@ export class NextEpisodeController {
     const s = this.state;
     if (
       (s.phase === "offered" || s.phase === "resolving") &&
-      time < s.startAt - this.host.offset() - SEEK_BACK_S
+      time < s.startAt - this.host.offset(s.startAt) - SEEK_BACK_S
     ) {
       this.withdraw();
     }
@@ -164,7 +168,7 @@ export class NextEpisodeController {
       time < 0 ||
       duration <= 0 ||
       time > duration + 1 ||
-      duration - time > this.host.offset() + OFFER_SLACK_S
+      duration - time > this.host.offset(duration) + OFFER_SLACK_S
     ) {
       return;
     }
