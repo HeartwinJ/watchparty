@@ -19,7 +19,7 @@ export function NextEpisodeCard({ room }: { room: Room }) {
     <NextEpisodeView
       next={offered.next}
       startAt={offered.startAt}
-      window={nextEpisodeOffset(room.state)}
+      window={nextEpisodeOffset(room.state, offered.startAt)}
       getTime={() => room.player.current().getCurrentTime()}
       onPlayNow={playNow}
       onCancel={cancel}

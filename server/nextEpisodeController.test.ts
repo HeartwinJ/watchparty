@@ -5,6 +5,7 @@ import type {
 } from "./addons/nextEpisode.ts";
 import { NextEpisodeController } from "./nextEpisodeController.ts";
 import { DEFAULT_ROOM_SETTINGS } from "./roomSettings.ts";
+import { nextEpisodeWindow } from "./nextEpisodeWindow.ts";
 
 const DEFAULT_NEXT_EPISODE_OFFSET = DEFAULT_ROOM_SETTINGS.nextEpisodeOffset;
 
@@ -31,7 +32,10 @@ const FOUND: NextEpisodeResult = {
 };
 const alex: PlaybackActor = { id: "a", name: "Alex" };
 
-function setup(result: NextEpisodeResult | Promise<NextEpisodeResult> = FOUND) {
+function setup(
+  result: NextEpisodeResult | Promise<NextEpisodeResult> = FOUND,
+  offset: (duration: number) => number = () => DEFAULT_NEXT_EPISODE_OFFSET,
+) {
   const room = {
     video: VIDEO as string | null,
     meta: meta as VideoMeta | null,
@@ -50,7 +54,7 @@ function setup(result: NextEpisodeResult | Promise<NextEpisodeResult> = FOUND) {
     videoMeta: () => room.meta,
     playlistLength: () => room.playlist,
     loop: () => room.loop,
-    offset: () => DEFAULT_NEXT_EPISODE_OFFSET,
+    offset,
     resolver: () => room.resolver,
     emit: (s) => emitted.push(s),
     play,
@@ -249,6 +253,41 @@ describe("NextEpisodeController", () => {
     await t.flush();
     expect(t.emitted.at(-1)?.state).toBe("offered");
     expect(t.room.resolver).toHaveBeenCalledTimes(2);
+  });
+
+  describe("with credits timestamps", () => {
+    // Credits from 1080 s of 1200: the card's window is 120 s
+    const offset = vi.fn((duration: number) =>
+      nextEpisodeWindow({
+        offset: DEFAULT_NEXT_EPISODE_OFFSET,
+        duration,
+        segments: [{ kind: "credits", start: 1080 }],
+      }),
+    );
+
+    it("accepts an offer when the credits start, not before", async () => {
+      const early = setup(FOUND, offset);
+      early.offer(1070);
+      expect(early.room.resolver).not.toHaveBeenCalled();
+      const t = setup(FOUND, offset);
+      t.offer(1080);
+      await t.flush();
+      expect(offset).toHaveBeenCalledWith(1200);
+      expect(t.emitted).toEqual([
+        expect.objectContaining({ state: "offered", startAt: 1200 }),
+      ]);
+    });
+
+    it("seeking inside the credits keeps the card, seeking back into the episode withdraws it", async () => {
+      const t = setup(FOUND, offset);
+      t.offer(1080);
+      await t.flush();
+      t.ctl.seek(1090);
+      t.ctl.seek(1076); // a moment before the credits
+      expect(t.emitted).toHaveLength(1);
+      t.ctl.seek(1000);
+      expect(t.emitted.at(-1)).toEqual({ state: "none" });
+    });
   });
 
   it("resets when the video changes", async () => {

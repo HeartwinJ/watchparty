@@ -100,6 +100,26 @@ describe("useNextEpisode offers", () => {
     expect(cmd.nextEpisode).toHaveBeenCalledTimes(2);
   });
 
+  it("offers from the credits when the episode has them", () => {
+    const { cmd } = setup({
+      episodeSegments: {
+        video: URL_,
+        unskipped: [],
+        segments: [
+          { id: "introdb:credits", kind: "credits", start: 900, end: 1000 },
+        ],
+      },
+    });
+    time = 890;
+    act(() => vi.advanceTimersByTime(1000));
+    expect(cmd.nextEpisode).not.toHaveBeenCalled();
+    time = 901;
+    act(() => vi.advanceTimersByTime(1000));
+    expect(cmd.nextEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "offer", time: 901 }),
+    );
+  });
+
   it("doesn't offer for movies, without media, or on YouTube", () => {
     time = 990;
     const movie = setup({ videoMeta: { ...episode, episode: null } });

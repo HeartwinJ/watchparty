@@ -1,10 +1,23 @@
 // Pure helpers for the next-episode card. The server decides everything room-wide
 // (server/nextEpisodeController.ts); clients only report when they're near the end and render the card.
+import { nextEpisodeWindow } from "../../../../server/nextEpisodeWindow";
 import type { RoomState } from "../roomState";
+import { episodeSegmentsFor } from "../logic/episodeSegments";
 
-/** Seconds before the end at which the card shows (room setting, adjustable in the settings modal) */
-export function nextEpisodeOffset(state: Pick<RoomState, "roomSettings">) {
-  return state.roomSettings.nextEpisodeOffset;
+/**
+ * Seconds before the end at which the card shows for the current video, `duration` seconds long: when its credits
+ * start (REC:episodeSegments), or the room's nextEpisodeOffset setting when they're unknown. The server uses the same
+ * helper to accept the offer.
+ */
+export function nextEpisodeOffset(
+  state: Pick<RoomState, "roomSettings" | "episodeSegments" | "roomMedia">,
+  duration: number,
+) {
+  return nextEpisodeWindow({
+    offset: state.roomSettings.nextEpisodeOffset,
+    duration,
+    segments: episodeSegmentsFor(state.episodeSegments, state.roomMedia),
+  });
 }
 
 /** How often a player inside the window repeats its offer (the server keeps the first one per video) */

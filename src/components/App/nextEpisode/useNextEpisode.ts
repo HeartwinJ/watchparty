@@ -40,7 +40,7 @@ export function useNextEpisode(room: Room) {
         nextState: s.nextEpisode.state,
         currentTime: p.getCurrentTime(),
         duration: p.getDuration(),
-        offset: nextEpisodeOffset(s),
+        offset: nextEpisodeOffset(s, p.getDuration()),
       });
       const now = Date.now();
       if (offer && now - lastSent >= OFFER_RESEND_MS) {
