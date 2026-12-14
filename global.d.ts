@@ -189,8 +189,16 @@ interface RoomSettings {
   nextEpisodeOffset: number;
   /** Align newly loaded subtitles to the audio once (one viewer computes it, see server/subtitleAutoSync.ts) */
   autoSyncSubtitles: boolean;
-  /** Skip intro: a video the room switches to from the beginning starts this many seconds in, 0–600 (0 = off) */
-  skipIntro: number;
+  /**
+   * Skip intro: intros of catalog episodes with community timestamps (server/episodeSegments.ts) are skipped for
+   * everyone automatically; off = a "Skip intro" button appears instead
+   */
+  skipIntro: boolean;
+  /**
+   * While skipIntro is on, a video the room switches to from the beginning starts this many seconds in when it has no
+   * timestamps, 0–600 (0 = none; undone when timestamps arrive), see server/introSkip.ts
+   */
+  skipIntroFallback: number;
   /** SponsorBlock: the segment categories YouTube videos skip for everyone ([] = off), see server/sponsorBlock.ts */
   sponsorBlock: SponsorCategory[];
   /** Browser notifications and the tab title's unread count while the tab is hidden (each person still opts in on
@@ -234,6 +242,37 @@ interface SponsorSkipInfo {
   category: SponsorCategory;
   start: number;
   end: number;
+}
+
+/** What part of an episode a segment is (server/episodeSegments.ts) */
+type EpisodeSegmentKind = "intro" | "recap" | "credits";
+
+/** One intro/recap/credits segment of a catalog video (seconds; id is stable per provider, e.g. "introdb:intro") */
+interface EpisodeSegment {
+  id: string;
+  kind: EpisodeSegmentKind;
+  start: number;
+  end: number;
+}
+
+/**
+ * REC:episodeSegments: the current catalog video's intro/recap/credits segments (IntroDB, TheIntroDB, AniSkip) and
+ * the ones someone chose to watch. null = none (or no VideoMeta).
+ */
+interface EpisodeSegmentsInfo {
+  video: string;
+  segments: EpisodeSegment[];
+  unskipped: string[];
+}
+
+/** REC:episodeSkip: the room just skipped this segment (the "Skipped intro · Undo" notice); null hides it */
+interface EpisodeSkipInfo {
+  id: string;
+  kind: EpisodeSegmentKind;
+  start: number;
+  end: number;
+  /** Someone pressed the Skip intro/recap button (rather than the room skipping it on its own) */
+  manual: boolean;
 }
 
 /** REC:introSkip: the new video started `seconds` in (skip intro); null hides the notice (undone, seeked, live) */

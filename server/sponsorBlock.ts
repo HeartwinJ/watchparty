@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { TtlCache } from "./addons/cache.ts";
 import { AddonError, fetchJson, type FetchFn } from "./addons/http.ts";
+import { SEGMENT_SKIP_COOLDOWN_MS, SegmentSkipTracker } from "./segmentSkip.ts";
 
 export const SPONSORBLOCK_URL = "https://sponsor.ajay.app";
 
@@ -39,7 +40,7 @@ const MIN_SEGMENT_SEC = 1;
 /** At most this many segments per video */
 const MAX_SEGMENTS = 50;
 /** A second report of the same segment within this time is the other viewers reaching it too (ms) */
-export const SPONSOR_SKIP_COOLDOWN_MS = 5000;
+export const SPONSOR_SKIP_COOLDOWN_MS = SEGMENT_SKIP_COOLDOWN_MS;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 const isCategory = (v: unknown): v is SponsorCategory =>
@@ -177,47 +178,10 @@ export function parseSponsorSkipCommand(
   return { action, uuid: data.uuid };
 }
 
-/**
- * The current video's segments and what happened to them: which were skipped a moment ago (so the other viewers'
- * reports don't skip twice) and which someone chose to watch (never skipped again for this video). In memory only.
- */
-export class SponsorSkipTracker {
-  private video: string | null = null;
-  private segments: SponsorSegment[] = [];
-  private unskipped = new Set<string>();
-  private recent = new Map<string, number>();
-
-  /** A host change: forget everything and wait for `video`'s segments */
-  reset(video: string | null) {
-    this.video = video;
-    this.segments = [];
-    this.unskipped.clear();
-    this.recent.clear();
-  }
-
-  /** Segments arrived for `video`. False when the room has moved on to another video. */
-  load(video: string | null, segments: SponsorSegment[]): boolean {
-    if (video !== this.video) {
-      return false;
-    }
-    this.segments = segments;
-    return true;
-  }
-
-  get loaded(): boolean {
-    return this.segments.length > 0;
-  }
-
-  /** REC:sponsorSegments: null when the video has no segments (or they haven't arrived) */
-  snapshot(): SponsorSegmentsInfo | null {
-    if (!this.video || !this.segments.length) {
-      return null;
-    }
-    return {
-      video: this.video,
-      segments: this.segments,
-      unskipped: [...this.unskipped],
-    };
+/** The current YouTube video's SponsorBlock segments and what happened to them (segmentSkip.ts), in memory only */
+export class SponsorSkipTracker extends SegmentSkipTracker<SponsorSegment> {
+  constructor() {
+    super((s) => s.uuid);
   }
 
   /** A report that a player reached `uuid`: the segment to skip, or null (unknown, off, chosen to watch, just done) */
@@ -226,26 +190,6 @@ export class SponsorSkipTracker {
     categories: readonly SponsorCategory[],
     now = Date.now(),
   ): SponsorSegment | null {
-    const seg = this.segments.find((s) => s.uuid === uuid);
-    if (
-      !seg ||
-      !categories.includes(seg.category) ||
-      this.unskipped.has(uuid) ||
-      now - (this.recent.get(uuid) ?? -Infinity) < SPONSOR_SKIP_COOLDOWN_MS
-    ) {
-      return null;
-    }
-    this.recent.set(uuid, now);
-    return seg;
-  }
-
-  /** Someone wants to watch `uuid` after all: the segment (to seek back to its start), or null if unknown */
-  undo(uuid: string): SponsorSegment | null {
-    const seg = this.segments.find((s) => s.uuid === uuid);
-    if (!seg) {
-      return null;
-    }
-    this.unskipped.add(uuid);
-    return seg;
+    return this.skipIf(uuid, (s) => categories.includes(s.category), now);
   }
 }

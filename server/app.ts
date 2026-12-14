@@ -55,6 +55,14 @@ import {
   SPONSORBLOCK_URL,
   sponsorBlockUrl,
 } from "./sponsorBlock.ts";
+import {
+  ANISKIP_URL,
+  createEpisodeSegments,
+  INTRODB_URL,
+  KITSU_API_URL,
+  segmentsProviderUrl,
+  THEINTRODB_URL,
+} from "./episodeSegments.ts";
 import { routeFetch } from "./addons/http.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
 import {
@@ -472,6 +480,27 @@ export function createApp(
         fetchFn: sponsorUrl === SPONSORBLOCK_URL ? safeFetch : fetch,
       })
     : null;
+  // Intro/recap/credits timestamps of catalog episodes (keyless; each URL: blank = the public server, "off" disables
+  // it, a mirror skips the guard)
+  const segmentUrls = {
+    introDb: segmentsProviderUrl(config.INTRODB_URL, INTRODB_URL),
+    theIntroDb: segmentsProviderUrl(config.THEINTRODB_URL, THEINTRODB_URL),
+    aniSkip: segmentsProviderUrl(config.ANISKIP_URL, ANISKIP_URL),
+  };
+  const segmentsProvider = (url: string | null, publicUrl: string) =>
+    url
+      ? { baseUrl: url, fetchFn: url === publicUrl ? safeFetch : fetch }
+      : null;
+  Room.episodeSegments =
+    segmentUrls.introDb || segmentUrls.theIntroDb || segmentUrls.aniSkip
+      ? createEpisodeSegments({
+          introDb: segmentsProvider(segmentUrls.introDb, INTRODB_URL),
+          theIntroDb: segmentsProvider(segmentUrls.theIntroDb, THEINTRODB_URL),
+          aniSkip: segmentsProvider(segmentUrls.aniSkip, ANISKIP_URL),
+          // The Kitsu → MyAnimeList mapping for AniSkip always goes to Kitsu's public API, through the guard
+          kitsu: { baseUrl: KITSU_API_URL, fetchFn: safeFetch },
+        })
+      : null;
 
   /**
    * The Server tab's integrations (health.ts): whether each is set up, and a live check. Never a URL or key: details
@@ -551,6 +580,27 @@ export function createApp(
         test: async () => {
           const segments = await Room.sponsorBlock!.segments(sample);
           return `${segments.length} segments`;
+        },
+      },
+      {
+        id: "episodesegments",
+        label: "Episode timestamps (IntroDB, TheIntroDB, AniSkip)",
+        configured: Room.episodeSegments !== null,
+        detail: Room.episodeSegments
+          ? segmentUrls.introDb === INTRODB_URL &&
+            segmentUrls.theIntroDb === THEINTRODB_URL &&
+            segmentUrls.aniSkip === ANISKIP_URL
+            ? "public"
+            : "mirror"
+          : null,
+        test: async () => {
+          // Breaking Bad S1E2 (on IntroDB/TheIntroDB, or AniSkip with Cowboy Bebop when only that is on)
+          const found = await Room.episodeSegments!.lookup(
+            segmentUrls.introDb || segmentUrls.theIntroDb
+              ? "tt0903747:1:2"
+              : "kitsu:1:1",
+          );
+          return `${found?.segments.length ?? 0} segments`;
         },
       },
       {

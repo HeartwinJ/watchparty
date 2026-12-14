@@ -28,6 +28,10 @@ import {
   SponsorSkipTracker,
   type SponsorBlockService,
 } from "./sponsorBlock.ts";
+import {
+  EpisodeSegmentTracker,
+  type EpisodeSegmentsService,
+} from "./episodeSegments.ts";
 import { RoomAccess, type RoomPasswordCommand } from "./roomAccess.ts";
 import { recordAudit } from "./audit.ts";
 import { normalizeStoredSchedule } from "./schedule.ts";
@@ -65,6 +69,10 @@ import {
   loadSponsorSegments,
   registerSponsorBlockHandlers,
 } from "./room/sponsorBlock.ts";
+import {
+  loadEpisodeSegments,
+  registerEpisodeSegmentHandlers,
+} from "./room/episodeSegments.ts";
 import { registerScreenShareHandlers } from "./room/screenShare.ts";
 import {
   applyRoomPassword,
@@ -229,6 +237,11 @@ export class Room {
   public watchlistLimiter = createWatchlistLimiter();
   /** SponsorBlock lookups (set by app.ts; null = SPONSORBLOCK_URL is off) */
   public static sponsorBlock: SponsorBlockService | null = null;
+  /** Intro/recap/credits timestamps of catalog videos (episodeSegments.ts), in memory only */
+  public episodes = new EpisodeSegmentTracker();
+  public episodeLimiter = createWindowLimiter(20, 10_000);
+  /** IntroDB / TheIntroDB / AniSkip lookups (app.ts; null when every provider is off) */
+  public static episodeSegments: EpisodeSegmentsService | null = null;
   /** Room auto-sync of subtitles: who computes it, whether the result may be applied (subtitleAutoSync.ts) */
   public subtitleSync = new SubtitleAutoSync();
   /** How long a voice call member whose socket dropped stays in the call (tests shorten it) */
@@ -309,6 +322,8 @@ export class Room {
     }
     this.sponsor.reset(this.video);
     loadSponsorSegments(this);
+    this.episodes.reset(this.video);
+    loadEpisodeSegments(this);
 
     this.tsInterval = setInterval(async () => {
       // console.log(roomId, this.video, this.roster, this.tsMap, this.nameMap);
@@ -436,6 +451,7 @@ export class Room {
       socket.emit("REC:nextEpisode", this.nextEpisode.snapshot());
       socket.emit("REC:pick", this.pick.snapshot());
       socket.emit("REC:sponsorSegments", this.sponsor.snapshot());
+      socket.emit("REC:episodeSegments", this.episodes.snapshot());
       socket.emit("REC:watchlist", this.watchlist.snapshot());
       socket.emit("REC:schedule", this.schedule);
       if (!ghost) {
@@ -458,6 +474,7 @@ export class Room {
       registerWatchlistHandlers(this, handlers);
       registerSubtitleHandlers(this, handlers);
       registerSponsorBlockHandlers(this, handlers);
+      registerEpisodeSegmentHandlers(this, handlers);
       registerScreenShareHandlers(this, handlers);
       registerRoomControlHandlers(this, handlers);
       registerNextEpisodeHandlers(this, handlers);
@@ -726,6 +743,8 @@ export class Room {
     this.paused = true;
     setLoadedTiming(this, loadSubtitleTiming(this, video, meta));
     this.subtitleSync.reset(video, hasSubtitleTiming(this));
+    this.episodes.reset(this.video);
+    loadEpisodeSegments(this);
   };
 
   public getHostState = (): HostState => {
@@ -773,7 +792,9 @@ export class Room {
     const skipped =
       opts.start === undefined
         ? introSkipStart({
-            skipIntro: this.roomSettings.skipIntro,
+            skipIntro: this.roomSettings.skipIntro
+              ? this.roomSettings.skipIntroFallback
+              : 0,
             video: data,
             knownDuration: auto?.duration,
           })
@@ -788,6 +809,7 @@ export class Room {
     setLoadedTiming(this, loadSubtitleTiming(this, data, meta));
     this.subtitleSync.reset(data, hasSubtitleTiming(this));
     this.sponsor.reset(data);
+    this.episodes.reset(data);
     applyReadyCheck(this, this.readyCheck.reset(Date.now()));
     this.tsMap = {};
     this.preventTSUpdate = true;
@@ -802,6 +824,7 @@ export class Room {
       this.io.of(this.roomId).emit("REC:introSkip", info);
     }
     loadSponsorSegments(this);
+    loadEpisodeSegments(this);
     if (socket && data) {
       const chatMsg = { id: socket.clientId, cmd: "host", msg: data };
       this.addChatMessage(socket, chatMsg);

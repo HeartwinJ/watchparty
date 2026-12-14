@@ -41,7 +41,7 @@ async function setup(resolver: NextEpisodeResolver | null = null) {
   const port = (server.address() as AddressInfo).port;
   const db = openDatabase(":memory:");
   const room = new Room(io, db, "/intro-room");
-  room.roomSettings = { ...room.roomSettings, skipIntro: 90 };
+  room.roomSettings = { ...room.roomSettings, skipIntro: true, skipIntroFallback: 90 };
   const clients: ClientSocket[] = [];
   const join = async () => {
     const socket = connect(`http://127.0.0.1:${port}/intro-room`, {
@@ -118,12 +118,12 @@ describe("Room skip intro", () => {
     cleanups.push(t.close);
     const a = await t.join();
     const skips = record<IntroSkipInfo | null>(a, "REC:introSkip");
-    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: 0 };
+    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: false };
     a.emit("CMD:host", EP2);
     await settle();
     expect(t.room.videoTS).toBe(0);
 
-    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: 90 };
+    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: true, skipIntroFallback: 90 };
     a.emit("CMD:joinScreenShare", { file: false });
     await settle();
     expect(t.room.video).toMatch(/^screenshare:\/\//);

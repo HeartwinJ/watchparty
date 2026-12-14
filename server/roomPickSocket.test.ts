@@ -174,7 +174,7 @@ describe("Pick together over sockets", () => {
   it("a picked half-watched item plays from where the room left off", async () => {
     const t = await setup();
     cleanups.push(t.close);
-    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: 30 };
+    t.room.roomSettings = { ...t.room.roomSettings, skipIntro: true, skipIntroFallback: 30 };
     const url = "https://example.com/film.mp4";
     upsertHistory(t.db, {
       ...describeHistoryItem(url, null)!,

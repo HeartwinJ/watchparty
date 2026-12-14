@@ -73,6 +73,9 @@ async function start(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...defaultConfig,
     SPONSORBLOCK_URL: "off",
+    INTRODB_URL: "off",
+    THEINTRODB_URL: "off",
+    ANISKIP_URL: "off",
     APP_PASSWORD: "",
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "hunter22",
@@ -1176,6 +1179,13 @@ describe("server health", () => {
       if (url.includes("googleapis.com")) return body({ items: [] });
       if (url.includes("opensubtitles.com")) return body({ data: [] });
       if (url.includes("sb.example.com")) return body("not found", 404);
+      if (url.includes("introdb.example.com"))
+        return body({
+          intro: { start_sec: 30, end_sec: 90 },
+          recap: null,
+          outro: null,
+          no_intro: false,
+        });
       return body({ metas: [] });
     });
     await start({
@@ -1186,6 +1196,7 @@ describe("server health", () => {
       CF_TURN_KEY_ID: "kid",
       CF_TURN_API_TOKEN: "tok",
       SPONSORBLOCK_URL: "https://sb.example.com",
+      INTRODB_URL: "https://introdb.example.com",
       CINEMETA_URL: "https://cm.example.com",
       KITSU_URL: "https://kitsu.example.com",
     });
@@ -1206,6 +1217,10 @@ describe("server health", () => {
       ok: true,
       detail: "0 segments",
     });
+    expect(await test("episodesegments")).toMatchObject({
+      ok: true,
+      detail: "1 segments",
+    });
     expect(await test("catalog")).toMatchObject({
       ok: true,
       detail: "0 results",
@@ -1216,6 +1231,7 @@ describe("server health", () => {
         "rtc.live.cloudflare.com",
         "api.opensubtitles.com",
         "sb.example.com",
+        "introdb.example.com",
         "cm.example.com",
       ]),
     );
@@ -1226,6 +1242,7 @@ describe("server health", () => {
       ]),
     );
     expect(ids.sponsorblock.detail).toBe("mirror");
+    expect(ids.episodesegments.detail).toBe("mirror");
     expect(ids.catalog.detail).toBe("mirror");
     expect(ids.turn.detail).toBeNull();
     // A relay-less answer and a failing OpenSubtitles both fail

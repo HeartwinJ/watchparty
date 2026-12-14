@@ -88,7 +88,8 @@ describe("Room settings", () => {
       readyCheck: true,
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     });
@@ -112,7 +113,8 @@ describe("Room settings", () => {
       readyCheck: true,
       nextEpisodeOffset: 300,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     };
@@ -212,7 +214,8 @@ describe("Room settings", () => {
       readyCheck: false,
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     });
@@ -227,7 +230,8 @@ describe("Room settings", () => {
       readyCheck: true,
       nextEpisodeOffset: 25,
       autoSyncSubtitles: false,
-      skipIntro: 0,
+      skipIntro: false,
+      skipIntroFallback: 0,
       sponsorBlock: ["sponsor", "selfpromo", "interaction"],
       notifications: false,
     });
