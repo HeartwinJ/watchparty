@@ -185,7 +185,10 @@ interface RoomSettings {
   /** "" = use the generated room name */
   title: string;
   readyCheck: boolean;
-  /** seconds before the end to show the next-episode card, 5–120 */
+  /**
+   * Seconds before the end to show the next-episode card when the episode has no credits timestamps, 5–300 (with
+   * them, it shows when the credits start, see server/nextEpisodeWindow.ts)
+   */
   nextEpisodeOffset: number;
   /** Align newly loaded subtitles to the audio once (one viewer computes it, see server/subtitleAutoSync.ts) */
   autoSyncSubtitles: boolean;
