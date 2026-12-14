@@ -10,16 +10,25 @@ import {
   test,
 } from "./helpers.ts";
 
-async function setSkipIntro(page: Page, chip: string) {
+/** Turns Skip intro on with a fallback chip ("1:30"), or off (null) */
+async function setSkipIntro(page: Page, chip: string | null) {
   await page.getByRole("button", { name: "More options" }).click();
   await page.getByRole("menuitem", { name: "Room settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Room settings" });
-  await dialog.getByText(chip, { exact: true }).click();
+  const toggle = dialog.getByRole("switch", {
+    name: /Skip intros automatically/,
+  });
+  if ((await toggle.isChecked()) !== (chip !== null)) {
+    await toggle.click({ force: true });
+  }
+  if (chip) {
+    await dialog.getByText(chip, { exact: true }).click();
+  }
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 }
 
-test("skip intro starts long videos at 1:30 for everyone, Watch from start, short videos and Off", async ({
+test("skip intro's fallback starts long videos at 1:30 for everyone, Watch from start, short videos and off", async ({
   join,
   baseURL,
 }) => {
@@ -29,7 +38,9 @@ test("skip intro starts long videos at 1:30 for everyone, Watch from start, shor
 
   await setSkipIntro(a.page, "1:30");
   await expect(
-    b.page.getByText(/set skip intro to 1:30/i).first(),
+    b.page
+      .getByText(/set videos without intro timestamps to start at 1:30/i)
+      .first(),
   ).toBeVisible();
 
   // A long video starts at ~1:30 for both, with the notice
@@ -80,9 +91,9 @@ test("skip intro starts long videos at 1:30 for everyone, Watch from start, shor
   }
 
   // Off: a long video starts at 0
-  await setSkipIntro(a.page, "Off");
+  await setSkipIntro(a.page, null);
   await expect(
-    b.page.getByText(/turned off skip intro/i).first(),
+    b.page.getByText(/turned off skipping intros automatically/i).first(),
   ).toBeVisible();
   await playUrl(a.page, `${LONG}?off`);
   for (const v of [a, b]) {
