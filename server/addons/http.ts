@@ -50,13 +50,19 @@ export function routeFetch(
 export async function fetchJson(
   fetchFn: FetchFn,
   url: string,
-  opts: { label: string; timeoutMs: number; maxBytes?: number },
+  opts: {
+    label: string;
+    timeoutMs: number;
+    maxBytes?: number;
+    /** The Accept header (default application/json; Kitsu's JSON:API answers 406 to that) */
+    accept?: string;
+  },
 ): Promise<unknown> {
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
   let resp: Response;
   try {
     resp = await fetchFn(url, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: opts.accept ?? "application/json" },
       signal: AbortSignal.timeout(opts.timeoutMs),
     });
   } catch (e) {

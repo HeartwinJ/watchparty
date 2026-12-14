@@ -157,7 +157,7 @@ describe("parseTheIntroDb", () => {
 });
 
 describe("parseAniSkip", () => {
-  it("maps op/ed/recap and the mixed kinds", () => {
+  it("maps op/ed/recap and the mixed kinds to one candidate list per kind, plain ones first", () => {
     expect(
       parseAniSkip({
         found: true,
@@ -167,6 +167,11 @@ describe("parseAniSkip", () => {
             skipType: "ed",
             skipId: "b",
             episodeLength: 1480.155,
+          },
+          {
+            interval: { startTime: 200, endTime: 290 },
+            skipType: "mixed-op",
+            skipId: "d",
           },
           {
             interval: { startTime: 57.397, endTime: 145.737 },
@@ -179,21 +184,28 @@ describe("parseAniSkip", () => {
             skipType: "recap",
             skipId: "c",
           },
-          {
-            interval: { startTime: 200, endTime: 290 },
-            skipType: "mixed-op",
-            skipId: "d",
-          },
           { interval: { startTime: 1, endTime: 9 }, skipType: "nope" },
           { skipType: "op" },
           null,
         ],
       }),
     ).toEqual([
+      {
+        id: "aniskip:credits",
+        kind: "credits",
+        start: 1357.923,
+        end: 1480,
+        length: 1480.155,
+      },
+      {
+        id: "aniskip:intro",
+        kind: "intro",
+        start: 57.397,
+        end: 145.737,
+        length: 1491.506,
+      },
       { id: "aniskip:recap", kind: "recap", start: 0, end: 20 },
-      { id: "aniskip:intro", kind: "intro", start: 57.397, end: 145.737 },
-      { id: "aniskip:intro:2", kind: "intro", start: 200, end: 290 },
-      { id: "aniskip:credits", kind: "credits", start: 1357.923, end: 1480 },
+      { id: "aniskip:intro", kind: "intro", start: 200, end: 290 },
     ]);
   });
 
@@ -209,6 +221,36 @@ describe("parseAniSkip", () => {
         ],
       }),
     ).toEqual([]);
+  });
+
+  it("drops credits that start in the first half of their release", () => {
+    expect(
+      parseAniSkip({
+        found: true,
+        results: [
+          {
+            interval: { startTime: 24.41, endTime: 114.41 },
+            skipType: "mixed-ed",
+            episodeLength: 1464.4,
+          },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      resolveEpisodeSegments(
+        [{ id: "c", kind: "credits", start: 300, end: 400 }],
+        1400,
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps at most 10 candidates per kind", () => {
+    const results = Array.from({ length: 15 }, (_, i) => ({
+      interval: { startTime: i, endTime: i + 60 },
+      skipType: "op",
+      episodeLength: 1400 + i,
+    }));
+    expect(parseAniSkip({ found: true, results })).toHaveLength(10);
   });
 });
 
@@ -267,6 +309,52 @@ describe("resolveEpisodeSegments", () => {
   });
 });
 
+describe("resolveEpisodeSegments with candidates (AniSkip)", () => {
+  // Attack on Titan ep 1, as AniSkip answers it: two releases' openings
+  const raw = parseAniSkip({
+    found: true,
+    results: [
+      {
+        interval: { startTime: 47.365, endTime: 137.365 },
+        skipType: "op",
+        episodeLength: 1540.061,
+      },
+      {
+        interval: { startTime: 75, endTime: 165 },
+        skipType: "op",
+        episodeLength: 1420,
+      },
+      {
+        interval: { startTime: 70, endTime: 130 },
+        skipType: "mixed-op",
+        episodeLength: 1425,
+      },
+    ],
+  });
+  it("one segment per kind: the first while the duration is unknown, then the closest release length", () => {
+    expect(resolveEpisodeSegments(raw, null)).toEqual([
+      { id: "aniskip:intro", kind: "intro", start: 47.365, end: 137.365 },
+    ]);
+    expect(resolveEpisodeSegments(raw, 1421)).toEqual([
+      { id: "aniskip:intro", kind: "intro", start: 75, end: 165 },
+    ]);
+    expect(resolveEpisodeSegments(raw, 1426)).toEqual([
+      { id: "aniskip:intro", kind: "intro", start: 70, end: 130 },
+    ]);
+  });
+
+  it("the tracker re-picks when the duration arrives", () => {
+    const t = new EpisodeSegmentTracker();
+    t.reset("v");
+    t.arrive("v", { segments: raw, noIntro: false });
+    expect(t.snapshot()?.segments[0].start).toBe(47.365);
+    expect(t.setDuration("v", 1421)).toBe(true);
+    expect(t.snapshot()?.segments[0].start).toBe(75);
+    // Same length again: nothing changes
+    expect(t.setDuration("v", 1421.4)).toBe(false);
+  });
+});
+
 describe("segmentsRoute", () => {
   it("routes IMDb ids (episodes and movies) and Kitsu ids", () => {
     expect(segmentsRoute("tt0903747:1:2")).toEqual({
@@ -302,9 +390,13 @@ describe("segmentsRoute", () => {
 
 function fakeFetch(routes: Record<string, unknown>) {
   const calls: string[] = [];
-  const fn = vi.fn(async (input: string | URL) => {
+  const accepts: string[] = [];
+  const fn = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
+    accepts.push(
+      String((init?.headers as Record<string, string> | undefined)?.Accept),
+    );
     for (const [prefix, answer] of Object.entries(routes)) {
       if (url.startsWith(prefix)) {
         if (answer instanceof Error) {
@@ -318,7 +410,7 @@ function fakeFetch(routes: Record<string, unknown>) {
     }
     return new Response("{}", { status: 404 });
   });
-  return { fn, calls };
+  return { fn, calls, accepts };
 }
 
 const IDB = "https://introdb.example.com";
@@ -441,7 +533,7 @@ describe("createEpisodeSegments", () => {
 
   it("maps Kitsu to MyAnimeList (cached 7 days) and asks AniSkip", async () => {
     let now = 0;
-    const { svc, calls } = service(
+    const { svc, calls, accepts } = service(
       {
         [`${KITSU}/anime/1/mappings`]: {
           data: [
@@ -470,6 +562,11 @@ describe("createEpisodeSegments", () => {
       segments: [{ id: "aniskip:intro", kind: "intro", start: 57, end: 145 }],
       noIntro: false,
     });
+    // Kitsu's JSON:API answers 406 to a plain application/json Accept
+    expect(accepts.slice(0, 2)).toEqual([
+      "application/vnd.api+json",
+      "application/json",
+    ]);
     expect(calls).toEqual([
       `${KITSU}/anime/1/mappings?filter%5BexternalSite%5D=myanimelist%2Fanime`,
       `${ANI}/v2/skip-times/1/3?types%5B%5D=op&types%5B%5D=ed&types%5B%5D=mixed-op&types%5B%5D=mixed-ed&types%5B%5D=recap&episodeLength=0`,

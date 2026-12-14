@@ -194,7 +194,7 @@ function setTimestamp(room: Room, socket: Socket, data: unknown) {
 }
 
 /** Forgets the current video's skip and hides everyone's "Skipped intro" notice */
-function endIntroSkip(room: Room) {
+export function endIntroSkip(room: Room) {
   if (room.introSkip.clear()) {
     room.io.of(room.roomId).emit("REC:introSkip", null);
   }

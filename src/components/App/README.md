@@ -319,8 +319,10 @@ url, time, duration})` every 5 s while this player is within `state.roomSettings
   or video change) makes `onVideoEnded` ignore the "ended" of a start past the end, and so does a player that's no
   longer near its end (an "ended" queued before the join seek moved it back).
 
-- Episode timestamps that arrive later (an intro, or a confirmed "no intro") undo a still-fresh fixed skip the same way
-  (`REC:introSkip null`, `REC:seek 0`), so the real intro takes over; see Episode segments.
+- Episode timestamps that arrive later (an intro, or a confirmed "no intro") replace a still-fresh fixed skip: an intro
+  at the very start is skipped straight away (`REC:introSkip null`, `REC:seek <intro end>`, `REC:episodeSkip`),
+  otherwise the room goes back to 0 the same way (`REC:introSkip null`, `REC:seek 0`) and the real intro is skipped
+  when players reach it; see Episode segments.
 
 ## Episode segments (intro, recap, credits)
 

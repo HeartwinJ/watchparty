@@ -43,13 +43,16 @@ const MAX_BYTES = 512 * 1024;
 
 /**
  * A segment as a provider describes it: `end` null = it runs to the end of the video (credits), resolved once the
- * duration is known (resolveEpisodeSegments).
+ * duration is known (resolveEpisodeSegments). Several raw segments may share an `id`: candidates for the same segment
+ * timed on different releases (AniSkip), each with the `length` (seconds) of the release it was timed on, best first;
+ * resolveEpisodeSegments keeps one.
  */
 export interface RawEpisodeSegment {
   id: string;
   kind: EpisodeSegmentKind;
   start: number;
   end: number | null;
+  length?: number;
 }
 
 /** What a lookup found: the segments, and whether the source confirmed there's no intro (IntroDB's `no_intro`) */
@@ -190,7 +193,15 @@ const ANISKIP_KINDS: Record<string, EpisodeSegmentKind> = {
   recap: "recap",
 };
 
-/** AniSkip's /v2/skip-times answer: {found, results: [{interval: {startTime, endTime}, skipType}]} */
+/** Candidates kept per kind from one AniSkip answer */
+const MAX_ANISKIP_CANDIDATES = 10;
+
+/**
+ * AniSkip's /v2/skip-times answer: {found, results: [{interval: {startTime, endTime}, skipType, episodeLength}]}.
+ * Asked without an episode length, it answers every submission, timed on different releases (and "mixed" ones that
+ * overlap the episode): they become candidates for one segment per kind ("aniskip:intro"), plain ones before mixed
+ * ones, otherwise in AniSkip's order; resolveEpisodeSegments picks the one whose release length matches the video.
+ */
 export function parseAniSkip(raw: unknown): RawEpisodeSegment[] {
   const data = (raw && typeof raw === "object" ? raw : {}) as Record<
     string,
@@ -199,7 +210,7 @@ export function parseAniSkip(raw: unknown): RawEpisodeSegment[] {
   if (data.found !== true || !Array.isArray(data.results)) {
     return [];
   }
-  const list: Omit<RawEpisodeSegment, "id">[] = [];
+  const list: (RawEpisodeSegment & { mixed: boolean })[] = [];
   for (const v of data.results.slice(0, 20)) {
     if (!v || typeof v !== "object") {
       continue;
@@ -214,14 +225,69 @@ export function parseAniSkip(raw: unknown): RawEpisodeSegment[] {
       continue;
     }
     const s = rawSegment("", kind, interval.startTime, interval.endTime);
-    if (s && s.end !== null) {
-      list.push(s);
+    const length = isTime(r.episodeLength) ? r.episodeLength : undefined;
+    if (s && s.end !== null && !(length && creditsTooEarly(s, length))) {
+      list.push({
+        ...s,
+        id: `aniskip:${kind}`,
+        ...(length ? { length } : {}),
+        mixed: (r.skipType as string).startsWith("mixed-"),
+      });
     }
   }
-  return withIds(
-    "aniskip",
-    list.sort((a, b) => a.start - b.start),
-  );
+  // Stable: AniSkip's order within plain and within mixed
+  list.sort((a, b) => Number(a.mixed) - Number(b.mixed));
+  const out: RawEpisodeSegment[] = [];
+  for (const c of list) {
+    const seg: RawEpisodeSegment = {
+      id: c.id,
+      kind: c.kind,
+      start: c.start,
+      end: c.end,
+      ...(c.length ? { length: c.length } : {}),
+    };
+    if (
+      out.filter((o) => o.kind === seg.kind).length < MAX_ANISKIP_CANDIDATES
+    ) {
+      out.push(seg);
+    }
+  }
+  return out;
+}
+
+/** Credits that start in the first half of the video are mislabelled (AniSkip has such "mixed-ed" submissions) */
+function creditsTooEarly(
+  s: { kind: EpisodeSegmentKind; start: number },
+  length: number,
+) {
+  return s.kind === "credits" && s.start < length / 2;
+}
+
+/**
+ * One raw segment per id: the only one, or among candidates the one whose release length is closest to `duration`
+ * (the first when the duration or the lengths are unknown).
+ */
+function pickCandidates(
+  raw: readonly RawEpisodeSegment[],
+  duration: number | null,
+): RawEpisodeSegment[] {
+  const byId = new Map<string, RawEpisodeSegment>();
+  for (const s of raw) {
+    const best = byId.get(s.id);
+    if (!best) {
+      byId.set(s.id, s);
+      continue;
+    }
+    if (duration === null || s.length === undefined) {
+      continue;
+    }
+    const off = (c: RawEpisodeSegment) =>
+      c.length === undefined ? Infinity : Math.abs(c.length - duration);
+    if (off(s) < off(best)) {
+      byId.set(s.id, s);
+    }
+  }
+  return [...byId.values()];
 }
 
 /** Kitsu's /anime/<id>/mappings answer: the MyAnimeList anime id, or null when there's no mapping */
@@ -255,7 +321,10 @@ export function resolveEpisodeSegments(
   const known =
     typeof duration === "number" && Number.isFinite(duration) && duration > 0;
   const out: EpisodeSegment[] = [];
-  for (const s of raw) {
+  for (const s of pickCandidates(
+    raw.filter((r) => !(known && creditsTooEarly(r, duration))),
+    known ? duration : null,
+  )) {
     let end = s.end ?? (known ? duration : null);
     if (end === null) {
       continue;
@@ -340,11 +409,12 @@ export function createEpisodeSegments(opts: {
     now: opts.now,
   });
   const base = (p: ProviderOpts) => p.baseUrl.replace(/\/+$/, "");
-  const get = (p: ProviderOpts, path: string, label: string) =>
+  const get = (p: ProviderOpts, path: string, label: string, accept?: string) =>
     fetchJson(p.fetchFn, base(p) + path, {
       label,
       timeoutMs: TIMEOUT_MS,
       maxBytes: MAX_BYTES,
+      accept,
     });
   /** 404 means "nothing for this video" (TheIntroDB, AniSkip) */
   const orNotFound = async (p: Promise<unknown>): Promise<unknown> => {
@@ -439,6 +509,8 @@ export function createEpisodeSegments(opts: {
               kitsu,
               `/anime/${route.kitsuId}/mappings?filter%5BexternalSite%5D=myanimelist%2Fanime`,
               "kitsu",
+              // Kitsu's JSON:API refuses a plain application/json Accept (406)
+              "application/vnd.api+json",
             ),
           ),
         ),
@@ -547,7 +619,10 @@ export class EpisodeSegmentTracker extends SegmentSkipTracker<EpisodeSegment> {
     return this.segments.some((s) => s.kind === "intro");
   }
 
-  /** A CMD:duration for `video`: true when it changed the segments (an open end got resolved or moved) */
+  /**
+   * A CMD:duration for `video`: true when it changed the segments (an open end got resolved or moved, or another
+   * candidate fits the video's length better)
+   */
   setDuration(video: string | null, raw: unknown): boolean {
     if (
       video !== this.video ||
@@ -559,7 +634,8 @@ export class EpisodeSegmentTracker extends SegmentSkipTracker<EpisodeSegment> {
       return false;
     }
     this.duration = raw;
-    if (!this.raw.some((s) => s.end === null)) {
+    // Open ends get resolved; candidates (AniSkip) get picked by release length
+    if (!this.raw.some((s) => s.end === null || s.length !== undefined)) {
       return false;
     }
     const before = JSON.stringify(this.segments);

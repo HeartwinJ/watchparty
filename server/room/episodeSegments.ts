@@ -3,7 +3,7 @@
 import type { Socket } from "socket.io";
 import { Room } from "../room.ts";
 import { parseEpisodeSkipCommand } from "../episodeSegments.ts";
-import { seekVideo, undoIntroSkip } from "./playback.ts";
+import { endIntroSkip, seekVideo, undoIntroSkip } from "./playback.ts";
 import type { SocketHandlers } from "./types.ts";
 
 export function registerEpisodeSegmentHandlers(
@@ -17,11 +17,15 @@ export function registerEpisodeSegmentHandlers(
   });
 }
 
+/** An intro starting this close to 0 (seconds) replaces a still-fresh fixed skip directly, without going back to 0 */
+const INTRO_AT_START_SEC = 3;
+
 /**
  * Looks up the current video's segments (catalog videos only, i.e. with VideoMeta) and sends them to everyone,
  * unless the room has moved on to another video (or other metadata) meanwhile. Safe to call again: a lookup runs once
- * per video. Timestamps with an intro (or IntroDB's confirmed "no intro") undo a still-fresh fixed skip, so the real
- * intro data takes over.
+ * per video. Timestamps with an intro (or IntroDB's confirmed "no intro") replace a still-fresh fixed skip: an intro
+ * at the very start is skipped straight away (the room goes from the fixed point to its end), otherwise the room goes
+ * back to 0 and the real intro is skipped when players reach it.
  */
 export function loadEpisodeSegments(room: Room) {
   const service = Room.episodeSegments;
@@ -49,7 +53,25 @@ export function loadEpisodeSegments(room: Room) {
         (room.episodes.hasIntro || room.episodes.noIntro) &&
         room.introSkip.timestampsArrived(video, room.videoTS)
       ) {
-        undoIntroSkip(room);
+        const atStart = snapshot?.segments.find(
+          (s) => s.kind === "intro" && s.start <= INTRO_AT_START_SEC,
+        );
+        const seg =
+          atStart && room.roomSettings.skipIntro
+            ? room.episodes.skipIf(atStart.id, () => true)
+            : null;
+        if (seg) {
+          endIntroSkip(room);
+          room.history.setIntroSkip(video, 0);
+          skipTo(room, seg, false);
+          room.history.save(room.historySnapshot());
+          if (!room.paused) {
+            // A fixed start past the end of the video may have left players paused at its end
+            room.io.of(room.roomId).emit("REC:play", room.video);
+          }
+        } else {
+          undoIntroSkip(room);
+        }
       }
     },
     (e) => {
@@ -103,6 +125,20 @@ function episodeSkip(room: Room, socket: Socket, raw: unknown) {
   if (!seg) {
     return;
   }
+  skipTo(room, seg, cmd.manual);
+  if (cmd.manual) {
+    room.addChatMessage(socket, {
+      id: socket.clientId,
+      cmd: "episodeSkip",
+      msg: seg.kind,
+    });
+  }
+  room.history.save(room.historySnapshot());
+}
+
+/** Skips everyone to the end of `seg` like a seek without a chat line, and shows the "Skipped intro" notice */
+function skipTo(room: Room, seg: EpisodeSegment, manual: boolean) {
+  const ns = room.io.of(room.roomId);
   room.introSkip.interact();
   room.videoTS = seg.end;
   room.nextEpisode.seek(seg.end);
@@ -115,15 +151,7 @@ function episodeSkip(room: Room, socket: Socket, raw: unknown) {
     kind: seg.kind,
     start: seg.start,
     end: seg.end,
-    manual: cmd.manual,
+    manual,
   };
   ns.emit("REC:episodeSkip", info);
-  if (cmd.manual) {
-    room.addChatMessage(socket, {
-      id: socket.clientId,
-      cmd: "episodeSkip",
-      msg: seg.kind,
-    });
-  }
-  room.history.save(room.historySnapshot());
 }

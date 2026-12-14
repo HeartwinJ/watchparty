@@ -325,6 +325,34 @@ describe("Room episode segments", () => {
     expect(t.room.videoTS).toBe(0);
   });
 
+  it("an intro at the very start replaces a fresh fixed skip directly, with the notice", async () => {
+    const t = await setup(
+      service(async () => ({
+        segments: [{ id: "introdb:intro", kind: "intro", start: 0, end: 31 }],
+        noIntro: false,
+      })),
+    );
+    cleanups.push(t.close);
+    const a = await t.join();
+    t.room.roomSettings = {
+      ...t.room.roomSettings,
+      skipIntro: true,
+      skipIntroFallback: 90,
+    };
+    const intro = record<IntroSkipInfo | null>(a, "REC:introSkip");
+    const seeks = record<number>(a, "REC:seek");
+    const skips = record<EpisodeSkipInfo | null>(a, "REC:episodeSkip");
+    await hostEpisode(a);
+    await settle();
+    expect(intro).toEqual([{ seconds: 90 }, null]);
+    // Straight from 1:30 to the intro's end, never back to 0
+    expect(seeks).toEqual([31]);
+    expect(t.room.videoTS).toBe(31);
+    expect(skips).toEqual([
+      { id: "introdb:intro", kind: "intro", start: 0, end: 31, manual: false },
+    ]);
+  });
+
   it("IntroDB's confirmed no-intro undoes it too, but not once someone played", async () => {
     const t = await setup(
       service(async (id) =>
