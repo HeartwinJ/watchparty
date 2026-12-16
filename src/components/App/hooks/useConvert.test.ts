@@ -26,7 +26,10 @@ class FakeTranscoder {
     }
   }
 }
-vi.mock("../../../utils/clientTranscode", () => ({
+vi.mock("../../../utils/clientTranscode", async (importActual) => ({
+  describeAudioTracks: (
+    await importActual<typeof import("../../../utils/clientTranscode")>()
+  ).describeAudioTracks,
   ClientTranscoder: FakeTranscoder,
   probeMedia: (url: string) => probeMedia(url),
 }));
@@ -42,7 +45,7 @@ vi.mock("../audioBoost", async (importActual) => ({
   stuttersOnLacedAudio: () => firefox(),
 }));
 
-const { useConvert, getConvertStatus, REPACK_REASON } =
+const { useConvert, getConvertStatus, REPACK_REASON, SWITCH_TRACK_REASON } =
   await import("./useConvert");
 const { useStore } = await import("./useStore");
 const { createInitialRoomState, AUTO_CONVERT_KEY } =
@@ -524,6 +527,105 @@ describe("remembering the audio language for the next episode", () => {
     act(() => t.opts.onAudioTracks([{ id: 1, languageCode: "chi" }], 1));
     await act(() => h.c().setAudioTrack(1));
     expect(window.localStorage.getItem("wp-audio-lang")).toBeNull();
+  });
+});
+
+describe("switching audio tracks while playing directly", () => {
+  const track = (id: number, language: string, d = false) => ({
+    id,
+    codec: "aac",
+    language,
+    name: null,
+    channels: 2,
+    default: d,
+    original: false,
+    commentary: false,
+    ...ALL,
+  });
+  const engHin = (p: Record<string, unknown> = {}) =>
+    probe({ audio: [track(2, "eng", true), track(3, "hin")], ...p });
+  const show: VideoMeta = {
+    source: "aiostreams",
+    type: "series",
+    id: "tt7:1:1",
+    imdbId: "tt7",
+    season: 1,
+    episode: 1,
+    title: "Show",
+    episodeTitle: null,
+    poster: null,
+    bingeGroup: null,
+  };
+
+  it("lists the file's tracks and converts on the picked one", async () => {
+    probeMedia.mockResolvedValue(engHin());
+    const h = setup();
+    act(() => h.result.current.store.set({ videoMeta: show }));
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(h.get().playback).toEqual({ mode: "direct" });
+    expect(h.get().audioTracks?.map((t) => [t.id, t.label])).toEqual([
+      [2, "English · AAC Stereo"],
+      [3, "Hindi · AAC Stereo"],
+    ]);
+    expect(h.get().audioTrackId).toBe(2);
+
+    // The one already playing changes nothing
+    await act(() => h.c().setAudioTrack(2));
+    expect(transcoders).toHaveLength(0);
+
+    video.currentTime = 42;
+    await act(() => h.c().setAudioTrack(3));
+    expect(h.get().playback).toEqual({
+      mode: "convert",
+      heavy: false,
+      reason: SWITCH_TRACK_REASON,
+    });
+    expect(h.onConvertStart).toHaveBeenCalledWith(SWITCH_TRACK_REASON, false);
+    expect(transcoders[0].opts).toMatchObject({
+      source: SRC,
+      startTime: 42,
+      audioTrackId: 3,
+    });
+    expect(h.playVideo).toHaveBeenCalled();
+    // Remembered for the show's next episode
+    expect(JSON.parse(window.localStorage.getItem("wp-audio-lang")!)).toEqual({
+      tt7: { lang: "hin", at: expect.any(Number) },
+    });
+    // Further picks go to the converter
+    await act(() => h.c().setAudioTrack(2));
+    expect(transcoders).toHaveLength(1);
+    expect(transcoders[0].selectAudioTrack).toHaveBeenCalledWith(2);
+  });
+
+  it("stays paused when the room is paused", async () => {
+    probeMedia.mockResolvedValue(engHin());
+    const h = setup();
+    act(() => h.result.current.store.set({ roomPaused: true }));
+    await act(() => h.c().playUrl(SRC, 0));
+    await act(() => h.c().setAudioTrack(3));
+    expect(transcoders).toHaveLength(1);
+    expect(h.playVideo).not.toHaveBeenCalled();
+  });
+
+  it("lists nothing when there's nothing to switch to", async () => {
+    probeMedia.mockResolvedValue(engHin({ transcodeSupported: false }));
+    const h = setup();
+    await act(() => h.c().playUrl(SRC, 0));
+    expect(h.get().playback).toEqual({ mode: "direct" });
+    expect(h.get().audioTracks).toBeUndefined();
+  });
+
+  it("ignores a pick from a link that's no longer playing", async () => {
+    probeMedia.mockResolvedValue(engHin());
+    const h = setup();
+    await act(() => h.c().playUrl(SRC, 0));
+    const { audioTracks } = h.get();
+    act(() => h.c().stopConvert());
+    act(() =>
+      h.result.current.store.set({ audioTracks, playback: { mode: "direct" } }),
+    );
+    await act(() => h.c().setAudioTrack(3));
+    expect(transcoders).toHaveLength(0);
   });
 });
 

@@ -3,7 +3,7 @@ import type { Room } from "../hooks/useRoom";
 import { AudioBoostSection } from "./AudioBoostSection";
 import styles from "./Player.module.css";
 
-/** Whether the Audio menu has anything to offer: several audio tracks (converter), or the volume boost (not YouTube) */
+/** Whether the Audio menu has anything to offer: several audio tracks, or the volume boost (not YouTube) */
 export function hasAudioMenu(room: Room) {
   return (
     !room.player.usingYoutube() || (room.state.audioTracks?.length ?? 0) > 1
@@ -11,7 +11,7 @@ export function hasAudioMenu(room: Room) {
 }
 
 /**
- * The Audio menu (headphones button in the control bar): the audio track when the converter found several, then
+ * The Audio menu (headphones button in the control bar): the audio track when the file has several (from the converter, or switchable ones while playing directly), then
  * volume boost / Night mode for this device.
  */
 export function AudioMenu({ room }: { room: Room }) {
