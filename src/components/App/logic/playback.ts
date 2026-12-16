@@ -213,6 +213,27 @@ export function chooseAudioTrack(
 const nativeDefaultTrack = (tracks: ProbedAudioTrack[]) =>
   tracks.find((t) => t.default) ?? tracks[0];
 
+/**
+ * The audio tracks a viewer can pick while a file plays directly (`playingId` is the track the browser plays): that
+ * one, plus every track the converter could play here with the video (picking one switches to conversion). Empty
+ * when there's nothing to switch to.
+ */
+export function switchableAudioTracks(
+  probe: ProbeResult,
+  playingId: number | undefined,
+): ProbedAudioTrack[] {
+  const { video, audio } = probe;
+  const videoConvertible =
+    !video || video.copy || (video.decode && probe.encodeVideo);
+  const canSwitch = probe.transcodeSupported && videoConvertible;
+  const tracks = audio.filter(
+    (t) =>
+      t.id === playingId ||
+      (canSwitch && (t.copy || (t.decode && probe.encodeAudio))),
+  );
+  return tracks.length > 1 ? tracks : [];
+}
+
 export function decidePlayback(
   probe: ProbeResult,
   opts: {

@@ -7,6 +7,7 @@ import {
   normalizeLanguage,
   originalLanguage,
   sameLanguage,
+  switchableAudioTracks,
   videoCodecName,
   type ProbeResult,
   type ProbedAudioTrack,
@@ -372,5 +373,58 @@ describe("the viewer's picked language", () => {
     expect(decidePlayback(probe({ audio: [rus, chi] }), on).mode).toBe(
       "direct",
     );
+  });
+});
+
+describe("switchableAudioTracks", () => {
+  const eng = aac({ default: true });
+  const hin = aac({ language: "hin" });
+  const ids = (p: ProbeResult) =>
+    switchableAudioTracks(p, eng.id).map((t) => t.id);
+
+  it("lists the playing track and every track the converter can play", () => {
+    const dolby = ac3({ language: "tam" });
+    const lossless = dts({ language: "tel" });
+    expect(ids(probe({ audio: [eng, hin, dolby, lossless] }))).toEqual([
+      eng.id,
+      hin.id,
+      dolby.id,
+    ]);
+    // AC-3 needs an audio encoder when it can't be copied
+    expect(
+      ids(probe({ audio: [eng, hin, dolby], encodeAudio: false })),
+    ).toEqual([eng.id, hin.id]);
+  });
+
+  it("is empty with nothing to switch to", () => {
+    expect(ids(probe({ audio: [eng] }))).toEqual([]);
+    expect(ids(probe({ audio: [eng, dts()] }))).toEqual([]);
+    // No converter, or video it can't carry
+    expect(
+      ids(probe({ audio: [eng, hin], transcodeSupported: false })),
+    ).toEqual([]);
+    expect(
+      ids(
+        probe({
+          audio: [eng, hin],
+          video: video("hevc", { native: true, copy: false, decode: false }),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("allows re-encoded video and files without video", () => {
+    expect(
+      ids(
+        probe({
+          audio: [eng, hin],
+          video: video("hevc", { copy: false, decode: true }),
+        }),
+      ),
+    ).toEqual([eng.id, hin.id]);
+    expect(ids(probe({ audio: [eng, hin], video: null }))).toEqual([
+      eng.id,
+      hin.id,
+    ]);
   });
 });

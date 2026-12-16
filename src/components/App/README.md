@@ -280,6 +280,13 @@ videoMeta} | {kind: "title", title}, {mode}?)` ("Pick another", Watch later), `p
   `REC:videoMeta` has arrived) and passes it to `decidePlayback` as `preferLanguage`: a usable track in that language
   beats the original language, and a file whose default track is another language is converted to switch (codes are
   compared with `sameLanguage`, so `chi`/`zho` match). File shares aren't remembered.
+  **Switching tracks while playing directly**: a `<video>` in Chromium/Firefox only plays a file's default audio track
+  (no `audioTracks` API), so after a probe that decides **direct**, `switchableAudioTracks(probe, playingId)`
+  (`logic/playback.ts`, pure) lists the playing track plus every track the converter could play with this video, and
+  `useConvert` puts them in `state.audioTracks` (none when there's nothing to switch to, or when the probe failed).
+  Picking another one in the Audio menu (`setAudioTrack`) restarts the link through the converter on that track from
+  the current time (`SWITCH_TRACK_REASON`, toast via `onConvertStart`; it resumes unless the room is paused) and
+  remembers the language like a pick while converting.
   If the probe can't read the URL (no CORS, timeout) it plays directly. A decode error during direct play falls back
   to conversion when possible. With the setting off it plays directly and only reports failures.
 - `state.playback` is the decision; `room.convert.status` (`getConvertStatus`) is `{label: "Converting · 34%
@@ -509,7 +516,8 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   Several viewers may send the same `CMD:subtitle`; `onSubtitle` only re-selects an already loaded room track for the
   same URL, and `HTML.loadSubtitles` drops a download that a newer load or `clearState` overtook.
 - **Audio menu** (headphones button, `player/AudioMenu.tsx`; hidden for YouTube unless there are several audio
-  tracks): the converter's audio tracks, then volume boost / Night mode. The button shows pressed while the boost is on.
+  tracks): the file's audio tracks (the converter's, or while playing directly the switchable ones), then volume boost
+  / Night mode. The button shows pressed while the boost is on.
 - **Volume boost / Night mode** (`audioBoost.ts`, `player/AudioBoostSection.tsx` in the Audio menu, non-YouTube): per
   device (`state.audioBoost {level: 1|1.5|2|3, night}`, `localStorage` `wp-volume-boost`/`wp-night-mode`), set with
   `player.setAudioBoost(patch)`. `HTML.boost` (`AudioBoost`) routes the `<video>` through Web Audio: source → night

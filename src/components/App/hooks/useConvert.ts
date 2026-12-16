@@ -1,5 +1,9 @@
 import { useMemo, useRef } from "react";
-import { ClientTranscoder, probeMedia } from "../../../utils/clientTranscode";
+import {
+  ClientTranscoder,
+  describeAudioTracks,
+  probeMedia,
+} from "../../../utils/clientTranscode";
 import {
   AUTO_CONVERT_KEY,
   type PlaybackState,
@@ -8,6 +12,7 @@ import {
 } from "../roomState";
 import {
   decidePlayback,
+  switchableAudioTracks,
   type PlaybackDecision,
   type ProbeResult,
 } from "../logic/playback";
@@ -57,10 +62,17 @@ export function getConvertStatus(
   };
 }
 
+/** Why a directly playing file switches to the converter: the viewer picked another audio track in the Audio menu */
+export const SWITCH_TRACK_REASON = "playing the audio track you picked";
+
 /** Why a file plays through the converter only because of Volume boost / Night mode (see needsRepack) */
 export const REPACK_REASON =
   "Volume boost needs this file's audio re-packed in this browser";
 const LACING_TIMEOUT_MS = 8000;
+
+type AudioTrackCodec = Parameters<
+  typeof describeAudioTracks
+>[0][number]["codec"];
 
 /**
  * In-browser conversion of media the browser can't play natively (clientTranscode.ts: WebCodecs + mediabunny, both
@@ -81,8 +93,12 @@ export function useConvert(opts: {
   const transcoderRef = useRef<ClientTranscoder | undefined>(undefined);
   // Invalidates an in-flight probe/playback when the media changes
   const playGenRef = useRef(0);
-  // The link playing directly, and the load (playGenRef) it belongs to
-  const directRef = useRef<{ src: string; gen: number } | null>(null);
+  // The link playing directly, the load (playGenRef) it belongs to and, when it was probed, its tracks
+  const directRef = useRef<{
+    src: string;
+    gen: number;
+    probe?: ProbeResult;
+  } | null>(null);
   // This page's last audio track pick, for the next plain link (logic/audioCarry.ts)
   const lastAudioRef = useRef<AudioPref | null>(null);
   const callbacksRef = useRef(opts);
@@ -189,8 +205,9 @@ export function useConvert(opts: {
       time: number,
       gen: number,
       fallback?: () => void,
+      probe?: ProbeResult,
     ) => {
-      directRef.current = { src, gen };
+      directRef.current = { src, gen, probe };
       const video = player.html().getVideoEl();
       const onError = () => {
         const err = video.error;
@@ -274,8 +291,9 @@ export function useConvert(opts: {
       setPlayback({ mode: "probing" });
       let decision: PlaybackDecision;
       let canConvert = false;
+      let probe: ProbeResult;
       try {
-        const probe = await probeMedia(src);
+        probe = await probeMedia(src);
         canConvert = probe.transcodeSupported;
         // Read after the probe: by now REC:videoMeta for this video has arrived (it follows REC:host right away)
         const preferLanguage = preferredAudioLanguage({
@@ -323,6 +341,22 @@ export function useConvert(opts: {
       );
       if (decision.mode === "direct") {
         setPlayback({ mode: "direct", note: decision.note });
+        // The browser plays only the default track; list the others so a pick can switch to the converter
+        const switchable = switchableAudioTracks(probe, decision.audioTrackId);
+        if (switchable.length > 0) {
+          store.set({
+            audioTracks: describeAudioTracks(
+              switchable.map((t) => ({
+                id: t.id,
+                languageCode: t.language,
+                name: t.name,
+                codec: t.codec as AudioTrackCodec,
+                numberOfChannels: t.channels,
+              })),
+            ),
+            audioTrackId: decision.audioTrackId,
+          });
+        }
         // canPlayType can be optimistic; if decoding fails, convert instead
         const fallback = canConvert
           ? () => {
@@ -332,7 +366,7 @@ export function useConvert(opts: {
               convertAndPlay(src, player.html().getVideoEl().currentTime);
             }
           : undefined;
-        await playDirect(src, time, gen, fallback);
+        await playDirect(src, time, gen, fallback, probe);
       } else if (decision.mode === "convert") {
         const { heavy, reason, audioTrackId } = decision;
         setPlayback({ mode: "convert", heavy, reason });
@@ -395,15 +429,48 @@ export function useConvert(opts: {
       }
     };
 
+    /** Plays the directly playing link through the converter instead, on audio track `id`, from where it is */
+    const switchToConvert = (src: string, id: number, probe: ProbeResult) => {
+      const fresh = ++playGenRef.current;
+      const video = player.html().getVideoEl();
+      const heavy = Boolean(probe.video && !probe.video.copy);
+      setPlayback({ mode: "convert", heavy, reason: SWITCH_TRACK_REASON });
+      store.set({ audioTrackId: id });
+      callbacksRef.current.onConvertStart?.(SWITCH_TRACK_REASON, heavy);
+      void convertAndPlay(src, video.currentTime, id).then(async () => {
+        if (playGenRef.current === fresh && !store.get().roomPaused) {
+          await player
+            .html()
+            .playVideo()
+            .catch(() => {});
+        }
+      });
+    };
+
     // Switches the audio track of the file being converted (e.g. another language). Local to this device for links,
     // for a shared file it changes what everyone hears since viewers receive the converted stream. For links, the
     // language is remembered so the show's next episode starts in it (logic/audioCarry.ts).
     const setAudioTrack = async (id: number) => {
       try {
-        await transcoderRef.current?.selectAudioTrack(id);
-        const { audioTracks, videoMeta, playback } = store.get();
+        const { audioTracks, audioTrackId, videoMeta, playback } = store.get();
         const track = audioTracks?.find((t) => t.id === id);
-        if (track && playback?.mode === "convert") {
+        const direct = directRef.current;
+        if (transcoderRef.current) {
+          await transcoderRef.current.selectAudioTrack(id);
+        } else if (
+          track &&
+          id !== audioTrackId &&
+          playback?.mode === "direct" &&
+          direct?.probe &&
+          direct.gen === playGenRef.current
+        ) {
+          // Playing directly: the browser can't switch tracks, so play the file through the converter on this one
+          switchToConvert(direct.src, id, direct.probe);
+        }
+        if (
+          track &&
+          (playback?.mode === "convert" || playback?.mode === "direct")
+        ) {
           const pref = rememberAudioLanguage({
             meta: videoMeta,
             lang: track.languageCode,
