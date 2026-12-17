@@ -19,7 +19,9 @@ import {
   addWatchlistLink,
   addWatchlistTitle,
   listWatchlist,
+  removeWatchlistItem,
 } from "./utils/watchlistStore.ts";
+import { WATCHLIST_LIMITS } from "./watchlist.ts";
 
 const youtube = vi.hoisted(() => ({
   searchYoutube: vi.fn(),
@@ -495,7 +497,69 @@ describe("auth wiring", () => {
       expect(
         (await call("POST", `/watchlist/${film.id}/open`, { cookie })).status,
       ).toBe(401);
+      expect(
+        (
+          await call("POST", "/watchlist", {
+            cookie,
+            body: { item: { type: "movie", catalogId: "tt9", title: "X" } },
+          })
+        ).status,
+      ).toBe(401);
     }
+    // Home's Watch later toggle adds a catalog title (once)
+    const added = await call("POST", "/watchlist", {
+      cookie: sam.cookie,
+      body: { item: { type: "series", catalogId: "tt77", title: "Show" } },
+    });
+    expect(added.status).toBe(200);
+    expect(added.json).toMatchObject({
+      kind: "title",
+      catalogId: "tt77",
+      title: "Show",
+    });
+    const again = await call("POST", "/watchlist", {
+      cookie: sam.cookie,
+      body: { item: { type: "series", catalogId: "tt77", title: "Show" } },
+    });
+    expect(again.json.id).toBe(added.json.id);
+    // A full list says so
+    for (
+      let i = 0;
+      listWatchlist(app.db, "owner").length < WATCHLIST_LIMITS.max;
+      i++
+    ) {
+      addWatchlistTitle(app.db, "owner", {
+        type: "movie",
+        catalogId: `tt5${i}`,
+        title: `T${i}`,
+      });
+    }
+    const full = await call("POST", "/watchlist", {
+      cookie: owner,
+      body: { item: { type: "movie", catalogId: "tt8888", title: "One more" } },
+    });
+    expect(full.status).toBe(409);
+    expect(full.json).toEqual({ error: "watchlist_full" });
+    for (const i of listWatchlist(app.db, "owner").filter((x) =>
+      x.title.startsWith("T"),
+    )) {
+      removeWatchlistItem(app.db, "owner", i.id);
+    }
+    expect(
+      (
+        await call("POST", "/watchlist", {
+          cookie: sam.cookie,
+          body: { item: { catalogId: "nope" } },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call("DELETE", `/watchlist/${added.json.id}`, {
+          cookie: sam.cookie,
+        })
+      ).status,
+    ).toBe(204);
     const list = await call("GET", "/watchlist", { cookie: sam.cookie });
     expect(list.json.map((i: WatchlistItem) => i.title)).toEqual([
       "Film",

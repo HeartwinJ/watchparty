@@ -61,10 +61,10 @@ export function createAddonServices(opts: AddonServiceOptions) {
     cinemetaUrl: opts.cinemetaUrl,
     kitsuUrl: opts.kitsuUrl,
   });
-  // Pick together's popular titles per genre (a few lists per session, cached for hours)
+  // Pick together's popular titles per genre and Home's Explore rows (cached for hours)
   const discover = createDiscover({
     fetchFn: opts.fetchFn,
-    cache: new TtlCache<unknown>({ maxEntries: 200 }),
+    cache: new TtlCache<unknown>({ maxEntries: 600 }),
     timeoutMs: opts.timeoutMs,
     cinemetaUrl: opts.cinemetaUrl,
     kitsuUrl: opts.kitsuUrl,

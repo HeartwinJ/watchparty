@@ -316,6 +316,16 @@ interface AccountRoom {
   notifications: boolean;
   /** When the room plans to watch (null = not scheduled or over) */
   schedule: RoomSchedule | null;
+  /** A readable title of what played last when nothing is playing now (never a URL), else null */
+  lastPlayed: string | null;
+  /** The poster of what's playing, or of what played last */
+  poster: string | null;
+  /** The catalog title of what's playing or played last (Home fetches its background art), null for links */
+  art: { type: "movie" | "series" | "anime"; id: string } | null;
+  /** Display names of the people in it right now, at most 5 (never ghosts) */
+  people: string[];
+  /** The host's username for a room someone else hosts (Home's "Hosted by X"), else null */
+  hostName: string | null;
 }
 
 /**
@@ -667,3 +677,50 @@ type PickCommand =
   | { action: "continue" }
   /** Play a picked queue/history item for the room */
   | { action: "play" };
+
+/** One title in Home's Explore (GET /explore, server/explore.ts) */
+interface ExploreItem {
+  /** Addon id: "tt0111161" or "kitsu:11" */
+  id: string;
+  kind: "movie" | "series" | "anime";
+  /** Anime films are movies */
+  type: "movie" | "series";
+  name: string;
+  year: number | null;
+  poster: string | null;
+  /** 0–10, null when unknown */
+  rating: number | null;
+  genres: string[];
+}
+
+/** A hero carousel pick: with its description and art (the client falls back to /addon/meta for missing art) */
+interface ExploreHeroItem extends ExploreItem {
+  description: string | null;
+  runtime: string | null;
+  background: string | null;
+  logo: string | null;
+}
+
+/** One row of Explore: `items` null until loaded with GET /explore/row/:id */
+interface ExploreRow {
+  id: string;
+  title: string;
+  kind: "movie" | "series" | "anime" | "mixed";
+  items: ExploreItem[] | null;
+  /** The `skip` of the next page, null at the end */
+  next: number | null;
+}
+
+/** GET /explore */
+interface ExploreResponse {
+  hero: ExploreHeroItem[];
+  rows: ExploreRow[];
+  /** Whether the account has any taste data (else the picks are just popular) */
+  personalized: boolean;
+}
+
+/** GET /explore/row/:id?skip= */
+interface ExploreRowPage {
+  items: ExploreItem[];
+  next: number | null;
+}

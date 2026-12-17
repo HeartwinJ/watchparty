@@ -2,6 +2,8 @@
  * Home's Watch later routes, all behind requireAccount (a signed-in account, in res.locals.user): only ever the
  * caller's own list (utils/watchlistStore.ts). Never any URL.
  * - GET /watchlist → WatchlistItem[] (in order)
+ * - POST /watchlist {item: WatchlistTitleInput} → WatchlistItem: Home's Watch later toggle adds a catalog title (200
+ *   with the saved item when it's there already; 400 invalid_params, 409 watchlist_full)
  * - DELETE /watchlist/:id → 204 (404 when it isn't on the caller's list)
  * - POST /watchlist/:id/open [{roomId}] → WatchlistOpenRoom {roomId, open}: a new room hosted by the caller (403
  *   {error:"room_limit", limit} when they host too many), or with `roomId` one of the caller's rooms (they host it, or
@@ -12,13 +14,14 @@
 import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { Account } from "./users.ts";
-import { isWatchlistId, publicItem } from "../watchlist.ts";
+import { isWatchlistId, parseTitleInput, publicItem } from "../watchlist.ts";
 import {
   answerOpenRoom,
   chosenRoomOf,
   type OpenRoomResult,
 } from "./historyRoutes.ts";
 import {
+  addWatchlistTitle,
   getWatchlistItem,
   listWatchlist,
   removeWatchlistItem,
@@ -50,6 +53,24 @@ export function createWatchlistRouter(opts: WatchlistRouterOptions) {
       console.warn("[watchlist] list failed:", e);
       res.status(500).json({ error: "watchlist_unavailable" });
     }
+  });
+
+  router.post("/watchlist", requireAccount, (req, res) => {
+    const input = parseTitleInput(req.body?.item);
+    if (!input) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const userId: string = res.locals.user.id;
+    const { result, item } = addWatchlistTitle(db, userId, input);
+    if (result === "full") {
+      res.status(409).json({ error: "watchlist_full" });
+      return;
+    }
+    const saved =
+      item ??
+      listWatchlist(db, userId).find((i) => i.catalogId === input.catalogId);
+    res.json(publicItem(saved!));
   });
 
   router.delete("/watchlist/:id", requireAccount, (req, res) => {

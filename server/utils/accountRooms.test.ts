@@ -39,6 +39,38 @@ describe("recordAccountRoom", () => {
   });
 });
 
+describe("listMyRooms", () => {
+  it("adds what played last and the host's name of joined rooms", () => {
+    const db = openDatabase(":memory:");
+    insertRoom(db, "/mine", 1, "u1");
+    insertRoom(db, "/theirs", 1, "owner");
+    db.prepare(
+      "INSERT INTO users (id, username, passwordHash, platformOwner, disabled, sessionEpoch, createdAt) VALUES ('owner', 'admin', 'x', 1, 0, 0, 0)",
+    ).run();
+    const addHistory = (roomId: string, title: string, at: number) =>
+      db
+        .prepare(
+          `INSERT INTO history (roomId, itemKey, groupKey, kind, title, poster, meta, url, position, duration, updatedAt)
+           VALUES (?, ?, ?, 'url', ?, NULL, NULL, 'https://cdn.example.com/x.mp4', 30, 100, ?)`,
+        )
+        .run(roomId, title, title, title, at);
+    addHistory("/mine", "Old", 1);
+    addHistory("/mine", "Newest", 2);
+    recordAccountRoom(db, "u1", "/theirs", 5);
+    const lists = listMyRooms(db, "u1", () => undefined);
+    expect(lists.hosted[0]).toMatchObject({
+      roomId: "mine",
+      lastPlayed: "Newest",
+    });
+    expect(lists.joined[0]).toMatchObject({
+      roomId: "theirs",
+      hostName: "admin",
+      lastPlayed: null,
+    });
+    expect(JSON.stringify(lists)).not.toContain("cdn.example.com");
+  });
+});
+
 describe("nowPlayingOf", () => {
   it("names the video without its URL", () => {
     expect(nowPlayingOf("", null)).toBeNull();
@@ -72,6 +104,11 @@ describe("describeAccountRoom", () => {
       passwordEnabled: true,
       schedule: null,
       notifications: false,
+      lastPlayed: null,
+      poster: null,
+      art: null,
+      people: [],
+      hostName: null,
     };
     expect(describeAccountRoom({ ...row, data: null }, undefined)).toEqual(
       expected,
@@ -89,9 +126,10 @@ describe("describeAccountRoom", () => {
       describeAccountRoom(
         { ...row, data: JSON.stringify({ roomSettings: { title: "Old" } }) },
         {
-          roster: [{}, {}],
+          roster: [{ id: "a" }, { id: "b" }],
+          nameMap: { a: "Alex" },
           video: "https://aio.example.com/p/blob",
-          videoMeta: meta,
+          videoMeta: { ...meta, poster: "https://img.example.com/p.jpg" },
           roomSettings: { title: "New" },
           access: { enabled: false },
           schedule: { at: 123_000, note: "Movie night" },
@@ -108,7 +146,49 @@ describe("describeAccountRoom", () => {
       passwordEnabled: false,
       schedule: { at: 123_000, note: "Movie night" },
       notifications: false,
+      lastPlayed: null,
+      poster: "https://img.example.com/p.jpg",
+      art: { type: "series", id: "tt1" },
+      people: ["Alex", "Someone"],
+      hostName: null,
     });
+  });
+
+  it("shows what played last when nothing plays, without URLs", () => {
+    const last = {
+      title: "Spring",
+      poster: "https://img.example.com/s.jpg",
+      meta: JSON.stringify({ ...meta, id: "kitsu:11:5", type: "anime" }),
+    };
+    expect(
+      describeAccountRoom({ ...row, data: "{}" }, undefined, {
+        last,
+        hostName: "sam",
+      }),
+    ).toMatchObject({
+      nowPlaying: null,
+      lastPlayed: "Spring",
+      poster: "https://img.example.com/s.jpg",
+      art: { type: "anime", id: "kitsu:11" },
+      hostName: "sam",
+    });
+    // A link without metadata: a title, no art; an unsafe poster is dropped
+    expect(
+      describeAccountRoom({ ...row, data: "{}" }, undefined, {
+        last: { title: "a.mp4", poster: "javascript:x", meta: "{bad" },
+      }),
+    ).toMatchObject({ lastPlayed: "a.mp4", poster: null, art: null });
+    // Something playing wins over the history
+    expect(
+      describeAccountRoom(
+        {
+          ...row,
+          data: JSON.stringify({ video: "https://cdn.example.com/a.mp4" }),
+        },
+        undefined,
+        { last },
+      ),
+    ).toMatchObject({ nowPlaying: "a.mp4", lastPlayed: null, art: null });
   });
 
   it("reads the schedule from saved data, without an expired one", () => {
@@ -134,6 +214,7 @@ describe("describeAccountRoom", () => {
         { ...row, data: saved },
         {
           roster: [],
+          nameMap: {},
           video: null,
           videoMeta: null,
           roomSettings: { title: "", notifications: false },
