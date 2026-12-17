@@ -344,3 +344,74 @@ describe("GET /rooms/mine", () => {
     expect(Room.onAccountJoin).toBeNull();
   });
 });
+
+describe("GET /explore", () => {
+  it("is for signed-in accounts only, and builds rows from the configured catalogs", async () => {
+    const http = await import("node:http");
+    const catalogs = http.createServer((req, res) => {
+      const movie = /\/catalog\/movie\/top\.json$/.test(req.url ?? "");
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          metas: movie
+            ? [
+                {
+                  id: "tt1",
+                  name: "Heat",
+                  genres: ["Crime"],
+                  background: "https://img.example.com/b.jpg",
+                },
+              ]
+            : [],
+        }),
+      );
+    });
+    await new Promise<void>((r) => catalogs.listen(0, "127.0.0.1", r));
+    const fake = `http://127.0.0.1:${(catalogs.address() as AddressInfo).port}`;
+    try {
+      await start({ CINEMETA_URL: fake + "/c", KITSU_URL: fake + "/k" });
+      const roomId = await createRoom(owner);
+      expect((await call("GET", "/explore", null)).status).toBe(401);
+      const password = ctx!.rooms.get(roomId)!.access.password;
+      const join = await fetch(base + "/rooms" + roomId + "/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const guest = join.headers.getSetCookie()[0].split(";")[0];
+      expect((await call("GET", "/explore", guest)).status).toBe(401);
+      expect((await call("GET", "/explore/row/rated", guest)).status).toBe(401);
+
+      const r = await call("GET", "/explore", owner);
+      expect(r.status).toBe(200);
+      const body = r.json as ExploreResponse;
+      // Empty lists drop their rows; the lazy rows come without items
+      expect(body.rows[0]).toMatchObject({
+        id: "popular:movie",
+        items: [{ id: "tt1", name: "Heat" }],
+      });
+      expect(body.rows.find((row) => row.id === "rated")).toMatchObject({
+        items: null,
+        next: 0,
+      });
+      expect(body.hero.map((h) => h.id)).toEqual(["tt1"]);
+      expect(body.personalized).toBe(false);
+
+      const page = await call(
+        "GET",
+        "/explore/row/popular:movie?skip=0",
+        owner,
+      );
+      expect(page.json).toEqual({
+        items: [expect.objectContaining({ id: "tt1" })],
+        next: null,
+      });
+      expect((await call("GET", "/explore/row/nope", owner)).status).toBe(400);
+      expect(
+        (await call("GET", "/explore/row/rated?skip=-1", owner)).status,
+      ).toBe(400);
+    } finally {
+      catalogs.close();
+    }
+  });
+});

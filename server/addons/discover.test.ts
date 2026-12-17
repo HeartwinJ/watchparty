@@ -67,6 +67,8 @@ describe("discover", () => {
           genres: ["Crime", "Drama", "Crime", 3, ""],
           imdbRating: "8.3",
           runtime: "170 min",
+          background: "https://img.example.com/b.jpg",
+          logo: "javascript:alert(1)",
         },
         { id: "tt1", name: "Duplicate" },
         {
@@ -97,6 +99,8 @@ describe("discover", () => {
         rating: 8.3,
         runtime: "170 min",
         movie: true,
+        background: "https://img.example.com/b.jpg",
+        logo: null,
       },
       {
         id: "tt2",
@@ -109,9 +113,38 @@ describe("discover", () => {
         rating: null,
         runtime: null,
         movie: true,
+        background: null,
+        logo: null,
       },
       expect.objectContaining({ id: "tt3", rating: null, year: null }),
     ]);
+  });
+
+  it("pages the other lists with skip and a genre", async () => {
+    const { discover, fetchFn } = setup({ metas: [] });
+    await discover.list("movie", "Drama", { catalog: "rated", skip: 50 });
+    await discover.list("series", null, { catalog: "rated" });
+    await discover.list("anime", "Comedy", { catalog: "airing", skip: 20 });
+    // Kitsu's trending list has no genre filter
+    await discover.list("anime", "Comedy", { catalog: "trending" });
+    await discover.list("anime", null, { catalog: "rated", skip: 9999 });
+    await discover.list("movie", null, { skip: -3 });
+    expect(fetchFn.mock.calls.map((c) => c[0])).toEqual([
+      `${CINEMETA_URL}/catalog/movie/imdbRating/genre=Drama&skip=50.json`,
+      `${CINEMETA_URL}/catalog/series/imdbRating.json`,
+      `${KITSU_URL}/catalog/anime/kitsu-anime-airing/genre=Comedy&skip=20.json`,
+      `${KITSU_URL}/catalog/anime/kitsu-anime-trending.json`,
+      `${KITSU_URL}/catalog/anime/kitsu-anime-rating/skip=500.json`,
+      `${CINEMETA_URL}/catalog/movie/top.json`,
+    ]);
+    // The first popular page uses Pick together's cache key
+    await discover.list("movie");
+    expect(fetchFn).toHaveBeenCalledTimes(6);
+    expect(discover.hasCatalog("movie", "airing")).toBe(false);
+    expect(discover.hasCatalog("anime", "trending")).toBe(true);
+    await expect(
+      discover.list("series", null, { catalog: "trending" }),
+    ).rejects.toBeInstanceOf(AddonError);
   });
 
   it("reads Kitsu items: anime films and series", async () => {

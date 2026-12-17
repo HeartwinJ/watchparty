@@ -1,0 +1,97 @@
+.trigger {
+  height: 36px;
+}
+
+.trigger[data-compact] {
+  width: 36px;
+  padding: 0;
+}
+
+.trigger[data-compact] :global(.mantine-Button-section) {
+  margin: 0;
+}
+
+/* Phones: the icon alone */
+@media (max-width: 768px) {
+  .trigger {
+    width: 36px;
+    padding: 0;
+  }
+  .trigger :global(.mantine-Button-section) {
+    margin: 0;
+  }
+  .label,
+  .chevron {
+    display: none;
+  }
+}
+
+.label {
+  font-weight: 500;
+}
+
+.dropdown {
+  max-height: min(70vh, 480px);
+  overflow-y: auto;
+}
+
+.empty {
+  padding: var(--wp-sp-2) var(--wp-sp-3) var(--wp-sp-3);
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-sm);
+}
+
+.name,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 550;
+}
+
+.sub {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--wp-success);
+  font-size: var(--wp-fs-xs);
+  font-weight: 600;
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.here {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Someone is in one of the rooms */
+.badge {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wp-success);
+  box-shadow: 0 0 0 2px var(--wp-surface-1);
+}

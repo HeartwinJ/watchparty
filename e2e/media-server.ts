@@ -4,7 +4,8 @@
 // rest is held back until `GET /__release?token=<token>`, so one browser can be made
 // to stall while the others keep playing. `?nocors` serves a file without CORS headers
 // (a video host that doesn't allow other sites to read its files).
-// It also fakes the Cinemeta and Kitsu catalogs under /cinemeta and /kitsu for Pick together, and IntroDB's
+// It also fakes the Cinemeta and Kitsu catalogs and metadata under /cinemeta and /kitsu (Pick together, Home's
+// Explore and its detail modal; their art comes from /img/), and IntroDB's
 // /segments under /introdb (tt9000101: an intro at 0:03–0:40 and credits at the end; anything else: nothing)
 // (e2e/serve.ts points CINEMETA_URL / KITSU_URL here), so no test reaches the real addons.
 import http from "node:http";
@@ -23,27 +24,224 @@ const FAKE_MOVIES = [
   ["tt9000004", "Night Garden", 2022, ["Mystery", "Thriller"]],
 ] as const;
 
+/** Home's Explore only (Pick together's default lists stay the four films): Cinemeta's rated series, Kitsu's anime */
+const FAKE_SERIES = [
+  ["tt9000201", "Signal Lost", 2020, ["Sci-Fi", "Drama"]],
+  ["tt9000202", "Quiet Street", 2023, ["Crime", "Mystery"]],
+] as const;
+const FAKE_ANIME = [
+  ["kitsu:900001", "Star Harbor", 2021, ["Adventure", "Fantasy"]],
+  ["kitsu:900002", "Lantern Club", 2024, ["Comedy"]],
+] as const;
+
+/**
+ * E2E_FULL_CATALOG=1 (screenshots, not the tests): every list has two dozen made-up titles, so Home looks lived in.
+ */
+const FULL = process.env.E2E_FULL_CATALOG === "1";
+const GENRES = [
+  "Action",
+  "Comedy",
+  "Drama",
+  "Sci-Fi",
+  "Thriller",
+  "Fantasy",
+  "Crime",
+  "Romance",
+];
+const WORDS = [
+  "Amber",
+  "Northern",
+  "Silent",
+  "Paper",
+  "Glass",
+  "Hollow",
+  "Velvet",
+  "Iron",
+  "Last",
+  "Midnight",
+  "Wild",
+  "Golden",
+];
+const NOUNS = [
+  "Coast",
+  "Season",
+  "Signal",
+  "Kingdom",
+  "Engine",
+  "Letters",
+  "Orchard",
+  "Divide",
+  "Tide",
+  "Circuit",
+  "Harvest",
+  "Hour",
+];
+function generated(prefix: string, n: number, offset: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const k = i + offset;
+    const id = prefix === "kitsu" ? `kitsu:${910000 + k}` : `tt${9100000 + k}`;
+    return [
+      id,
+      `${WORDS[k % WORDS.length]} ${NOUNS[(k * 5) % NOUNS.length]}`,
+      2000 + (k % 25),
+      [GENRES[k % GENRES.length], GENRES[(k + 3) % GENRES.length]],
+    ] as const;
+  });
+}
+
+type Fake = readonly [string, string, number, readonly string[]];
+const img = (kind: string, id: string) =>
+  `http://127.0.0.1:${port}/img/${kind}/${encodeURIComponent(id)}.svg`;
+const toMeta = (type: string, [id, name, year, genres]: Fake, i = 0) => ({
+  id,
+  type,
+  name,
+  releaseInfo: String(year),
+  genres,
+  imdbRating: (6.4 + ((i * 7) % 25) / 10).toFixed(1),
+  runtime: type === "movie" ? "104 min" : "45 min",
+  description: `${name}: a ${type === "movie" ? "film" : "show"} made up for the e2e tests.`,
+  poster: img("poster", id),
+  background: img("bg", id),
+  ...(i === 0 ? { logo: img("logo", id) } : {}),
+});
+
 function fakeCatalog(pathname: string): unknown {
+  // Pick together's lists (and Explore's popular movies): the same four films for any genre
   if (
-    /^\/cinemeta\/catalog\/movie\/top(\/genre=[^/]+)?\.json$/.test(pathname)
+    /^\/cinemeta\/catalog\/movie\/top(\/genre=[^/&]+)?\.json$/.test(pathname)
   ) {
     return {
-      metas: FAKE_MOVIES.map(([id, name, year, genres]) => ({
-        id,
-        type: "movie",
-        name,
-        releaseInfo: String(year),
-        genres,
-        imdbRating: "7.4",
-        runtime: "104 min",
-        description: `${name}: a film made up for the e2e tests.`,
-      })),
+      metas: [...FAKE_MOVIES, ...(FULL ? generated("tt", 20, 0) : [])].map(
+        (m, i) => {
+          const meta = toMeta("movie", m, i);
+          return { ...meta, imdbRating: "7.4" };
+        },
+      ),
     };
   }
-  if (/^\/(cinemeta|kitsu)\/catalog\//.test(pathname)) {
+  const list = pathname.match(
+    /^\/(cinemeta|kitsu)\/catalog\/(movie|series|anime)\/([a-zA-Z-]+)(?:\/([^/]+))?\.json$/,
+  );
+  if (list) {
+    const [, , type, catalog, extra = ""] = list;
+    // One page per list
+    if (/(^|&)skip=[1-9]/.test(extra)) {
+      return { metas: [] };
+    }
+    let items: Fake[] = [];
+    const search = extra.match(/(?:^|&)search=([^&]+)/);
+    if (search) {
+      // Title search: the fakes of that type whose name has the query
+      const q = decodeURIComponent(search[1]).toLowerCase();
+      const pool: readonly Fake[] =
+        type === "movie"
+          ? FAKE_MOVIES
+          : type === "series"
+            ? FAKE_SERIES
+            : FAKE_ANIME;
+      return {
+        metas: pool
+          .filter((m) => m[1].toLowerCase().includes(q))
+          .map((m, i) => toMeta(type, m, i + 1)),
+      };
+    }
+    if (type === "movie" && catalog === "imdbRating") {
+      items = [...FAKE_MOVIES];
+    } else if (type === "series" && catalog === "imdbRating") {
+      items = [...FAKE_SERIES];
+    } else if (
+      type === "anime" &&
+      catalog !== "kitsu-anime-popular" &&
+      catalog !== "kitsu-anime-list"
+    ) {
+      items = [...FAKE_ANIME];
+    }
+    if (FULL && !/search=/.test(extra)) {
+      const offset = { movie: 30, series: 60, anime: 90 }[type] ?? 0;
+      items = [
+        ...items,
+        ...generated(
+          type === "anime" ? "kitsu" : "tt",
+          22,
+          offset + catalog.length,
+        ),
+      ];
+    }
+    return { metas: items.map((m, i) => toMeta(type, m, i + 1)) };
+  }
+  const meta = pathname.match(
+    /^\/(cinemeta|kitsu)\/meta\/(movie|series|anime)\/([^/]+)\.json$/,
+  );
+  if (meta) {
+    const [, , type, id] = meta;
+    const all: Fake[] = [
+      ...FAKE_MOVIES,
+      ...FAKE_SERIES,
+      ...FAKE_ANIME,
+      ...generated("tt", 120, 0),
+      ...generated("kitsu", 120, 0),
+    ];
+    const found = all.find((m) => m[0] === decodeURIComponent(id));
+    if (!found) {
+      return { meta: null };
+    }
+    const base = toMeta(type, found, 0);
+    const videos =
+      type === "movie"
+        ? []
+        : [1, 2].flatMap((season) =>
+            [1, 2, 3, 4].map((episode) => ({
+              id:
+                type === "anime"
+                  ? `${found[0]}:${(season - 1) * 4 + episode}`
+                  : `${found[0]}:${season}:${episode}`,
+              season,
+              episode,
+              name: `Episode ${episode} of season ${season}`,
+              released: "2021-01-01T00:00:00.000Z",
+            })),
+          );
+    return { meta: { ...base, videos } };
+  }
+  if (/^\/(cinemeta|kitsu)\//.test(pathname)) {
     return { metas: [] };
   }
   return null;
+}
+
+/** Made-up art for the fake catalog: a poster, a wide background or a logo, coloured from the id */
+function fakeImage(pathname: string): string | null {
+  const m = pathname.match(/^\/img\/(poster|bg|logo)\/(.+)\.svg$/);
+  if (!m) {
+    return null;
+  }
+  const [, kind, raw] = m;
+  const id = decodeURIComponent(raw);
+  let h = 0;
+  for (const c of id) {
+    h = (h * 31 + c.charCodeAt(0)) % 360;
+  }
+  const title =
+    [
+      ...FAKE_MOVIES,
+      ...FAKE_SERIES,
+      ...FAKE_ANIME,
+      ...generated("tt", 120, 0),
+      ...generated("kitsu", 120, 0),
+    ].find((f) => f[0] === id)?.[1] ?? id;
+  if (kind === "logo") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="160"><text x="0" y="110" font-family="Georgia, serif" font-size="96" font-weight="700" fill="#f4efe6">${title}</text></svg>`;
+  }
+  const [w, hgt] = kind === "poster" ? [300, 450] : [1280, 720];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="hsl(${h} 55% 42%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360} 45% 14%)"/>
+  </linearGradient></defs>
+  <rect width="100%" height="100%" fill="url(#g)"/>
+  <circle cx="${w * 0.72}" cy="${hgt * 0.35}" r="${Math.min(w, hgt) * 0.28}" fill="hsl(${(h + 30) % 360} 70% 70% / 0.35)"/>
+  ${kind === "poster" ? `<text x="20" y="${hgt - 30}" font-family="sans-serif" font-size="24" fill="#fff">${id}</text>` : ""}
+</svg>`;
 }
 
 /** IntroDB's /segments answer for the e2e episode */
@@ -87,6 +285,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/__release") {
     released.add(url.searchParams.get("token") ?? "");
     res.end("ok");
+    return;
+  }
+  const svg = fakeImage(url.pathname);
+  if (svg) {
+    res.setHeader("content-type", "image/svg+xml");
+    res.end(svg);
     return;
   }
   const catalog = fakeCatalog(url.pathname) ?? fakeIntroDb(url);

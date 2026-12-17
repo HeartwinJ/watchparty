@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { ActionIcon, Button, Menu } from "@mantine/core";
 import {
   IconDots,
@@ -13,20 +13,45 @@ import { navigate, usePathname } from "../../router";
 import { useAuth } from "../AuthGate/AuthGate";
 import { Brand } from "../Brand/Brand";
 import { AccountModal } from "../Account/AccountModal";
+import { RoomSwitcher } from "../RoomSwitcher/RoomSwitcher";
 import styles from "./AppBar.module.css";
 
 /**
- * The header of the non-room pages: brand on the left; on the right an "Admin" link for the platform owner (icon-only
- * on phones), the signed-in username and an overflow menu.
+ * The header of the non-room pages: brand on the left, Home's search in the middle (`search`), and on the right
+ * "Create room" (`onCreateRoom`, Home), the Rooms switcher, an "Admin" link for the platform owner (icon-only on
+ * phones), the signed-in username and an overflow menu.
  */
-export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
+export const AppBar = ({
+  search,
+  onCreateRoom,
+  creating = false,
+}: {
+  search?: React.ReactNode;
+  onCreateRoom?: () => void;
+  creating?: boolean;
+}) => {
   const { authRequired, logout, user } = useAuth();
   const [accountOpen, setAccountOpen] = useState(false);
   const onAdmin = usePathname() === "/admin";
   return (
     <header className={styles.appbar}>
       <Brand />
+      {search && <div className={styles.center}>{search}</div>}
       <div className={styles.right}>
+        {onCreateRoom && (
+          <Button
+            size="compact-md"
+            h={36}
+            leftSection={<IconPlus size={18} aria-hidden="true" />}
+            loading={creating}
+            onClick={onCreateRoom}
+            className={styles.create}
+            aria-label="Create room"
+          >
+            <span className={styles.createLabel}>Create room</span>
+          </Button>
+        )}
+        <RoomSwitcher />
         {user?.platformOwner && (
           <Button
             component="a"
@@ -56,55 +81,50 @@ export const AppBar = ({ onNewRoom }: { onNewRoom?: () => void }) => {
             <span className={styles.username}>{user.username}</span>
           </span>
         )}
-        <Menu position="bottom-end" width={200} zIndex={400}>
-          <Menu.Target>
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              size={36}
-              aria-label="More options"
-            >
-              <IconDots size={20} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {onNewRoom ? (
-              <Menu.Item
-                leftSection={<IconPlus size={16} />}
-                onClick={onNewRoom}
+        {(!onCreateRoom || authRequired) && (
+          <Menu position="bottom-end" width={200} zIndex={400}>
+            <Menu.Target>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size={36}
+                aria-label="More options"
               >
-                Start a room
-              </Menu.Item>
-            ) : (
-              <Menu.Item
-                leftSection={<IconHome size={16} />}
-                onClick={() => navigate("/")}
-              >
-                Home
-              </Menu.Item>
-            )}
-            {authRequired && (
-              <>
-                <Menu.Divider />
-                {user && (
-                  <Menu.Item
-                    leftSection={<IconUser size={16} />}
-                    onClick={() => setAccountOpen(true)}
-                  >
-                    Account
-                  </Menu.Item>
-                )}
+                <IconDots size={20} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {!onCreateRoom && (
                 <Menu.Item
-                  color="var(--wp-danger)"
-                  leftSection={<IconLogout size={16} />}
-                  onClick={logout}
+                  leftSection={<IconHome size={16} />}
+                  onClick={() => navigate("/")}
                 >
-                  Log out
+                  Home
                 </Menu.Item>
-              </>
-            )}
-          </Menu.Dropdown>
-        </Menu>
+              )}
+              {authRequired && (
+                <>
+                  {!onCreateRoom && <Menu.Divider />}
+                  {user && (
+                    <Menu.Item
+                      leftSection={<IconUser size={16} />}
+                      onClick={() => setAccountOpen(true)}
+                    >
+                      Account
+                    </Menu.Item>
+                  )}
+                  <Menu.Item
+                    color="var(--wp-danger)"
+                    leftSection={<IconLogout size={16} />}
+                    onClick={logout}
+                  >
+                    Log out
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        )}
       </div>
       {authRequired && user && (
         <AccountModal

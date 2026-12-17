@@ -27,6 +27,7 @@ let openResponse: () => Response = () => new Response("{}");
 let deleteStatus = 204;
 let hosted: unknown[] | "fail" = [];
 let listFails = false;
+let addResponse: () => Response = () => new Response("{}");
 const calls: { url: string; method: string }[] = [];
 const bodies: Record<string, unknown> = {};
 vi.mock("../../utils/api", async (importOriginal) => ({
@@ -45,6 +46,9 @@ vi.mock("../../utils/api", async (importOriginal) => ({
         JSON.stringify({ hosted, hostedTotal: hosted.length, joined: [] }),
       );
     }
+    if (url === "/watchlist" && method === "POST") {
+      return addResponse();
+    }
     if (url === "/watchlist") {
       if (listFails) {
         return new Response(null, { status: 500 });
@@ -62,6 +66,8 @@ vi.mock("../../utils/api", async (importOriginal) => ({
 }));
 
 const { WatchLater } = await import("./WatchLater");
+const { useWatchLater, resetWatchLater, toggleWatchLater } =
+  await import("../../utils/watchLaterList");
 const { readOpenHint, clearOpenHint, setOpenHint, OPEN_HINT_MAX_AGE_MS } =
   await import("../App/watchlist/logic");
 
@@ -85,10 +91,14 @@ const clip: WatchlistItem = {
   year: null,
 };
 
-const renderRow = () =>
+const Harness = ({ available = true }: { available?: boolean }) => (
+  <WatchLater list={useWatchLater(available)} />
+);
+
+const renderRow = (available = true) =>
   render(
     <MantineProvider env="test">
-      <WatchLater />
+      <Harness available={available} />
     </MantineProvider>,
   );
 
@@ -102,6 +112,7 @@ beforeEach(() => {
     delete bodies[k];
   }
   clearOpenHint();
+  resetWatchLater();
 });
 afterEach(() => {
   cleanup();
@@ -323,5 +334,102 @@ describe("the one-shot open hint", () => {
       JSON.stringify({ roomId: "r1", id: 5, at: Date.now() }),
     );
     expect(readOpenHint("r1")).toBeNull();
+  });
+});
+
+describe("Home: the Watch later toggle", () => {
+  const show = {
+    id: "tt9",
+    kind: "series" as const,
+    name: "Signal Lost",
+    year: 2020,
+    poster: null,
+  };
+  const saved: WatchlistItem = {
+    ...film,
+    id: "w9",
+    type: "series",
+    catalogId: "tt9",
+    title: "Signal Lost",
+  };
+
+  const Probe = () => {
+    const list = useWatchLater(true);
+    return (
+      <div>
+        <span data-testid="has">{String(list.has("tt9"))}</span>
+        <button type="button" onClick={() => list.toggle(show)}>
+          toggle
+        </button>
+        <WatchLater list={list} />
+      </div>
+    );
+  };
+  const renderProbe = () =>
+    render(
+      <MantineProvider env="test">
+        <Probe />
+      </MantineProvider>,
+    );
+
+  it("isn't there for guests: no row and nothing loaded", async () => {
+    renderRow(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("heading", { name: "Watch later" })).toBeNull();
+  });
+
+  it("saves a title, adds it to the row, then takes it off again", async () => {
+    addResponse = () => new Response(JSON.stringify(saved));
+    renderProbe();
+    await screen.findByText("Heat");
+    expect(screen.getByTestId("has").textContent).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("has").textContent).toBe("true"),
+    );
+    expect(bodies["/watchlist"]).toEqual({
+      item: {
+        type: "series",
+        catalogId: "tt9",
+        title: "Signal Lost",
+        year: 2020,
+        poster: null,
+      },
+    });
+    expect(screen.getByText("Signal Lost")).toBeTruthy();
+    expect(toastMock).toHaveBeenCalledWith("Saved Signal Lost for later.", {
+      id: "wp-watch-later",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("has").textContent).toBe("false"),
+    );
+    expect(calls).toContainEqual({ url: "/watchlist/w9", method: "DELETE" });
+  });
+
+  it("says so when the list is full or saving fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    addResponse = () =>
+      new Response(JSON.stringify({ error: "watchlist_full" }), {
+        status: 409,
+      });
+    renderProbe();
+    await screen.findByText("Heat");
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "Your Watch later list is full. Remove something first.",
+        { tone: "danger", id: "wp-watch-later" },
+      ),
+    );
+    addResponse = () => new Response(null, { status: 500 });
+    await toggleWatchLater(show);
+    expect(toastMock).toHaveBeenLastCalledWith(
+      "Couldn't save Signal Lost. Try again in a moment.",
+      { tone: "danger", id: "wp-watch-later" },
+    );
+    expect(screen.getByTestId("has").textContent).toBe("false");
+    warn.mockRestore();
   });
 });

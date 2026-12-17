@@ -49,6 +49,7 @@ import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { SESSION_COOKIE, parseCookies } from "./utils/session.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
+import { createExploreRouter } from "./explore.ts";
 import { CINEMETA_URL, KITSU_URL } from "./addons/catalog.ts";
 import {
   createSponsorBlock,
@@ -69,6 +70,7 @@ import {
   type OpenRoomResult,
 } from "./utils/historyRoutes.ts";
 import { createWatchlistRouter } from "./utils/watchlistRoutes.ts";
+import { listWatchlist } from "./utils/watchlistStore.ts";
 import {
   createMyRoomsRouter,
   recordAccountRoom,
@@ -468,6 +470,20 @@ export function createApp(
       },
       addonServices,
     ),
+  );
+  // Home's Explore: GET /explore and /explore/row/:id (catalog rows personalised by the account's taste)
+  app.use(
+    createExploreRouter({
+      db,
+      requireAccount,
+      discover: addonServices.discover,
+      genresOf: async (type, id) =>
+        (await addonServices.catalog.meta(type, id)).genres,
+      savedIds: (userId) =>
+        listWatchlist(db, userId).flatMap((i) =>
+          i.catalogId ? [i.catalogId] : [],
+        ),
+    }),
   );
   // Rooms resolve the next episode with the same clients/caches (null without AIOStreams)
   Room.nextEpisodeResolver = addonServices.nextEpisode;

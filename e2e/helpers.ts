@@ -100,9 +100,7 @@ export async function login(
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Watch together." }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
 }
 
 export async function waitForRoom(page: Page) {

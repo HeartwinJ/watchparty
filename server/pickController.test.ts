@@ -58,6 +58,8 @@ const disc = (id: string, extra: Partial<DiscoverItem> = {}): DiscoverItem => ({
   rating: 7,
   runtime: "100 min",
   movie: true,
+  background: null,
+  logo: null,
   ...extra,
 });
 

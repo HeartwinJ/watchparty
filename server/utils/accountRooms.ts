@@ -5,9 +5,10 @@
  *
  * GET /rooms/mine (requireAccount) → MyRooms: {hosted, hostedTotal, joined, limit}. Each entry is an AccountRoom
  * {roomId (no slash), title, lastUpdateTime, createdAt, peopleNow, nowPlaying, passwordEnabled, notifications (the
- * room setting), schedule}; loaded rooms
- * answer from memory (people right now, newer settings), the rest from their saved JSON. nowPlaying is a readable
- * title (describePlay), never a URL. The platform owner gets their own lists too (the admin page has every room).
+ * room setting), schedule, lastPlayed, poster, art, people, hostName}; loaded rooms answer from memory (people right
+ * now, newer settings), the rest from their saved JSON. nowPlaying and lastPlayed are readable titles (describePlay,
+ * the history's title), never a URL; poster/art come from the video's catalog metadata or the room's newest history
+ * entry. The platform owner gets their own lists too (the admin page has every room).
  */
 import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
@@ -22,7 +23,8 @@ export const HOSTED_LIST_MAX = 100;
 
 /** The parts of a loaded Room this needs (server/room.ts) */
 export type LoadedRoomView = {
-  roster: unknown[];
+  roster: { id: string }[];
+  nameMap: Record<string, string>;
   video: string | null;
   videoMeta: VideoMeta | null;
   roomSettings: { title: string; notifications?: boolean };
@@ -77,18 +79,86 @@ function isVideoMeta(v: unknown): v is VideoMeta {
   );
 }
 
+/** People's names shown on a room card at most */
+export const PEOPLE_MAX = 5;
+
+/** The room's newest history entry (what played last) */
+export type LastPlayed = {
+  title: string;
+  poster: string | null;
+  meta: string | null;
+};
+
+/** The base catalog id of a video's metadata ("tt123:1:2" → tt123), for its art */
+export function artOf(meta: unknown): AccountRoom["art"] {
+  if (!isVideoMeta(meta)) {
+    return null;
+  }
+  const parts = meta.id.split(":");
+  const id = parts[0] === "kitsu" ? parts.slice(0, 2).join(":") : parts[0];
+  const type = meta.type;
+  return /^(tt\d{1,10}|kitsu:\d{1,10})$/.test(id) &&
+    (type === "movie" || type === "series" || type === "anime")
+    ? { type, id }
+    : null;
+}
+
+function parseMeta(raw: string | null): unknown {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+const posterOf = (meta: unknown): string | null =>
+  isVideoMeta(meta) &&
+  typeof meta.poster === "string" &&
+  /^https?:\/\//i.test(meta.poster)
+    ? meta.poster
+    : null;
+
+/** Art and "last played" for a room: what's playing, else its newest history entry */
+function artFields(
+  video: unknown,
+  meta: unknown,
+  last: LastPlayed | undefined,
+): Pick<AccountRoom, "lastPlayed" | "poster" | "art"> {
+  if (typeof video === "string" && video) {
+    return { lastPlayed: null, poster: posterOf(meta), art: artOf(meta) };
+  }
+  if (!last) {
+    return { lastPlayed: null, poster: null, art: null };
+  }
+  const lastMeta = parseMeta(last.meta);
+  return {
+    lastPlayed: last.title,
+    poster:
+      last.poster && /^https?:\/\//i.test(last.poster)
+        ? last.poster
+        : posterOf(lastMeta),
+    art: artOf(lastMeta),
+  };
+}
+
 /** One list entry, from the loaded Room when there is one, else from the saved row */
 export function describeAccountRoom(
   row: RoomRowLite,
   loaded: LoadedRoomView | undefined,
+  extra: { last?: LastPlayed; hostName?: string | null } = {},
 ): AccountRoom {
   const base = {
     roomId: row.roomId.replace(/^\//, ""),
     createdAt: Number(row.createdAt),
+    hostName: extra.hostName ?? null,
   };
   if (loaded) {
     return {
       ...base,
+      ...artFields(loaded.video, loaded.videoMeta, extra.last),
+      people: loaded.roster
+        .slice(0, PEOPLE_MAX)
+        .map((p) => loaded.nameMap[p.id] || "Someone"),
       title: loaded.roomSettings.title,
       lastUpdateTime: Number(loaded.lastUpdateTime ?? row.lastUpdateTime),
       // Ghosts are never in the roster
@@ -112,6 +182,8 @@ export function describeAccountRoom(
   const access = data.access;
   return {
     ...base,
+    ...artFields(data.video, data.videoMeta, extra.last),
+    people: [],
     title: typeof title === "string" ? title : "",
     lastUpdateTime: Number(row.lastUpdateTime),
     peopleNow: 0,
@@ -139,23 +211,41 @@ export function listMyRooms(
     b.peopleNow - a.peopleNow ||
     b.lastUpdateTime - a.lastUpdateTime ||
     a.roomId.localeCompare(b.roomId);
+  const lastStmt = db.prepare(
+    "SELECT title, poster, meta FROM history WHERE roomId = ? ORDER BY updatedAt DESC, id DESC LIMIT 1",
+  );
+  const lastOf = (roomId: string) =>
+    lastStmt.get(roomId) as LastPlayed | undefined;
   const hosted = hostedRows
-    .map((r) => describeAccountRoom(r, loaded(r.roomId)))
-    .sort(byActivity);
+    .map((r) => ({ r, room: describeAccountRoom(r, loaded(r.roomId)) }))
+    .sort((a, b) => byActivity(a.room, b.room));
   // Rooms that no longer exist drop out with the join; hosted ones are listed above
   const joinedRows = db
     .prepare(
-      `SELECT r.roomId, r.data, r.lastUpdateTime, r.createdAt
+      `SELECT r.roomId, r.data, r.lastUpdateTime, r.createdAt, u.username AS hostName
        FROM account_rooms a JOIN rooms r ON r.roomId = a.roomId
+       LEFT JOIN users u ON u.id = r.hostUserId
        WHERE a.userId = ? AND r.hostUserId != ?
        ORDER BY a.lastJoinedAt DESC, r.roomId
        LIMIT ?`,
     )
-    .all(userId, userId, ACCOUNT_ROOMS_MAX) as RoomRowLite[];
+    .all(userId, userId, ACCOUNT_ROOMS_MAX) as (RoomRowLite & {
+    hostName: string | null;
+  })[];
   return {
-    hosted: hosted.slice(0, HOSTED_LIST_MAX),
+    // Only the listed rooms look up what played last
+    hosted: hosted
+      .slice(0, HOSTED_LIST_MAX)
+      .map(({ r }) =>
+        describeAccountRoom(r, loaded(r.roomId), { last: lastOf(r.roomId) }),
+      ),
     hostedTotal: hosted.length,
-    joined: joinedRows.map((r) => describeAccountRoom(r, loaded(r.roomId))),
+    joined: joinedRows.map((r) =>
+      describeAccountRoom(r, loaded(r.roomId), {
+        last: lastOf(r.roomId),
+        hostName: r.hostName,
+      }),
+    ),
   };
 }
 

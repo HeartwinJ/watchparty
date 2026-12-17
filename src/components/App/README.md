@@ -100,7 +100,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `player/formatChat.ts`                    | `describeChatCommand(cmd, msg)`: system line text incl. `subtitleOffset`, `roomSettings`, `nowPlaying`                                                       |
 | `ui/RoomUi.tsx`                           | `useRoomUi()`: picker open, sidebar collapsed, chat overlay, settings modal                                                                                  |
 | `ui/toast.tsx`                            | `toast(message, {tone, action})`                                                                                                                             |
-| `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, invite, sidebar toggle, ⋯ menu                                                                          |
+| `shell/RoomTopBar.tsx`                    | Logo, room name, picker trigger, sync slot, avatars, Rooms switcher, invite, sidebar toggle, ⋯ menu                                                          |
 | `shell/SidePanels.tsx`                    | Chat / Queue / History / People tabs (shared by the sidebar and the bottom sheet), unread badge                                                              |
 | `shell/QueuePanel.tsx`                    | Two views (Up next / Watch later). Up next: now playing + playlist: drag to reorder, play now/next, move, remove                                             |
 | `watchlist/`                              | Watch later (your account's list): `WatchLaterList` (the Queue tab's second view), `useWatchLater`, `useWatchLaterSync`, `WatchLaterButton`, pure `logic.ts` |
@@ -242,6 +242,17 @@ videoMeta} | {kind: "title", title}, {mode}?)` ("Pick another", Watch later), `p
   the URL fragment, so `getMediaDisplayName`/`shortMediaTitle` show it and never the credential-bearing URL) and sends
   `cmd.setVideoMeta(url, meta)`. Queue items carry `{name, img, meta}` and restore the meta when played. Recent
   sources (`wp-recent-sources`) store AIOStreams picks as title/episode, never the playback URL.
+
+## From Home: the Rooms switcher and the pending picker
+
+- The top bar has the **Rooms** switcher (`components/RoomSwitcher/RoomSwitcher.tsx`, icon only here) for accounts:
+  the account's other rooms (hosted and recently joined; open mode: this device's recent rooms) with a live dot where
+  people are, and "You're here" on this one. Never for guests (they have only this room) or ghosts. It shares
+  `utils/roomList.ts` with Home.
+- Home's Watch buttons (hero, a title's details) open a room with the source picker on a title or an episode: Home
+  stores a one-shot `PickerTarget` for that room in `sessionStorage` (`utils/pendingPicker.ts`, `wp-open-picker`,
+  never a URL, stale after 2 min) and `usePendingPicker(roomId, ui.openPickerAt)` (`hooks/usePendingPicker.ts`,
+  mounted in `RoomLayout`) opens it once. Home's Watch later row uses its own hint instead (`setOpenHint`, below).
 
 ## Watch later (`watchlist/`)
 

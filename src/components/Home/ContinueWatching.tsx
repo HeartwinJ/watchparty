@@ -15,13 +15,14 @@ import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
 import { RoomChoiceError, RoomLimitError } from "../../utils/rooms";
 import { useOpenWhere } from "./OpenWhere";
-import styles from "./ContinueWatching.module.css";
+import { Row } from "./Row";
+import styles from "./WideCard.module.css";
 
 /**
  * Home's "Continue watching" row: the account's place in each series (across every room) and the unfinished history
- * of the rooms it hosts, newest first, one per title. A card asks where to open it (`useOpenWhere`: a new room, or one
- * the account hosts; straight to a new room when it hosts none) and starts it there where it was left (or on a
- * series' next episode). Hidden while loading, on errors and when empty.
+ * of the rooms it hosts, newest first, one per title, as 16:9 cards with a progress bar. A card asks where to open it
+ * (`useOpenWhere`: a new room, or one the account hosts; straight to a new room when it hosts none) and starts it
+ * there where it was left (or on a series' next episode). Hidden while loading, on errors and when empty.
  */
 export const ContinueWatching = () => {
   const [cards, setCards] = useState<ContinueCardModel[]>([]);
@@ -91,23 +92,18 @@ export const ContinueWatching = () => {
   };
 
   return (
-    <section aria-labelledby="continue-title">
+    <Row id="continue" title="Continue watching">
       {where.modal}
-      <div className={styles.head}>
-        <h2 id="continue-title">Continue watching</h2>
-      </div>
-      <ul className={styles.row}>
-        {cards.map((card) => (
-          <ContinueCard
-            key={card.key}
-            card={card}
-            busy={resuming === card.key}
-            onResume={() => resume(card)}
-            onRemove={() => remove(card)}
-          />
-        ))}
-      </ul>
-    </section>
+      {cards.map((card) => (
+        <ContinueCard
+          key={card.key}
+          card={card}
+          busy={resuming === card.key}
+          onResume={() => resume(card)}
+          onRemove={() => remove(card)}
+        />
+      ))}
+    </Row>
   );
 };
 
@@ -133,47 +129,48 @@ const ContinueCard = ({
       <button
         type="button"
         className={styles.card}
+        style={{ "--g": avatarColor(item.group) } as React.CSSProperties}
         onClick={onResume}
         aria-busy={busy}
         disabled={busy}
         aria-label={`Resume ${label}`}
       >
-        <span
-          className={styles.poster}
-          style={{ "--g": avatarColor(item.group) } as React.CSSProperties}
-          aria-hidden="true"
-        >
-          {item.poster && !posterFailed ? (
-            <img
-              src={item.poster}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setPosterFailed(true)}
-            />
-          ) : (
-            <span className={styles.initial}>
-              {item.title.trim().charAt(0).toUpperCase() || "?"}
-            </span>
-          )}
-          <span className={styles.play}>
-            <IconPlayerPlayFilled size={18} />
+        {item.poster && !posterFailed ? (
+          <img
+            className={styles.art}
+            src={item.poster}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setPosterFailed(true)}
+          />
+        ) : (
+          <span className={styles.initial} aria-hidden="true">
+            {item.title.trim().charAt(0).toUpperCase() || "?"}
           </span>
+        )}
+        <span className={styles.shade} aria-hidden="true" />
+        <span className={styles.play} aria-hidden="true">
+          <IconPlayerPlayFilled size={16} />
         </span>
         <span className={styles.body}>
-          <span className={styles.title}>{item.title}</span>
+          <span className={styles.name}>
+            <span>{item.title}</span>
+          </span>
           {item.subtitle && <span className={styles.sub}>{item.subtitle}</span>}
-          <span className={styles.left}>{busy ? "Starting…" : timeLeft}</span>
-          {progress !== null && (
-            <span className={styles.bar} aria-hidden="true">
-              <span style={{ width: `${Math.max(2, progress * 100)}%` }} />
-            </span>
-          )}
+          <span className={styles.status}>
+            <span>{busy ? "Starting…" : timeLeft}</span>
+          </span>
         </span>
+        {progress !== null && (
+          <span className={styles.bar} aria-hidden="true">
+            <span style={{ width: `${Math.max(2, progress * 100)}%` }} />
+          </span>
+        )}
       </button>
       <button
         type="button"
-        className={styles.remove}
+        className={styles.corner}
         onClick={onRemove}
         aria-label={`Remove ${item.title} from Continue watching`}
         title="Remove"
