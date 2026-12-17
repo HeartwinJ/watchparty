@@ -1,5 +1,5 @@
-// Watch later (the room's saved titles, server/watchlist.ts): pure helpers for the Queue panel, the source picker and
-// Pick together.
+// Watch later (each account's saved titles, server/watchlist.ts): pure helpers for the Queue panel, the source picker,
+// Pick together and Home.
 import type { TitleRef } from "../../../api/addons";
 
 /** The saved item for a catalog title (base addon id), if it's on the list */
@@ -68,16 +68,70 @@ const KIND_LABEL: Record<WatchlistItem["kind"], string> = {
 };
 const TYPE_LABEL = { movie: "Movie", series: "Series", anime: "Anime" };
 
-/** "Movie · 1994 · Alex", "YouTube · You" */
-export function itemFacts(
-  item: WatchlistItem,
-  nameOf: (actor: PlaybackActor) => string,
-): string {
+/** "Movie · 1994", "YouTube" */
+export function itemFacts(item: WatchlistItem): string {
   return [
     item.type ? TYPE_LABEL[item.type] : KIND_LABEL[item.kind],
     item.year ? String(item.year) : "",
-    nameOf(item.addedBy),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/**
+ * Home → room: a saved title Home opened in a room, for the room page to open the source picker on once it's loaded
+ * (sessionStorage, one shot: the item id only, never a URL). Stale after OPEN_HINT_MAX_AGE_MS.
+ */
+export interface OpenHint {
+  roomId: string;
+  id: string;
+  at: number;
+}
+
+const OPEN_HINT_KEY = "wp-watchlater-open";
+export const OPEN_HINT_MAX_AGE_MS = 2 * 60 * 1000;
+
+/** Remembers that the room page should open this saved title */
+export function setOpenHint(roomId: string, id: string, now = Date.now()) {
+  try {
+    const hint: OpenHint = { roomId, id, at: now };
+    window.sessionStorage.setItem(OPEN_HINT_KEY, JSON.stringify(hint));
+  } catch {
+    // Private mode / storage off: the room just opens without the picker
+  }
+}
+
+/** The pending hint for this room (a stale or damaged one is dropped), or null */
+export function readOpenHint(
+  roomId: string,
+  now = Date.now(),
+): OpenHint | null {
+  try {
+    const raw = window.sessionStorage.getItem(OPEN_HINT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const hint = JSON.parse(raw) as Partial<OpenHint>;
+    if (
+      typeof hint?.id !== "string" ||
+      typeof hint.roomId !== "string" ||
+      typeof hint.at !== "number" ||
+      now - hint.at > OPEN_HINT_MAX_AGE_MS ||
+      now < hint.at - 60_000
+    ) {
+      clearOpenHint();
+      return null;
+    }
+    return hint.roomId === roomId ? (hint as OpenHint) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOpenHint() {
+  try {
+    window.sessionStorage.removeItem(OPEN_HINT_KEY);
+  } catch {
+    // Nothing to clear
+  }
 }

@@ -178,9 +178,12 @@ type Drag = { x: number; y: number; dx: number; dy: number; id: number };
 export function Deck({
   cards,
   onVote,
+  canSave = true,
 }: {
   cards: PickCard[];
   onVote: (id: string, vote: PickVote) => void;
+  /** Whether this person has a Watch later list (accounts; guests don't) */
+  canSave?: boolean;
 }) {
   const top = cards[0];
   const next = cards[1];
@@ -200,7 +203,7 @@ export function Deck({
   }, [top?.id]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const later = Boolean(top && canSaveForLater(top));
+  const later = Boolean(canSave && top && canSaveForLater(top));
   const vote = (v: PickVote) => {
     if (!top || leaving || (v === "later" && !later)) {
       return;

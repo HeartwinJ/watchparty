@@ -1,27 +1,48 @@
-// The room's Watch later list (../watchlist.ts): CMD:watchlist, REC:watchlist, playing or queueing a saved link, and
-// where a saved title starts (REC:watchlistOpen). Open to guests like the queue; ghosts are kept out by `on`.
+// Watch later in the room (../watchlist.ts, ../utils/watchlistStore.ts): CMD:watchlist edits the caller's own account
+// list, REC:watchlist goes only to that account's sockets in this room, a saved link plays or is queued here, and
+// REC:watchlistOpen says where a saved title starts. Accounts only: guests have no list, ghosts are kept out by `on`.
 import type { Socket } from "socket.io";
 import { Room } from "../room.ts";
 import { createWindowLimiter } from "../callState.ts";
+import { GHOST_ROOM } from "../ghost.ts";
 import { baseOf, pickVideoMeta, seriesStartMeta } from "../pickController.ts";
 import { seriesProgressOf } from "../utils/seriesProgress.ts";
 import { listRoomHistory, safeUrlName } from "../utils/history.ts";
 import { fetchYoutubeVideo, getYoutubeVideoID } from "../utils/youtube.ts";
 import {
+  addWatchlistLink,
+  addWatchlistTitle as storeTitle,
+  getWatchlistItem,
+  hasWatchlistUrl,
+  listWatchlist,
+  moveWatchlistItem,
+  removeWatchlistItem,
+} from "../utils/watchlistStore.ts";
+import {
   parseTitleInput,
   parseWatchlistCommand,
+  publicItem,
   WATCHLIST_LIMITS,
   youTubeThumbnail,
+  type AddResult,
   type StoredWatchlistItem,
 } from "../watchlist.ts";
 import { playlistAdd } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
 
-const FULL_MESSAGE = `The Watch later list is full (${WATCHLIST_LIMITS.max} titles). Remove something first.`;
+export const WATCHLIST_FULL_MESSAGE = `Your Watch later list is full (${WATCHLIST_LIMITS.max} titles). Remove something first.`;
 
 export function createWatchlistLimiter() {
   return createWindowLimiter(WATCHLIST_LIMITS.commandsPer10s, 10_000);
 }
+
+/** The Socket.IO room of one account's sockets in a room's namespace */
+const accountRoom = (userId: string) => `wp:account:${userId}`;
+
+const accountOf = (socket: Socket): string | null =>
+  typeof socket.data?.userId === "string" && socket.data.userId
+    ? socket.data.userId
+    : null;
 
 export function registerWatchlistHandlers(
   room: Room,
@@ -30,63 +51,85 @@ export function registerWatchlistHandlers(
   on("CMD:watchlist", (data: unknown) => watchlistCommand(room, socket, data));
 }
 
-/** REC:watchlist to everyone (ghosts included: it's what the room sees in the Queue panel) and saves the room */
-export function broadcastWatchlist(room: Room) {
+/**
+ * On connect (accounts, not ghosts): the socket joins its account's group and gets its list. Guests get nothing:
+ * they have no list.
+ */
+export function connectWatchlist(room: Room, socket: Socket) {
+  const userId = accountOf(socket);
+  if (!userId) {
+    return;
+  }
+  socket.join(accountRoom(userId));
+  socket.emit("REC:watchlist", snapshot(room, userId));
+}
+
+function snapshot(room: Room, userId: string): WatchlistItem[] {
+  return listWatchlist(room.db, userId).map(publicItem);
+}
+
+/** REC:watchlist to that account's sockets in this room only (never broadcast, never to ghosts) */
+export function emitWatchlist(room: Room, userId: string) {
   if (room.destroyed) {
     return;
   }
-  room.io.of(room.roomId).emit("REC:watchlist", room.watchlist.snapshot());
-  room.saveRoom();
+  room.io
+    .of(room.roomId)
+    .to(accountRoom(userId))
+    .except(GHOST_ROOM)
+    .emit("REC:watchlist", snapshot(room, userId));
 }
 
 async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
+  const userId = accountOf(socket);
   const cmd = parseWatchlistCommand(raw);
-  if (!cmd || !room.watchlistLimiter.allow(socket.clientId)) {
+  if (!userId || !cmd || !room.watchlistLimiter.allow(socket.clientId)) {
     return;
   }
-  const by = room.getActor(socket);
+  const db = room.db;
   switch (cmd.action) {
+    case "list":
+      socket.emit("REC:watchlist", snapshot(room, userId));
+      return;
     case "add":
-      addWatchlistTitle(room, socket, cmd.item);
+      addWatchlistTitle(room, userId, socket, cmd.item);
       return;
     case "addLink": {
-      if (room.watchlist.hasUrl(cmd.url)) {
+      if (hasWatchlistUrl(db, userId, cmd.url)) {
         return;
       }
       const { title, poster } = await linkDetails(cmd.url, cmd.name);
       if (room.destroyed) {
         return;
       }
-      const { result, item } = room.watchlist.addLink(
-        cmd.url,
+      const { result } = addWatchlistLink(db, userId, {
+        url: cmd.url,
         title,
         poster,
-        by,
-        Date.now(),
-      );
-      added(room, socket, result, item);
+      });
+      added(room, userId, socket, result);
       return;
     }
     case "remove":
-      if (room.watchlist.remove(cmd.id)) {
-        broadcastWatchlist(room);
+      if (removeWatchlistItem(db, userId, cmd.id)) {
+        emitWatchlist(room, userId);
       }
       return;
     case "move":
-      if (room.watchlist.move(cmd.id, cmd.toIndex)) {
-        broadcastWatchlist(room);
+      if (moveWatchlistItem(db, userId, cmd.id, cmd.toIndex)) {
+        emitWatchlist(room, userId);
       }
       return;
     case "play":
-      playWatchlistItem(room, cmd.id, socket);
+      playWatchlistItem(room, userId, cmd.id, socket);
       return;
     case "queue": {
-      const item = room.watchlist.get(cmd.id);
+      const item = getWatchlistItem(db, userId, cmd.id);
       if (!item?.url) {
         return;
       }
-      room.watchlist.remove(item.id);
-      broadcastWatchlist(room);
+      removeWatchlistItem(db, userId, item.id);
+      emitWatchlist(room, userId);
       await playlistAdd(room, socket, item.url, {
         name: item.title,
         img: item.poster,
@@ -95,15 +138,11 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
       return;
     }
     case "open": {
-      const item = room.watchlist.get(cmd.id);
+      const item = getWatchlistItem(db, userId, cmd.id);
       if (item?.kind !== "title") {
         return;
       }
-      const meta = await startMeta(
-        room,
-        item,
-        (socket.data.userId as string | null) ?? null,
-      ).catch((e) => {
+      const meta = await watchlistStartMeta(room, item, userId).catch((e) => {
         console.warn(
           "[watchlist] episode lookup failed:",
           (e as Error)?.name ?? e,
@@ -118,43 +157,36 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
 }
 
 /**
- * Adds a catalog title as that person (CMD:watchlist add, a Watch later swipe in Pick together): validated like the
- * command, a duplicate does nothing, a full list tells them
+ * Adds a catalog title to an account's list (CMD:watchlist add, a Watch later swipe in Pick together): validated like
+ * the command, a duplicate does nothing, a full list tells that socket
  */
-export function addWatchlistTitle(room: Room, socket: Socket, raw: unknown) {
+export function addWatchlistTitle(
+  room: Room,
+  userId: string,
+  socket: Socket | null,
+  raw: unknown,
+) {
   const input = parseTitleInput(raw);
   if (!input) {
     return;
   }
-  const { result, item } = room.watchlist.addTitle(
-    input,
-    room.getActor(socket),
-    Date.now(),
-  );
-  added(room, socket, result, item);
+  added(room, userId, socket, storeTitle(room.db, userId, input).result);
 }
 
-/** After an add: the new list for everyone and a chat line, or why it wasn't added */
+/** After an add: the new list for that account's sockets, or why it wasn't added. Never a chat line: it's personal. */
 function added(
   room: Room,
-  socket: Socket,
-  result: "added" | "duplicate" | "full",
-  item: StoredWatchlistItem | null,
+  userId: string,
+  socket: Socket | null,
+  result: AddResult,
 ) {
   if (result === "full") {
-    socket.emit("errorMessage", FULL_MESSAGE);
+    socket?.emit("errorMessage", WATCHLIST_FULL_MESSAGE);
     return;
   }
-  if (result !== "added" || !item) {
-    // Already on the list: nothing changes
-    return;
+  if (result === "added") {
+    emitWatchlist(room, userId);
   }
-  broadcastWatchlist(room);
-  room.addChatMessage(socket, {
-    id: socket.clientId,
-    cmd: "watchlistAdd",
-    msg: item.title,
-  });
 }
 
 /** A link's title and thumbnail: the name it came with, the YouTube title, or a short safe name (never the URL) */
@@ -184,11 +216,14 @@ async function linkDetails(
   return { title: safeUrlName(url), poster };
 }
 
-/** Where a saved title starts: the movie, or the room's next unwatched episode (like Pick together) */
-function startMeta(
+/**
+ * Where a saved title starts: the movie, or the next unwatched episode of a series (like Pick together) from this
+ * room's history and the account's own progress in every room
+ */
+export function watchlistStartMeta(
   room: Room,
   item: StoredWatchlistItem,
-  userId: string | null,
+  userId: string,
 ): Promise<VideoMeta | null> {
   const card = {
     id: item.catalogId!,
@@ -203,23 +238,27 @@ function startMeta(
     ...listRoomHistory(room.db, room.roomId).filter(
       (e) => e.meta && baseOf(e.meta) === card.id,
     ),
-    // The opener's own progress on the show, from any room (keyed like history's groups)
-    ...(userId ? seriesProgressOf(room.db, [userId], "meta:" + card.id) : []),
+    // Progress is keyed like history's groups
+    ...seriesProgressOf(room.db, [userId], "meta:" + card.id),
   ]);
 }
 
-/** Plays a saved link for the room and takes it off the list (CMD:watchlist play, Pick together's Play now) */
+/**
+ * Plays an account's saved link for the room and takes it off that list (CMD:watchlist play, Pick together's Play
+ * now). False when it isn't on the list (anymore).
+ */
 export function playWatchlistItem(
   room: Room,
+  userId: string,
   id: string,
-  by: Socket | string,
+  by: Socket | string | null,
 ): boolean {
-  const item = room.watchlist.get(id);
+  const item = getWatchlistItem(room.db, userId, id);
   if (!item?.url) {
     return false;
   }
-  room.watchlist.remove(id);
-  broadcastWatchlist(room);
+  removeWatchlistItem(room.db, userId, id);
+  emitWatchlist(room, userId);
   const socket = typeof by === "string" ? (room.socketOf(by) ?? null) : by;
   room.cmdHost(socket, item.url, null);
   room.history.setHint(item.url, { name: item.title, img: item.poster });

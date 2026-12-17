@@ -1,7 +1,7 @@
 import { formatEpisodeCode, getAttachedDisplayName } from "./utils/history.ts";
 
-/** Why the room's video changed without anyone choosing it */
-export type NowPlayingVia = "queue" | "nextEpisode";
+/** Why the room's video changed without anyone in the room choosing it ("home": its host started it from Home) */
+export type NowPlayingVia = "queue" | "nextEpisode" | "home";
 
 const TITLE_MAX = 200;
 

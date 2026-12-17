@@ -16,9 +16,9 @@ import { itemFacts } from "./logic";
 import type { WatchLaterApi } from "./useWatchLater";
 
 /**
- * The room's Watch later list (the Queue tab's second view). A row plays a saved link, or opens a saved title in
- * the source picker (the movie's streams, or the room's next episode of a series); ⋯ adds it to the queue, moves it
- * or removes it. View only for ghosts.
+ * Your own Watch later list (the Queue tab's second view; accounts only). A row plays a saved link for the room, or
+ * opens a saved title in the source picker (the movie's streams, or your next episode of a series); ⋯ adds it to the
+ * queue, moves it or removes it. View only for ghosts (who don't get one).
  */
 export function WatchLaterList({
   room,
@@ -32,10 +32,6 @@ export function WatchLaterList({
   const readOnly = state.ghost;
   // The title whose start is being looked up (a series' next episode)
   const [opening, setOpening] = useState<string | null>(null);
-  const nameOf = (actor: PlaybackActor) =>
-    actor.id === room.clientId
-      ? "you"
-      : state.nameMap[actor.id] || actor.name || "someone";
 
   const use = (item: WatchlistItem, mode: "play" | "queue") => {
     if (item.kind === "title") {
@@ -51,8 +47,8 @@ export function WatchLaterList({
         <IconBookmark size={28} aria-hidden="true" />
         <div className={styles.emptyTitle}>Nothing saved for later</div>
         <div className={styles.emptyText}>
-          Save titles from Movies &amp; Shows, Pick together or a pasted link,
-          and pick one when you're ready.
+          Save titles from Movies &amp; Shows, Pick together or a pasted link.
+          Your list follows you to every room and Home.
         </div>
       </div>
     );
@@ -61,7 +57,7 @@ export function WatchLaterList({
   return (
     <ol className={styles.qList} aria-label="Watch later">
       {items.map((item, index) => {
-        const facts = `${itemFacts(item, nameOf)}`;
+        const facts = itemFacts(item);
         const primary =
           item.kind === "title"
             ? `Find streams for ${item.title}`

@@ -1,17 +1,16 @@
 /**
- * The room's Watch later list: titles the room wants to watch some day, separate from the queue (which plays on its
- * own). Pure: command parsing, validation of stored data and the list operations. server/room/watchlist.ts wires it
- * to sockets, chat, the queue and Pick together.
+ * Watch later: each account's list of titles to watch some day, separate from a room's queue (which plays on its
+ * own). Pure: command parsing and validation. The list lives in SQLite (utils/watchlistStore.ts);
+ * server/room/watchlist.ts wires it to sockets, the queue and Pick together, utils/watchlistRoutes.ts to Home.
  *
  * Items are catalog titles (Cinemeta/Kitsu: type + addon id, no URL at all) or pasted links. A link's URL is kept on
- * the server (`StoredWatchlistItem.url`) and never sent in REC:watchlist; AIOStreams playback URLs (they carry a
+ * the server (`StoredWatchlistItem.url`) and never sent in REC:watchlist or an API; AIOStreams playback URLs (they carry a
  * debrid credential) are refused outright.
  */
-import { randomBytes } from "node:crypto";
 import { canonicalYouTubeUrl, youTubeVideoId } from "./utils/youtubeUrl.ts";
 
 export const WATCHLIST_LIMITS = {
-  /** Most items on one room's list */
+  /** Most items on one account's list */
   max: 100,
   /** CMD:watchlist per person per 10 s */
   commandsPer10s: 30,
@@ -29,6 +28,9 @@ export interface StoredWatchlistItem extends WatchlistItem {
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+/** An item id from an untrusted client */
+export const isWatchlistId = (raw: unknown): raw is string =>
+  typeof raw === "string" && ID_RE.test(raw);
 /** Base addon ids only: "tt0111161", "kitsu:11" */
 const CATALOG_ID_RE = /^(tt\d{1,12}|kitsu:\d{1,12})$/;
 // Control and bidi-override characters
@@ -165,6 +167,8 @@ export function parseWatchlistCommand(raw: unknown): WatchlistCommand | null {
         r.toIndex < WATCHLIST_LIMITS.max
         ? { action: "move", id, toIndex: r.toIndex }
         : null;
+    case "list":
+      return { action: "list" };
     case "remove":
     case "play":
     case "queue":
@@ -186,33 +190,17 @@ export function youTubeThumbnail(url: string): string | null {
   return id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : null;
 }
 
-const newId = () => randomBytes(6).toString("base64url");
-
-function cleanActor(raw: unknown): PlaybackActor | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  const r = raw as Record<string, unknown>;
-  if (typeof r.id !== "string" || !r.id || r.id.length > 64) {
-    return null;
-  }
-  const name = cleanTitle(r.name);
-  return name ? { id: r.id, name: name.slice(0, 64) } : { id: r.id };
-}
-
-/** One stored item from the room's saved JSON, or null when it's damaged */
-function normalizeStored(raw: unknown): StoredWatchlistItem | null {
+/** One item of a room's old saved JSON list (the migration to accounts), or null when it's damaged */
+export function normalizeStored(raw: unknown): StoredWatchlistItem | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
   const r = raw as Record<string, unknown>;
   const title = cleanTitle(r.title);
-  const addedBy = cleanActor(r.addedBy);
   if (
     typeof r.id !== "string" ||
     !ID_RE.test(r.id) ||
     !title ||
-    !addedBy ||
     typeof r.addedAt !== "number" ||
     !Number.isFinite(r.addedAt)
   ) {
@@ -223,7 +211,6 @@ function normalizeStored(raw: unknown): StoredWatchlistItem | null {
     title,
     year: cleanYear(r.year),
     poster: cleanPoster(r.poster),
-    addedBy,
     addedAt: r.addedAt,
   };
   if (r.kind === "title") {
@@ -243,7 +230,7 @@ function normalizeStored(raw: unknown): StoredWatchlistItem | null {
   return { ...base, kind: linkKind(url), type: null, catalogId: null, url };
 }
 
-/** The list from a room's saved JSON (rooms from before the list have none): valid items, unique, ≤ max */
+/** A room's old saved JSON list (the migration to accounts): valid items, unique ids, ≤ max */
 export function normalizeWatchlist(raw: unknown): StoredWatchlistItem[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -264,112 +251,10 @@ export function normalizeWatchlist(raw: unknown): StoredWatchlistItem[] {
   return out;
 }
 
-/** What everyone gets (REC:watchlist): never a URL */
+/** What the account gets (REC:watchlist, GET /watchlist): never a URL */
 export function publicItem(item: StoredWatchlistItem): WatchlistItem {
   const { url: _url, ...rest } = item;
   return rest;
 }
 
 export type AddResult = "added" | "duplicate" | "full";
-
-/** A room's Watch later list. Serialized with the room (`items`, URLs included: server-side only). */
-export class Watchlist {
-  items: StoredWatchlistItem[];
-
-  constructor(items: StoredWatchlistItem[] = []) {
-    this.items = items;
-  }
-
-  /** REC:watchlist */
-  snapshot(): WatchlistItem[] {
-    return this.items.map(publicItem);
-  }
-
-  get(id: string): StoredWatchlistItem | undefined {
-    return this.items.find((i) => i.id === id);
-  }
-
-  private push(item: StoredWatchlistItem): AddResult {
-    if (this.items.length >= WATCHLIST_LIMITS.max) {
-      return "full";
-    }
-    this.items.push(item);
-    return "added";
-  }
-
-  /** A catalog title (once per addon id) */
-  addTitle(
-    input: WatchlistTitleInput,
-    by: PlaybackActor,
-    now: number,
-  ): { result: AddResult; item: StoredWatchlistItem | null } {
-    if (this.items.some((i) => i.catalogId === input.catalogId)) {
-      return { result: "duplicate", item: null };
-    }
-    const item: StoredWatchlistItem = {
-      id: newId(),
-      kind: "title",
-      type: input.type,
-      catalogId: input.catalogId,
-      title: input.title,
-      year: input.year ?? null,
-      poster: input.poster ?? null,
-      addedBy: by,
-      addedAt: now,
-    };
-    const result = this.push(item);
-    return { result, item: result === "added" ? item : null };
-  }
-
-  /** Whether a link is on the list already */
-  hasUrl(url: string): boolean {
-    return this.items.some((i) => i.url === url);
-  }
-
-  /** A link (once per URL); `title` and `poster` were already worked out by the caller */
-  addLink(
-    url: string,
-    title: string,
-    poster: string | null,
-    by: PlaybackActor,
-    now: number,
-  ): { result: AddResult; item: StoredWatchlistItem | null } {
-    if (this.hasUrl(url)) {
-      return { result: "duplicate", item: null };
-    }
-    const item: StoredWatchlistItem = {
-      id: newId(),
-      kind: linkKind(url),
-      type: null,
-      catalogId: null,
-      title,
-      year: null,
-      poster,
-      addedBy: by,
-      addedAt: now,
-      url,
-    };
-    const result = this.push(item);
-    return { result, item: result === "added" ? item : null };
-  }
-
-  remove(id: string): StoredWatchlistItem | null {
-    const index = this.items.findIndex((i) => i.id === id);
-    if (index === -1) {
-      return null;
-    }
-    return this.items.splice(index, 1)[0];
-  }
-
-  /** Moves an item to `toIndex` (clamped to the list); false when it isn't there or doesn't move */
-  move(id: string, toIndex: number): boolean {
-    const index = this.items.findIndex((i) => i.id === id);
-    const to = Math.min(toIndex, this.items.length - 1);
-    if (index === -1 || index === to) {
-      return false;
-    }
-    const [item] = this.items.splice(index, 1);
-    this.items.splice(to, 0, item);
-    return true;
-  }
-}

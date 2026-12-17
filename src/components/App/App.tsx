@@ -6,6 +6,7 @@ import { useMediaSession } from "./hooks/useMediaSession";
 import { RoomMessages } from "./RoomMessages";
 import { PlayerArea } from "./PlayerArea";
 import { RoomUiProvider, useRoomUi } from "./ui/RoomUi";
+import { useWatchLaterSync } from "./watchlist/useWatchLater";
 import { RoomTopBar } from "./shell/RoomTopBar";
 import { SidePanels } from "./shell/SidePanels";
 import { NowPlayingStrip } from "./shell/NowPlayingStrip";
@@ -72,6 +73,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
   // A ghost (view only) can't change what's playing
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
   useRecentRoom(room, roomId);
+  useWatchLaterSync(room, roomId);
   useInstallNudgeActivity(room);
   const roomName = roomDisplayName(roomId, state.roomSettings.title);
   // Background notifications and the tab title's unread count (room setting, each person opts in)

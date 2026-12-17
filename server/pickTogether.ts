@@ -144,7 +144,7 @@ export function jitter(seed: string, id: string): number {
 }
 
 /**
- * A title from the catalogs (also when it's on the room's Watch later list): played by opening the source picker on
+ * A title from the catalogs (also when it's on someone's Watch later list): played by opening the source picker on
  * its streams. Everything else (the queue, history, Watch later links) the server hosts itself.
  */
 export function isCatalogTitle(card: PickCard): boolean {
@@ -165,7 +165,7 @@ export function cardGenres(card: PickCard): string[] {
 
 /**
  * How much a person wants to see `item` next: their genre picks, their taste, where it came from (the room's own
- * queue, Watch later list and history first), popularity and rating, how many of the others said yes to it (so the group converges), plus
+ * queue, the participants' Watch later lists and history first), popularity and rating, how many of the others said yes to it (so the group converges), plus
  * a per-person shuffle. Higher first.
  */
 export function scoreItem(

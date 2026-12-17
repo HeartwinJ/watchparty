@@ -64,7 +64,11 @@ import {
   THEINTRODB_URL,
 } from "./episodeSegments.ts";
 import { routeFetch } from "./addons/http.ts";
-import { createHistoryRouter } from "./utils/historyRoutes.ts";
+import {
+  createHistoryRouter,
+  type OpenRoomResult,
+} from "./utils/historyRoutes.ts";
+import { createWatchlistRouter } from "./utils/watchlistRoutes.ts";
 import {
   createMyRoomsRouter,
   recordAccountRoom,
@@ -652,6 +656,73 @@ export function createApp(
     return newRoom;
   }
 
+  /**
+   * Home's Continue watching and Watch later: starts `video` (when given) in a new room hosted by `user` (paused at
+   * `position`, 403 room_limit like /createRoom) or, with `roomId` (no slash, untrusted), in one of the caller's
+   * rooms: fail closed, only the room's host and the platform owner (403 forbidden), 404 for an unknown room. In a room
+   * with people in it the video starts for everyone at `position`, with a personless "Now playing … (started from
+   * Home)" chat line; an empty room gets it paused. Never logs or returns the URL.
+   */
+  function openRoom(opts: {
+    user: Account;
+    roomId: unknown;
+    video: string | null;
+    meta: VideoMeta | null;
+    position: number;
+    hint: { name: string | null; img: string | null } | null;
+  }): OpenRoomResult {
+    const { user, video, meta, position, hint } = opts;
+    if (opts.roomId === undefined) {
+      const limit = roomLimitReached(user);
+      if (limit !== null) {
+        return { limit };
+      }
+      const room = createNewRoom(user.id);
+      if (!room) {
+        return undefined;
+      }
+      if (video) {
+        room.preloadVideo(video, meta, position);
+        if (hint) {
+          room.history.setHint(video, hint);
+        }
+      }
+      room.saveRoom();
+      return room.roomId;
+    }
+    if (
+      typeof opts.roomId !== "string" ||
+      !/^[\w.~-]{1,200}$/.test(opts.roomId)
+    ) {
+      return { status: 400, error: "invalid_params" };
+    }
+    const room = loadRoom("/" + opts.roomId);
+    if (!room || room.destroyed) {
+      return { status: 404, error: "room_not_found" };
+    }
+    if (!user.platformOwner && room.hostUserId !== user.id) {
+      return { status: 403, error: "forbidden" };
+    }
+    if (video) {
+      room.cmdHost(
+        null,
+        video,
+        meta,
+        { via: "home", name: hint?.name },
+        { start: position },
+      );
+      if (hint) {
+        room.history.setHint(video, hint);
+      }
+      if (!room.roster.length) {
+        // Nobody's there: wait for them, like a new room
+        room.paused = true;
+      }
+      room.saveRoom();
+    }
+    return room.roomId;
+  }
+
   // The platform owner's /admin/* routes: invites, users, rooms and usage (utils/adminRoutes.ts)
   app.use(
     createAdminRouter({
@@ -688,19 +759,15 @@ export function createApp(
     createHistoryRouter({
       db,
       requireAuth: requireAccount,
-      createRoom: ({ user, video, meta, position }) => {
-        const limit = roomLimitReached(user);
-        if (limit !== null) {
-          return { limit };
-        }
-        const room = createNewRoom(user.id);
-        if (!room) {
-          return undefined;
-        }
-        room.preloadVideo(video, meta, position);
-        room.saveRoom();
-        return room.roomId;
-      },
+      createRoom: ({ user, roomId, video, meta, position, name, img }) =>
+        openRoom({
+          user,
+          roomId,
+          video,
+          meta,
+          position,
+          hint: { name: name ?? null, img: img ?? null },
+        }),
       nextEpisode: async (meta) => {
         const ep = await addonServices.catalog.nextEpisode(meta.type, meta.id);
         return ep
@@ -708,6 +775,23 @@ export function createApp(
           : null;
       },
       resolveNext: () => Room.nextEpisodeResolver,
+    }),
+  );
+
+  // Home's Watch later: GET /watchlist, DELETE /watchlist/:id, POST /watchlist/:id/open
+  app.use(
+    createWatchlistRouter({
+      db,
+      requireAccount,
+      createRoom: ({ user, roomId, link }) =>
+        openRoom({
+          user,
+          roomId,
+          video: link?.url ?? null,
+          meta: null,
+          position: 0,
+          hint: link ? { name: link.title, img: link.poster } : null,
+        }),
     }),
   );
 

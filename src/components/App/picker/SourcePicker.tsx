@@ -25,6 +25,7 @@ import {
 import type { PickerActions } from "./types";
 import { useAutoSubtitles } from "./useAutoSubtitles";
 import { savedItemFor, titleInputFromRef } from "../watchlist/logic";
+import { useCanWatchLater } from "../watchlist/useWatchLater";
 
 export function SourcePicker({ room }: { room: Room }) {
   const ui = useRoomUi();
@@ -68,6 +69,8 @@ export function usePickerActions(room: Room): PickerActions {
   const media = room.state.roomMedia;
   const canStopVideo = !!media && !isWebRTCShare(media);
   const watchlist = room.state.watchlist;
+  // Guests have no Watch later list: no save buttons
+  const canSave = useCanWatchLater(room);
   return useMemo<PickerActions>(
     () => ({
       playUrl: (url, opts) => {
@@ -109,18 +112,20 @@ export function usePickerActions(room: Room): PickerActions {
       canStopVideo,
       sharing,
       currentMeta,
-      watchLater: {
-        isSaved: (catalogId) => Boolean(savedItemFor(watchlist, catalogId)),
-        toggle: (title) => {
-          const saved = savedItemFor(store.get().watchlist, title.id);
-          cmd.watchlist(
-            saved
-              ? { action: "remove", id: saved.id }
-              : { action: "add", item: titleInputFromRef(title) },
-          );
-        },
-        addLink: (url) => cmd.watchlist({ action: "addLink", url }),
-      },
+      watchLater: canSave
+        ? {
+            isSaved: (catalogId) => Boolean(savedItemFor(watchlist, catalogId)),
+            toggle: (title) => {
+              const saved = savedItemFor(store.get().watchlist, title.id);
+              cmd.watchlist(
+                saved
+                  ? { action: "remove", id: saved.id }
+                  : { action: "add", item: titleInputFromRef(title) },
+              );
+            },
+            addLink: (url) => cmd.watchlist({ action: "addLink", url }),
+          }
+        : undefined,
     }),
     [
       cmd,
@@ -131,6 +136,7 @@ export function usePickerActions(room: Room): PickerActions {
       currentMeta,
       canStopVideo,
       watchlist,
+      canSave,
     ],
   );
 }

@@ -98,8 +98,8 @@ import {
   scheduleHistoryBroadcast,
 } from "./room/history.ts";
 import { recordSeriesProgress } from "./utils/seriesProgress.ts";
-import { normalizeWatchlist, Watchlist } from "./watchlist.ts";
 import {
+  connectWatchlist,
   createWatchlistLimiter,
   registerWatchlistHandlers,
 } from "./room/watchlist.ts";
@@ -174,8 +174,6 @@ export class Room {
    * platform owner. Null would mean nobody but the platform owner controls the room.
    */
   public hostUserId: string | null = PLATFORM_OWNER_ID;
-  /** The room's Watch later list (watchlist.ts, room/watchlist.ts); links keep their URL here, server-side only */
-  public watchlist = new Watchlist();
   /** A scheduled watch session (room/controls.ts, schedule.ts), null = none; cleared 6 h after it starts */
   public schedule: RoomSchedule | null = null;
 
@@ -452,7 +450,10 @@ export class Room {
       socket.emit("REC:pick", this.pick.snapshot());
       socket.emit("REC:sponsorSegments", this.sponsor.snapshot());
       socket.emit("REC:episodeSegments", this.episodes.snapshot());
-      socket.emit("REC:watchlist", this.watchlist.snapshot());
+      if (!ghost) {
+        // The account's own Watch later list (guests have none)
+        connectWatchlist(this, socket);
+      }
       socket.emit("REC:schedule", this.schedule);
       if (!ghost) {
         // Ghosts never see the call (and the roster didn't change)
@@ -543,7 +544,6 @@ export class Room {
       nameMap: abbrNameMap,
       pictureMap: abbrPictureMap,
       playlist: this.playlist,
-      watchlist: this.watchlist.items,
       loop: this.loop,
       subtitleOffset: this.subtitleOffset,
       subtitleScale: this.subtitleScale,
@@ -578,8 +578,7 @@ export class Room {
     if (roomObj.playlist) {
       this.playlist = roomObj.playlist;
     }
-    // Rooms from before the Watch later list have none
-    this.watchlist = new Watchlist(normalizeWatchlist(roomObj.watchlist));
+    // `watchlist` (the old per-room Watch later list) moved to the host's account list in migration 11: ignored
     if (roomObj.playbackRate) {
       this.playbackRate = roomObj.playbackRate;
     }

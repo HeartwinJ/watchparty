@@ -27,12 +27,27 @@ vi.mock("../App/ui/toast", async (importOriginal) => ({
 let historyItems: unknown[] = [];
 let seriesItems: unknown[] = [];
 let seriesResume: Response | null = null;
+let hostedRooms: unknown[] = [];
+const bodies: Record<string, unknown> = {};
 const calls: { url: string; method: string }[] = [];
 vi.mock("../../utils/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/api")>()),
   apiFetch: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method });
+    if (typeof init?.body === "string") {
+      bodies[url] = JSON.parse(init.body);
+    }
+    if (url === "/rooms/mine" && hostedRooms.length) {
+      return new Response(
+        JSON.stringify({
+          hosted: hostedRooms,
+          hostedTotal: hostedRooms.length,
+          joined: [],
+          limit: 3,
+        }),
+      );
+    }
     if (url.startsWith("/history?")) {
       return new Response(JSON.stringify(historyItems));
     }
@@ -94,6 +109,7 @@ beforeEach(() => {
   historyItems = [];
   seriesItems = [];
   seriesResume = null;
+  hostedRooms = [];
   calls.length = 0;
   navigate.mockClear();
   window.localStorage.clear();
@@ -150,6 +166,35 @@ describe("Continue watching", () => {
       expect(navigate).toHaveBeenCalledWith("/watch/brave-otter"),
     );
     expect(calls).toContainEqual({ url: "/history/7/resume", method: "POST" });
+  });
+
+  it("asks whether to resume in a new room or one the account hosts", async () => {
+    historyItems = [item({ id: 7 })];
+    hostedRooms = [
+      {
+        roomId: "movie-den",
+        title: "Movie den",
+        lastUpdateTime: 1,
+        createdAt: 1,
+        peopleNow: 0,
+        nowPlaying: null,
+        passwordEnabled: true,
+        notifications: false,
+        schedule: null,
+      },
+    ];
+    renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: /^Resume / }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open Example Show in…",
+    });
+    // Nobody's in it: no warning about changing what people watch
+    expect(dialog.textContent).not.toMatch(/for everyone/);
+    fireEvent.click(screen.getByRole("button", { name: /^Movie den/ }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/watch/brave-otter"),
+    );
+    expect(bodies["/history/7/resume"]).toEqual({ roomId: "movie-den" });
   });
 
   it("removes a card", async () => {

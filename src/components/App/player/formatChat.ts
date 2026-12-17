@@ -58,7 +58,7 @@ export function describeChatCommand(
     case "playlistAddMany":
       return describePlaylistAddMany(msg);
     case "watchlistAdd":
-      // msg is the saved title (never a URL)
+      // Old chat lines from when Watch later was per room (no longer posted); msg is the saved title (never a URL)
       return `saved ${msg} for later`;
     case "seek":
       return `jumped to ${formatTimestamp(msg)}`;
@@ -141,7 +141,7 @@ export function isPersonlessLine(m: Pick<ChatMessageBase, "id">): boolean {
 }
 
 /**
- * `nowPlaying` lines: msg is JSON `{via: "queue"|"nextEpisode", title}` (the server's readable name, never an
+ * `nowPlaying` lines: msg is JSON `{via: "queue"|"nextEpisode"|"home", title}` (the server's readable name, never an
  * AIOStreams URL) or `{via, url}` when it had none, named like a `host` line. → "Now playing Spring (from the queue)"
  */
 function describeNowPlaying(
@@ -168,7 +168,9 @@ function describeNowPlaying(
       ? " (from the queue)"
       : data.via === "nextEpisode"
         ? " (next episode)"
-        : "";
+        : data.via === "home"
+          ? " (started from Home)"
+          : "";
   return name
     ? `Now playing ${name}${why}`
     : `Now playing the next video${why}`;

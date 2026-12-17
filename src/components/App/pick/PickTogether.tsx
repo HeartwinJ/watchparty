@@ -16,6 +16,7 @@ import {
 import { Deck } from "./Deck";
 import { MatchReveal, Shortlist, type SaveForLater } from "./Outcome";
 import { savedItemFor } from "../watchlist/logic";
+import { useCanWatchLater } from "../watchlist/useWatchLater";
 import styles from "./Pick.module.css";
 
 const PHONE_QUERY = "(max-width: 768px)";
@@ -184,18 +185,25 @@ function StatusLine({ session }: { session: PickSessionInfo }) {
  */
 export function PickTogether({ room }: { room: Room }) {
   const { state, clientId, pick } = room;
-  // Watch later on the reveal and the shortlist (catalog titles only)
-  const later: SaveForLater = {
-    isSaved: (catalogId) => Boolean(savedItemFor(state.watchlist, catalogId)),
-    toggle: (title) => {
-      const saved = savedItemFor(room.store.get().watchlist, title.catalogId);
-      room.cmd.watchlist(
-        saved
-          ? { action: "remove", id: saved.id }
-          : { action: "add", item: title },
-      );
-    },
-  };
+  // Watch later on the reveal and the shortlist (catalog titles only; accounts only: guests have no list)
+  const canSave = useCanWatchLater(room);
+  const later: SaveForLater | undefined = !canSave
+    ? undefined
+    : {
+        isSaved: (catalogId) =>
+          Boolean(savedItemFor(state.watchlist, catalogId)),
+        toggle: (title) => {
+          const saved = savedItemFor(
+            room.store.get().watchlist,
+            title.catalogId,
+          );
+          room.cmd.watchlist(
+            saved
+              ? { action: "remove", id: saved.id }
+              : { action: "add", item: title },
+          );
+        },
+      };
   const isPhone = useMediaQuery(PHONE_QUERY, false, {
     getInitialValueInEffect: false,
   });
@@ -228,7 +236,11 @@ export function PickTogether({ room }: { room: Room }) {
     content = (
       <div className={styles.body}>
         <StatusLine session={session} />
-        <Deck cards={state.pickDeck.cards} onVote={pick.swipe} />
+        <Deck
+          cards={state.pickDeck.cards}
+          onVote={pick.swipe}
+          canSave={canSave}
+        />
       </div>
     );
   } else if (

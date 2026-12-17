@@ -1,13 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { migrateRoomWatchlists } from "./watchlistStore.ts";
 
 /**
  * SQLite persistence (built-in node:sqlite, no extra dependency).
  * Schema changes go in MIGRATIONS: each entry runs once, in order, and
- * PRAGMA user_version records how many have been applied.
+ * PRAGMA user_version records how many have been applied. An entry is SQL, or a list of steps (SQL or a function
+ * that moves data), all in the migration's transaction.
  */
-const MIGRATIONS: string[] = [
+type MigrationStep = string | ((db: DatabaseSync) => void);
+const MIGRATIONS: (MigrationStep | MigrationStep[])[] = [
   // 1: rooms + uploaded subtitles (previously Postgres + Redis)
   `CREATE TABLE rooms (
     roomId TEXT PRIMARY KEY,
@@ -172,6 +175,26 @@ const MIGRATIONS: string[] = [
     updatedAt INTEGER NOT NULL,
     PRIMARY KEY (userId, seriesId)
   );`,
+  // 11: Watch later per account (utils/watchlistStore.ts) instead of per room: one row per item, ordered by position,
+  // at most 100 per account, deleted with the account; url is server-only. Every room's old list (`watchlist` in the
+  // room JSON) moves to its host account's list and leaves the room JSON.
+  [
+    `CREATE TABLE watchlist (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      type TEXT,
+      catalogId TEXT,
+      title TEXT NOT NULL,
+      year INTEGER,
+      poster TEXT,
+      url TEXT,
+      addedAt INTEGER NOT NULL
+    );
+    CREATE INDEX watchlist_user ON watchlist (userId, position);`,
+    migrateRoomWatchlists,
+  ],
 ];
 
 /** The schema version a fully migrated database has (its PRAGMA user_version) */
@@ -185,7 +208,13 @@ export function migrate(db: DatabaseSync) {
   while (version < MIGRATIONS.length) {
     db.exec("BEGIN");
     try {
-      db.exec(MIGRATIONS[version]);
+      for (const step of [MIGRATIONS[version]].flat()) {
+        if (typeof step === "string") {
+          db.exec(step);
+        } else {
+          step(db);
+        }
+      }
       version += 1;
       // PRAGMA can't take bound parameters, version is always an integer we computed
       db.exec(`PRAGMA user_version = ${version}`);

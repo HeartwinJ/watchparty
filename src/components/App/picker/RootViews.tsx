@@ -314,7 +314,7 @@ export function UrlView({
   const later = actions.watchLater;
   const saveForLater = () => {
     later?.addLink(url);
-    toast("Saved for later · it's in the Queue tab under Watch later");
+    toast("Saved to your Watch later · it's in the Queue tab and on Home");
     close();
   };
   const queueMode = useQueueMode();

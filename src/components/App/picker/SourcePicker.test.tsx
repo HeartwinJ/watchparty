@@ -10,6 +10,7 @@ import {
 import { usePickerActions } from "./SourcePicker";
 import { loadRecents } from "./pickerLogic";
 import { show, stream } from "./fixtures";
+import { Providers } from "../../../test/renderRoom";
 
 function fakeRoom(over: Partial<Room["state"]> = {}) {
   const room = {
@@ -104,7 +105,6 @@ describe("usePickerActions", () => {
       title: show.name,
       year: null,
       poster: null,
-      addedBy: { id: "x" },
       addedAt: 1,
     };
     const room = fakeRoom({ watchlist: [] });
@@ -139,6 +139,21 @@ describe("usePickerActions", () => {
       action: "remove",
       id: "w1",
     });
+  });
+
+  it("offers no Watch later to guests or ghosts (they have no list)", () => {
+    const guest = renderHook(() => usePickerActions(fakeRoom()), {
+      wrapper: ({ children }) => (
+        <Providers role="guest" roomUi={false}>
+          {children}
+        </Providers>
+      ),
+    });
+    expect(guest.result.current.watchLater).toBeUndefined();
+    const ghost = renderHook(() => usePickerActions(fakeRoom({ ghost: true })));
+    expect(ghost.result.current.watchLater).toBeUndefined();
+    const member = renderHook(() => usePickerActions(fakeRoom()));
+    expect(member.result.current.watchLater).toBeDefined();
   });
 
   it("reports who is sharing", () => {

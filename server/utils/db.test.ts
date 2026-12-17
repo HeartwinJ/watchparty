@@ -50,6 +50,7 @@ describe("db", () => {
       "account_rooms",
       "taste_swipes",
       "series_progress",
+      "watchlist",
     ]) {
       db.exec(`DROP TABLE ${table}`);
     }

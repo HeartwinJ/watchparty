@@ -60,18 +60,22 @@ export interface PickDeps {
   queue: () => PlaylistVideo[];
   /** This room's history, newest first (server-only: has URLs) */
   history: () => HistoryEntry[];
-  /** The room's Watch later list (server-only: links have URLs) */
-  watchlist: () => StoredWatchlistItem[];
+  /** An account's Watch later list (server-only: links have URLs) */
+  watchlist: (userId: string) => StoredWatchlistItem[];
   /** Plays a queue item (and takes it out of the queue); false when it isn't there anymore */
   playQueueItem: (url: string, by: string) => boolean;
-  /** Plays a Watch later link (and takes it off the list); false when it isn't there anymore */
-  playWatchlistItem: (id: string, by: string) => boolean;
+  /** Plays an account's Watch later link (and takes it off that list); false when it isn't there anymore */
+  playWatchlistItem: (userId: string, id: string, by: string) => boolean;
   playHistoryItem: (entry: HistoryEntry, by: string) => void;
   /**
-   * A "later" swipe: adds the catalog title to the room's Watch later list as that person, like CMD:watchlist add
-   * (validated there; a duplicate does nothing, a full list tells them)
+   * A "later" swipe: adds the catalog title to the swiper's own Watch later list, like CMD:watchlist add (validated
+   * there; a duplicate does nothing, a full list tells them). Accounts only.
    */
-  saveForLater: (clientId: string, title: WatchlistTitleInput) => void;
+  saveForLater: (
+    clientId: string,
+    userId: string,
+    title: WatchlistTitleInput,
+  ) => void;
   /**
    * These accounts' progress in a series, across every room they watched it in (utils/seriesProgress.ts). Optional:
    * without it only the room's history counts.
@@ -203,7 +207,7 @@ export function continuePoolItems(history: HistoryEntry[]): PoolItem[] {
 }
 
 /**
- * The room's Watch later list as pool items: titles keep their addon id (they play like catalog titles), links get
+ * An account's Watch later list as pool items: titles keep their addon id (they play like catalog titles), links get
  * an opaque "watch:…" id (the server hosts them, their URLs stay here)
  */
 export function watchlistPoolItems(items: StoredWatchlistItem[]): PoolItem[] {
@@ -292,7 +296,11 @@ export class PickController {
   /** Card id → the queue URL / history entry / Watch later link (never sent to clients) */
   private roomItems = new Map<
     string,
-    { url: string; entry?: HistoryEntry; watchlistId?: string }
+    {
+      url: string;
+      entry?: HistoryEntry;
+      watchlist?: { userId: string; id: string };
+    }
   >();
   /** clientId → account of the people who started or joined the session (series progress); guests aren't in it */
   private accounts = new Map<string, string>();
@@ -360,15 +368,24 @@ export class PickController {
         return;
       }
       case "swipe": {
+        if (cmd.vote === "later" && !actor.userId) {
+          // Guests have no Watch later list: the card stays
+          return;
+        }
         const item = s.item(cmd.id);
         const outcome = s.swipe(actor.clientId, cmd.id, cmd.vote, roomSize);
         if (outcome === "ignored") {
           return;
         }
-        if (cmd.vote === "later" && item?.catalogId && item.card.type) {
+        if (
+          cmd.vote === "later" &&
+          actor.userId &&
+          item?.catalogId &&
+          item.card.type
+        ) {
           // Only catalog titles get here (the session ignores "later" on anything else): no URL involved
           try {
-            this.deps.saveForLater(actor.clientId, {
+            this.deps.saveForLater(actor.clientId, actor.userId, {
               type: item.card.type,
               catalogId: item.catalogId,
               title: item.card.name,
@@ -449,14 +466,7 @@ export class PickController {
       const entry = history.find((e) => `continue:${e.id}` === item.card.id)!;
       this.roomItems.set(item.card.id, { url: entry.url, entry });
     }
-    const saved = this.deps.watchlist();
-    const later = watchlistPoolItems(saved);
-    saved.forEach((w) => {
-      if (w.url) {
-        this.roomItems.set(`watch:${w.id}`, { url: w.url, watchlistId: w.id });
-      }
-    });
-    s.addItems([...queue, ...later, ...cont]);
+    s.addItems([...queue, ...cont]);
     s.join(actor.clientId);
     this.loadTaste(s, actor);
     for (const type of types) {
@@ -466,11 +476,13 @@ export class PickController {
     this.broadcast();
   }
 
+  /** For an account that starts or joins: its taste, and its Watch later list in the pool */
   private loadTaste(s: PickSession, actor: PickActor) {
     if (!actor.userId) {
       return;
     }
     this.accounts.set(actor.clientId, actor.userId);
+    this.addSaved(s, actor.userId);
     this.deps.loadTaste(actor.userId).then(
       (taste) => {
         if (this.session === s) {
@@ -479,6 +491,28 @@ export class PickController {
       },
       (e) => this.deps.log?.(`[pick] taste failed: ${(e as Error)?.name}`),
     );
+  }
+
+  /** An account's Watch later items join the pool (links keep their URL here, server-side) */
+  private addSaved(s: PickSession, userId: string) {
+    let saved: StoredWatchlistItem[];
+    try {
+      saved = this.deps.watchlist(userId);
+    } catch (e) {
+      this.deps.log?.(`[pick] Watch later failed: ${(e as Error)?.name}`);
+      return;
+    }
+    saved.forEach((w) => {
+      if (w.url && !this.roomItems.has(`watch:${w.id}`)) {
+        this.roomItems.set(`watch:${w.id}`, {
+          url: w.url,
+          watchlist: { userId, id: w.id },
+        });
+      }
+    });
+    if (s.addItems(watchlistPoolItems(saved)) && s.status === "active") {
+      this.dealAll();
+    }
   }
 
   /** Adds up to `take` titles of a catalog list to the pool (once per list per session), then deals */
@@ -615,8 +649,14 @@ export class PickController {
     }
     if (room.entry) {
       this.deps.playHistoryItem(room.entry, actor.clientId);
-    } else if (room.watchlistId) {
-      if (!this.deps.playWatchlistItem(room.watchlistId, actor.clientId)) {
+    } else if (room.watchlist) {
+      if (
+        !this.deps.playWatchlistItem(
+          room.watchlist.userId,
+          room.watchlist.id,
+          actor.clientId,
+        )
+      ) {
         actor.reply("That video isn't on the Watch later list anymore.");
       }
     } else if (!this.deps.playQueueItem(room.url, actor.clientId)) {

@@ -1,4 +1,4 @@
-// The Watch later list's pure parts (watchlist.ts): command parsing, stored-data validation and the list itself.
+// Watch later's pure parts (watchlist.ts): command parsing and validation of old room lists (the migration).
 import { describe, expect, it } from "vitest";
 import {
   cleanPoster,
@@ -8,8 +8,8 @@ import {
   normalizeWatchlist,
   parseLinkUrl,
   parseWatchlistCommand,
+  isWatchlistId,
   publicItem,
-  Watchlist,
   WATCHLIST_LIMITS,
   youTubeThumbnail,
 } from "./watchlist.ts";
@@ -21,7 +21,6 @@ const title = {
   year: 1994,
   poster: "https://img.example.com/p.jpg",
 };
-const by = { id: "c1", name: "Alex" };
 
 describe("parseWatchlistCommand", () => {
   it("accepts titles and cleans them", () => {
@@ -119,6 +118,12 @@ describe("parseWatchlistCommand", () => {
     expect(
       parseWatchlistCommand({ action: "move", id: "x", toIndex: 2 }),
     ).toEqual({ action: "move", id: "x", toIndex: 2 });
+    expect(parseWatchlistCommand({ action: "list", id: "x" })).toEqual({
+      action: "list",
+    });
+    expect(isWatchlistId("abc_-1")).toBe(true);
+    expect(isWatchlistId("../x")).toBe(false);
+    expect(isWatchlistId(1)).toBe(false);
     for (const raw of [
       null,
       "remove",
@@ -165,71 +170,6 @@ describe("helpers", () => {
   });
 });
 
-describe("Watchlist", () => {
-  it("adds titles and links once, never shows URLs, and stops at the limit", () => {
-    const w = new Watchlist();
-    const a = w.addTitle(
-      { type: "movie", catalogId: "tt1", title: "One" },
-      by,
-      5,
-    );
-    expect(a.result).toBe("added");
-    expect(a.item).toMatchObject({
-      kind: "title",
-      catalogId: "tt1",
-      year: null,
-      poster: null,
-      addedBy: by,
-      addedAt: 5,
-    });
-    expect(
-      w.addTitle({ type: "movie", catalogId: "tt1", title: "Again" }, by, 6),
-    ).toEqual({ result: "duplicate", item: null });
-    const link = w.addLink("https://example.com/a.mp4", "a.mp4", null, by, 7);
-    expect(link.item).toMatchObject({
-      kind: "link",
-      type: null,
-      url: "https://example.com/a.mp4",
-    });
-    expect(
-      w.addLink("https://example.com/a.mp4", "a.mp4", null, by, 8).result,
-    ).toBe("duplicate");
-    expect(JSON.stringify(w.snapshot())).not.toContain("example.com");
-    expect(publicItem(link.item!)).not.toHaveProperty("url");
-    for (let i = w.items.length; i < WATCHLIST_LIMITS.max; i++) {
-      w.addTitle(
-        { type: "movie", catalogId: `tt${100 + i}`, title: "X" },
-        by,
-        9,
-      );
-    }
-    expect(w.items).toHaveLength(WATCHLIST_LIMITS.max);
-    expect(
-      w.addTitle({ type: "movie", catalogId: "tt99999", title: "X" }, by, 9),
-    ).toEqual({ result: "full", item: null });
-    expect(
-      w.addLink("https://example.com/b.mp4", "b", null, by, 9).result,
-    ).toBe("full");
-  });
-
-  it("removes and moves by id", () => {
-    const w = new Watchlist();
-    const ids = ["tt1", "tt2", "tt3"].map(
-      (catalogId) =>
-        w.addTitle({ type: "movie", catalogId, title: catalogId }, by, 1).item!
-          .id,
-    );
-    expect(w.move(ids[0], 99)).toBe(true);
-    expect(w.items.map((i) => i.catalogId)).toEqual(["tt2", "tt3", "tt1"]);
-    expect(w.move(ids[1], 0)).toBe(false);
-    expect(w.move("nope", 0)).toBe(false);
-    expect(w.get(ids[2])?.catalogId).toBe("tt3");
-    expect(w.remove(ids[2])?.catalogId).toBe("tt3");
-    expect(w.remove(ids[2])).toBeNull();
-    expect(w.items).toHaveLength(2);
-  });
-});
-
 describe("normalizeWatchlist", () => {
   const stored = {
     id: "a1",
@@ -242,6 +182,8 @@ describe("normalizeWatchlist", () => {
     addedBy: { id: "c1", name: "Alex" },
     addedAt: 10,
   };
+  // Old room lists had who added each item: it isn't kept
+  const clean = ({ addedBy: _by, ...rest }: Record<string, unknown>) => rest;
   it("keeps valid items and drops damaged ones", () => {
     const link = {
       ...stored,
@@ -250,7 +192,6 @@ describe("normalizeWatchlist", () => {
       type: null,
       catalogId: null,
       url: "https://youtu.be/dQw4w9WgXcQ",
-      addedBy: { id: "c2" },
     };
     expect(normalizeWatchlist(undefined)).toEqual([]);
     expect(normalizeWatchlist("x")).toEqual([]);
@@ -261,8 +202,6 @@ describe("normalizeWatchlist", () => {
         link,
         null,
         { ...stored, id: "b", kind: "title", type: "x" },
-        { ...stored, id: "c", addedBy: null },
-        { ...stored, id: "d", addedBy: { id: "" } },
         { ...stored, id: "e", addedAt: "x" },
         {
           ...link,
@@ -273,9 +212,9 @@ describe("normalizeWatchlist", () => {
         { ...stored, id: "h", title: "" },
       ]),
     ).toEqual([
-      stored,
+      clean(stored),
       {
-        ...link,
+        ...clean(link),
         kind: "youtube",
         url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       },
@@ -288,5 +227,19 @@ describe("normalizeWatchlist", () => {
       id: `i${i}`,
     }));
     expect(normalizeWatchlist(many)).toHaveLength(WATCHLIST_LIMITS.max);
+  });
+
+  it("never shows a link's URL in the public item", () => {
+    const [item] = normalizeWatchlist([
+      {
+        ...stored,
+        kind: "link",
+        type: null,
+        catalogId: null,
+        url: "https://example.com/a.mp4",
+      },
+    ]);
+    expect(item.url).toBe("https://example.com/a.mp4");
+    expect(publicItem(item)).not.toHaveProperty("url");
   });
 });

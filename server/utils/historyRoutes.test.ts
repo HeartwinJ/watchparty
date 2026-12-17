@@ -152,6 +152,8 @@ describe("history routes", () => {
       video: AIO,
       meta,
       position: 600,
+      // Readable, for the chat line and history in a chosen room: never the URL
+      name: "Example Show · S01E02",
     });
     const items = listHistory(db);
     expect(items).toHaveLength(1);

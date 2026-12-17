@@ -27,6 +27,43 @@ export async function throwIfRoomLimit(response: Response): Promise<void> {
   }
 }
 
+/** Home's "Open in" chose a room that can't be used: not the caller's (403 forbidden) or gone (404 room_not_found) */
+export class RoomChoiceError extends Error {
+  constructor(reason: "forbidden" | "room_not_found") {
+    super(
+      reason === "forbidden"
+        ? "You can only open things in rooms you host."
+        : "That room doesn't exist anymore.",
+    );
+    this.name = "RoomChoiceError";
+  }
+}
+
+/** Throws RoomChoiceError when the chosen room was refused, else does nothing */
+export async function throwIfRoomRefused(response: Response): Promise<void> {
+  if (response.status !== 403 && response.status !== 404) {
+    return;
+  }
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (body?.error === "forbidden" || body?.error === "room_not_found") {
+    throw new RoomChoiceError(body.error);
+  }
+}
+
+/** The request init for POST …/resume or …/open: `{roomId}` when Home chose one of the caller's rooms */
+export function openInit(roomId?: string): RequestInit {
+  return roomId
+    ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId }),
+      }
+    : { method: "POST" };
+}
+
 /** DELETE /rooms/:roomId refused: only the room's host (or the platform owner) can delete it */
 export class NotRoomHostError extends Error {
   constructor() {
