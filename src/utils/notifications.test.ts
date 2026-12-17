@@ -57,6 +57,11 @@ const room = (over: Partial<AccountRoom>): AccountRoom => ({
   passwordEnabled: true,
   schedule: null,
   notifications: true,
+  lastPlayed: null,
+  poster: null,
+  art: null,
+  people: [],
+  hostName: null,
   ...over,
 });
 

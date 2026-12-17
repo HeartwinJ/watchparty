@@ -1,0 +1,269 @@
+/* The title detail modal: art header with the logo or name, then the description, episodes and more like this */
+
+.content {
+  overflow: hidden;
+  background: var(--wp-surface-1);
+  border: 1px solid var(--wp-border);
+}
+
+.close {
+  position: absolute;
+  top: calc(var(--wp-sp-3) + var(--wp-safe-top));
+  right: var(--wp-sp-3);
+  z-index: 3;
+  border-radius: 50%;
+  background: var(--wp-glass);
+  backdrop-filter: var(--wp-glass-blur);
+  color: var(--wp-text);
+}
+
+.header {
+  position: relative;
+  min-height: 300px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--wp-surface-2);
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      0deg,
+      var(--wp-surface-1) 0%,
+      color-mix(in srgb, var(--wp-surface-1) 55%, transparent) 40%,
+      transparent 75%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--wp-surface-1) 70%, transparent) 0%,
+      transparent 60%
+    );
+}
+
+.headerContent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-3);
+  width: 100%;
+  padding: 72px var(--wp-sp-6) var(--wp-sp-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--wp-fs-3xl);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.logo {
+  display: block;
+  max-width: min(380px, 75%);
+  max-height: 120px;
+  object-fit: contain;
+  object-position: left bottom;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--wp-sp-3);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rating svg {
+  color: var(--wp-accent-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wp-sp-2);
+}
+
+.body {
+  padding: var(--wp-sp-2) var(--wp-sp-6)
+    calc(var(--wp-sp-6) + var(--wp-safe-bottom));
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  color: var(--wp-text-2);
+}
+
+.muted {
+  color: var(--wp-text-2);
+}
+
+.description {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--wp-text-2);
+  line-height: 1.6;
+}
+
+.section {
+  margin-top: var(--wp-sp-5);
+}
+
+.section h3 {
+  margin: 0 0 var(--wp-sp-3);
+  font-size: var(--wp-fs-lg);
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wp-sp-3);
+  margin-bottom: var(--wp-sp-3);
+}
+
+.sectionHead h3 {
+  margin: 0;
+}
+
+.seasons {
+  display: flex;
+  gap: var(--wp-sp-2);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.seasonChip {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-full);
+  background: var(--wp-surface-2);
+  color: var(--wp-text-2);
+  font: inherit;
+  font-size: var(--wp-fs-sm);
+  cursor: pointer;
+}
+
+.seasonChip[aria-pressed="true"] {
+  border-color: var(--wp-accent);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+}
+
+.seasonChip:focus-visible,
+.episode:focus-visible {
+  outline: 2px solid var(--wp-accent-text);
+  outline-offset: 2px;
+}
+
+.episodes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.episode {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-3);
+  width: 100%;
+  padding: var(--wp-sp-2) var(--wp-sp-3);
+  border: 0;
+  border-radius: var(--wp-r-md);
+  background: none;
+  color: var(--wp-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.episode:hover {
+  background: var(--wp-surface-2);
+}
+
+.episode[data-state="watched"] {
+  color: var(--wp-text-3);
+}
+
+.epNumber {
+  flex: none;
+  width: 2.2em;
+  color: var(--wp-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.epTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epWatched {
+  flex: none;
+  color: var(--wp-success);
+}
+
+.epCurrent {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+  font-size: var(--wp-fs-xs);
+}
+
+.more {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--wp-sp-3);
+}
+
+@media (max-width: 768px) {
+  .header {
+    min-height: 240px;
+  }
+  .headerContent {
+    padding: 64px var(--wp-sp-4) var(--wp-sp-3);
+  }
+  .title {
+    font-size: var(--wp-fs-2xl);
+  }
+  .body {
+    padding: var(--wp-sp-2) var(--wp-sp-4)
+      calc(var(--wp-sp-6) + var(--wp-safe-bottom));
+  }
+  .episodes {
+    max-height: none;
+  }
+}

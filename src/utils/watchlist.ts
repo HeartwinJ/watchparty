@@ -1,4 +1,5 @@
-// Home's Watch later (the account's own list): GET /watchlist, DELETE /watchlist/:id, POST /watchlist/:id/open.
+// Home's Watch later (the account's own list): GET /watchlist, POST /watchlist, DELETE /watchlist/:id,
+// POST /watchlist/:id/open.
 // Never sees a URL: saved links keep theirs on the server.
 import { apiFetch } from "./api";
 import { navigate } from "../router";
@@ -14,6 +15,31 @@ export async function fetchWatchlist(
   }
   const data: unknown = await response.json();
   return Array.isArray(data) ? (data as WatchlistItem[]) : [];
+}
+
+export class WatchlistFullError extends Error {
+  constructor() {
+    super("Your Watch later list is full. Remove something first.");
+    this.name = "WatchlistFullError";
+  }
+}
+
+/** Saves a catalog title (the saved item; the one already there when it was saved before) */
+export async function addWatchlistTitle(
+  item: WatchlistTitleInput,
+): Promise<WatchlistItem> {
+  const response = await apiFetch("/watchlist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item }),
+  });
+  if (response.status === 409) {
+    throw new WatchlistFullError();
+  }
+  if (!response.ok) {
+    throw new Error(`watchlist add ${response.status}`);
+  }
+  return (await response.json()) as WatchlistItem;
 }
 
 export async function deleteWatchlistItem(id: string): Promise<void> {

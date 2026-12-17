@@ -1,41 +1,27 @@
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
 import { IconPlayerPlayFilled, IconSearch, IconX } from "@tabler/icons-react";
-import {
-  deleteWatchlistItem,
-  fetchWatchlist,
-  openWatchlistItem,
-} from "../../utils/watchlist";
+import { openWatchlistItem } from "../../utils/watchlist";
+import type { WatchLater as WatchLaterList } from "../../utils/watchLaterList";
 import { itemFacts } from "../App/watchlist/logic";
-import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
 import { RoomChoiceError, RoomLimitError } from "../../utils/rooms";
 import { useOpenWhere } from "./OpenWhere";
-import styles from "./ContinueWatching.module.css";
+import { Row } from "./Row";
+import { Poster } from "./TitleCard";
+import styles from "./Rows.module.css";
 
 /**
  * Home's "Watch later" row: the account's own saved titles and links (the same list as the Queue tab's Watch later
- * in every room). A card asks where to open it (`useOpenWhere`: a new room, or one the account hosts; straight to a
- * new room when it hosts none): a title opens its streams there; a saved link plays there (and leaves the list). ×
- * removes. Hidden while loading, on errors and when empty.
+ * in every room, and what the hero's and the detail modal's Watch later toggle edits). A card asks where to open it
+ * (`useOpenWhere`: a new room, or one the account hosts; straight to a new room when it hosts none): a title opens
+ * its streams there; a saved link plays there (and leaves the list). × removes. Hidden while loading, on errors and
+ * when empty.
  */
-export const WatchLater = () => {
-  const [items, setItems] = useState<WatchlistItem[]>([]);
+export const WatchLater = ({ list }: { list: WatchLaterList }) => {
   const [opening, setOpening] = useState<string | null>(null);
   const where = useOpenWhere();
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchWatchlist(ctrl.signal)
-      .then(setItems)
-      .catch((e) => {
-        if (!ctrl.signal.aborted) {
-          console.warn("[watchlist]", e);
-        }
-      });
-    return () => ctrl.abort();
-  }, []);
-
-  if (items.length === 0) {
+  if (!list.available || list.items.length === 0) {
     return null;
   }
 
@@ -60,111 +46,55 @@ export const WatchLater = () => {
     }
   };
 
-  const remove = async (item: WatchlistItem) => {
-    const previous = items;
-    setItems(items.filter((i) => i.id !== item.id));
-    try {
-      await deleteWatchlistItem(item.id);
-    } catch (e) {
-      console.warn("[watchlist]", e);
-      setItems(previous);
-      toast(`Couldn't remove ${item.title}.`, { tone: "danger" });
-    }
-  };
-
   return (
-    <section aria-labelledby="later-title">
+    <Row id="later" title="Watch later">
       {where.modal}
-      <div className={styles.head}>
-        <h2 id="later-title">Watch later</h2>
-      </div>
-      <ul className={styles.row} aria-label="Watch later">
-        {items.map((item) => (
-          <LaterCard
-            key={item.id}
-            item={item}
-            busy={opening === item.id}
-            onOpen={() => open(item)}
-            onRemove={() => remove(item)}
-          />
-        ))}
-      </ul>
-    </section>
-  );
-};
-
-const LaterCard = ({
-  item,
-  busy,
-  onOpen,
-  onRemove,
-}: {
-  item: WatchlistItem;
-  busy: boolean;
-  onOpen: () => void;
-  onRemove: () => void;
-}) => {
-  const [posterFailed, setPosterFailed] = useState(false);
-  const isTitle = item.kind === "title";
-  return (
-    <li className={styles.item}>
-      <button
-        type="button"
-        className={styles.card}
-        onClick={onOpen}
-        aria-busy={busy}
-        disabled={busy}
-        aria-label={
-          isTitle ? `Find streams for ${item.title}` : `Play ${item.title}`
-        }
-      >
-        <span
-          className={styles.poster}
-          style={
-            {
-              "--g": avatarColor(item.catalogId ?? item.id),
-            } as React.CSSProperties
-          }
-          aria-hidden="true"
-        >
-          {item.poster && !posterFailed ? (
-            <img
-              src={item.poster}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setPosterFailed(true)}
-            />
-          ) : (
-            <span className={styles.initial}>
-              {item.title.trim().charAt(0).toUpperCase() || "?"}
-            </span>
-          )}
-          <span className={styles.play}>
-            {isTitle ? (
-              <IconSearch size={18} />
-            ) : (
-              <IconPlayerPlayFilled size={18} />
-            )}
-          </span>
-        </span>
-        <span className={styles.body}>
-          <span className={styles.title}>{item.title}</span>
-          <span className={styles.sub}>{itemFacts(item)}</span>
-          <span className={styles.left}>
-            {busy ? "Starting…" : isTitle ? "Find streams" : "Play"}
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        className={styles.remove}
-        onClick={onRemove}
-        aria-label={`Remove ${item.title} from Watch later`}
-        title="Remove"
-      >
-        <IconX size={14} />
-      </button>
-    </li>
+      {list.items.map((item) => {
+        const isTitle = item.kind === "title";
+        const busy = opening === item.id;
+        return (
+          <li key={item.id} className={`${styles.posterItem} ${styles.later}`}>
+            <button
+              type="button"
+              className={styles.titleCard}
+              onClick={() => open(item)}
+              aria-busy={busy}
+              disabled={busy}
+              aria-label={
+                isTitle
+                  ? `Find streams for ${item.title}`
+                  : `Play ${item.title}`
+              }
+            >
+              <Poster
+                src={item.poster}
+                name={item.title}
+                seed={item.catalogId ?? item.id}
+              />
+              <span className={styles.laterPlay} aria-hidden="true">
+                {isTitle ? (
+                  <IconSearch size={18} />
+                ) : (
+                  <IconPlayerPlayFilled size={18} />
+                )}
+              </span>
+              <span className={styles.titleName}>{item.title}</span>
+              <span className={styles.titleFacts}>
+                {busy ? "Starting…" : itemFacts(item)}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={styles.laterRemove}
+              onClick={() => list.remove(item)}
+              aria-label={`Remove ${item.title} from Watch later`}
+              title="Remove"
+            >
+              <IconX size={14} />
+            </button>
+          </li>
+        );
+      })}
+    </Row>
   );
 };

@@ -6,6 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--wp-sp-2);
   padding: var(--wp-safe-top) calc(var(--wp-sp-5) + var(--wp-safe-right)) 0
     calc(var(--wp-sp-5) + var(--wp-safe-left));
   background: var(--wp-surface-1);
@@ -20,7 +21,17 @@
   }
 }
 
+/* Home's search, between the brand and the actions */
+.center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--wp-sp-5);
+}
+
 .right {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--wp-sp-2);
@@ -56,5 +67,34 @@
   }
   .admin :global(.mantine-Button-section) {
     margin: 0;
+  }
+}
+
+/* Create room: icon only on phones */
+.create {
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .createLabel {
+    display: none;
+  }
+  .create {
+    width: 36px;
+    padding: 0;
+  }
+  .create :global(.mantine-Button-section) {
+    margin: 0;
+  }
+  .user {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .center {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    padding: 0;
   }
 }

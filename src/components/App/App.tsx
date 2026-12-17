@@ -22,6 +22,7 @@ import { useSlashShortcut } from "./shell/shortcuts";
 import { shortMediaTitle } from "./shell/roomInfo";
 import { recordRecentRoom } from "../../utils/recentRooms";
 import { roomDisplayName } from "../../utils/rooms";
+import { usePendingPicker } from "./hooks/usePendingPicker";
 import { useAuth } from "../AuthGate/AuthGate";
 import { RoomDeleted } from "../StatusPage/RoomDeleted";
 import styles from "./App.module.css";
@@ -72,6 +73,7 @@ const RoomLayout = ({ room, roomId }: { room: Room; roomId: string }) => {
 
   // A ghost (view only) can't change what's playing
   useSlashShortcut(state.ghost ? noop : ui.openPicker);
+  usePendingPicker(roomId, ui.openPickerAt);
   useRecentRoom(room, roomId);
   useWatchLaterSync(room, roomId);
   useInstallNudgeActivity(room);

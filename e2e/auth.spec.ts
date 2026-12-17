@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { E2E_ADMIN } from "./env.ts";
 import { login, test, waitForRoom } from "./helpers.ts";
 
 // Runs against the server started with accounts on (ADMIN_PASSWORD set, the "auth" project).
@@ -104,7 +105,7 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
     guest.page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
   await expect(
-    guest.page.getByRole("heading", { name: "Watch together." }),
+    guest.page.getByRole("button", { name: "Create room" }),
   ).toHaveCount(0);
   // ...but the room still works for them
   await guest.page.goto(`/watch${room}`);
@@ -148,7 +149,7 @@ test("an invited member skips the room password and can be made the host", async
     .fill("member-password");
   await member.page.getByRole("button", { name: "Create account" }).click();
   await expect(
-    member.page.getByRole("heading", { name: "Watch together." }),
+    member.page.getByRole("button", { name: "Create room" }),
   ).toBeVisible();
   await expect(member.page.getByText("sam", { exact: true })).toBeVisible();
 
@@ -216,9 +217,9 @@ test("a member's rooms follow them to another device", async ({ join }) => {
     .fill("member-password");
   await laptop.page.getByRole("button", { name: "Create account" }).click();
   await expect(
-    laptop.page.getByText(/Rooms you start show up here/),
+    laptop.page.getByText("Rooms you start or join show up here"),
   ).toBeVisible();
-  await laptop.page.getByRole("button", { name: "Start a room" }).click();
+  await laptop.page.getByRole("button", { name: "Create room" }).click();
   await waitForRoom(laptop.page);
   const roomId = new URL(laptop.page.url()).pathname.split("/").pop()!;
 
@@ -241,10 +242,12 @@ test("a member's rooms follow them to another device", async ({ join }) => {
   await expect(yours.getByText(prettyName(roomId))).toBeVisible();
   // Device A is in it right now
   await expect(yours.getByText("1 watching")).toBeVisible();
-  const joined = phone.page.locator("section", {
-    has: phone.page.getByRole("heading", { name: "Recently joined" }),
-  });
-  await expect(joined.getByText(prettyName(ownerRoom))).toBeVisible();
+  // ...and the room it joined, in the same row
+  await expect(
+    yours.getByRole("link", {
+      name: new RegExp(`^${prettyName(ownerRoom)},.*Hosted by ${E2E_ADMIN}`),
+    }),
+  ).toBeVisible();
 
   // Opening it from there goes into the room
   await yours.getByText(prettyName(roomId)).click();
@@ -270,7 +273,7 @@ test("a member changes their password from the Account dialog: the other device 
     .fill("first-password");
   await laptop.page.getByRole("button", { name: "Create account" }).click();
   await expect(
-    laptop.page.getByRole("heading", { name: "Watch together." }),
+    laptop.page.getByRole("button", { name: "Create room" }),
   ).toBeVisible();
   const room = await createRoom(laptop.page);
 

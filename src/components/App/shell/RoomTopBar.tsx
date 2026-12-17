@@ -47,10 +47,11 @@ import { isWebRTCShare } from "../logic/media";
 import { GhostIndicator } from "./GhostIndicator";
 import { ScheduleChip } from "./Schedule";
 import { showMeeting } from "../call/meeting";
+import { RoomSwitcher } from "../../RoomSwitcher/RoomSwitcher";
 
 /**
- * The room's top bar: home link, room name, the source-picker trigger, sync status, avatars, invite,
- * sidebar toggle and the overflow menu. On phones only the room name, sync, invite and menu remain.
+ * The room's top bar: home link, room name, the source-picker trigger, sync status, avatars, the Rooms switcher
+ * (accounts), invite, sidebar toggle and the overflow menu. On phones only the room name, sync, invite and menu remain.
  */
 export const RoomTopBar = ({
   room,
@@ -150,6 +151,10 @@ export const RoomTopBar = ({
         )}
         {!isPhone && <PickPill room={room} />}
         {!ghost && <CallControl room={room} isPhone={isPhone} />}
+        {/* Jump to another of your rooms: accounts only (guests have just this room), never for ghosts */}
+        {hasAccount && !ghost && (
+          <RoomSwitcher currentRoomId={roomId} compact />
+        )}
         <InviteButton
           isPhone={isPhone}
           password={canControl ? roomPassword(state.roomAccess) : undefined}

@@ -1,0 +1,299 @@
+/* 16:9 cards: Continue watching and Your rooms. Art under a dark gradient, text on top. */
+
+.item {
+  position: relative;
+  flex: none;
+  width: 300px;
+  scroll-snap-align: start;
+}
+
+@media (max-width: 600px) {
+  .item {
+    width: 252px;
+  }
+}
+
+.card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-lg);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--g) 45%, var(--wp-surface-2)),
+    var(--wp-surface-1) 75%
+  );
+  color: var(--wp-on-video);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform var(--wp-dur-base) var(--wp-ease),
+    border-color var(--wp-dur-fast),
+    box-shadow var(--wp-dur-base);
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  border-color: var(--wp-border-strong);
+  box-shadow: var(--wp-sh-2);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--wp-accent-text);
+  outline-offset: 2px;
+}
+
+.card:disabled {
+  cursor: progress;
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--wp-stage) 92%, transparent) 0%,
+    color-mix(in srgb, var(--wp-stage) 55%, transparent) 45%,
+    color-mix(in srgb, var(--wp-stage) 10%, transparent) 100%
+  );
+}
+
+.initial {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--wp-fs-3xl);
+  font-weight: 700;
+  color: var(--wp-on-video-2);
+  opacity: 0.5;
+}
+
+.body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--wp-sp-3);
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 650;
+  font-size: var(--wp-fs-md);
+  line-height: 1.25;
+}
+
+.name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wp-on-video-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  min-width: 0;
+  margin-top: 4px;
+  color: var(--wp-on-video-2);
+  font-size: var(--wp-fs-xs);
+}
+
+.status > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-success-soft);
+  color: var(--wp-success);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+}
+
+.liveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: var(--wp-r-full);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+}
+
+/* No room password: anyone with the link can come in */
+.lock {
+  flex: none;
+  color: var(--wp-warning);
+}
+
+/* Progress along the bottom edge */
+.bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--wp-on-video) 22%, transparent);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--wp-accent);
+}
+
+.play {
+  position: absolute;
+  top: var(--wp-sp-3);
+  left: var(--wp-sp-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--wp-accent);
+  color: var(--wp-on-accent);
+  opacity: 0;
+  transform: scale(0.9);
+  transition:
+    opacity var(--wp-dur-fast),
+    transform var(--wp-dur-fast);
+}
+
+.card:hover .play,
+.card:focus-visible .play {
+  opacity: 1;
+  transform: none;
+}
+
+/* The corner button (remove / the room's menu) sits over the card, outside its link or button */
+.corner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wp-glass);
+  backdrop-filter: var(--wp-glass-blur);
+  color: var(--wp-on-video);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--wp-dur-fast);
+}
+
+.item:hover .corner,
+.item:focus-within .corner,
+.corner[aria-expanded="true"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .corner {
+    opacity: 1;
+  }
+}
+
+.corner:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--wp-accent-text);
+}
+
+/* The "New room" card at the end of Your rooms */
+.newCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wp-sp-2);
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px dashed var(--wp-border-strong);
+  border-radius: var(--wp-r-lg);
+  background: none;
+  color: var(--wp-text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--wp-dur-fast),
+    color var(--wp-dur-fast);
+}
+
+.newCard:hover {
+  border-color: var(--wp-accent);
+  color: var(--wp-text);
+}
+
+.newCard:focus-visible {
+  outline: 2px solid var(--wp-accent-text);
+  outline-offset: 2px;
+}
+
+.newCard small {
+  color: var(--wp-text-3);
+  font-size: var(--wp-fs-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .play {
+    transition: none;
+  }
+  .card:hover {
+    transform: none;
+  }
+}

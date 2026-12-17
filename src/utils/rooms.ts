@@ -78,7 +78,13 @@ export class NotRoomHostError extends Error {
  * Returns the room id (without the leading slash).
  */
 export async function createRoom(
-  opts: { video?: string; openNewTab?: boolean; replace?: boolean } = {},
+  opts: {
+    video?: string;
+    openNewTab?: boolean;
+    replace?: boolean;
+    /** Called with the new room's id (no slash) right before going there */
+    beforeNavigate?: (roomId: string) => void;
+  } = {},
 ): Promise<string> {
   const response = await apiFetch("/createRoom", {
     method: "POST",
@@ -91,6 +97,7 @@ export async function createRoom(
   }
   const { name } = (await response.json()) as { name: string };
   const path = "/watch" + name;
+  opts.beforeNavigate?.(name.replace(/^\//, ""));
   if (opts.openNewTab) {
     window.open(path);
   } else {

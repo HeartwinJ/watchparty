@@ -75,6 +75,17 @@ const more = () =>
   fireEvent.click(screen.getByRole("button", { name: "More options" }));
 
 describe("RoomTopBar", () => {
+  it("has the Rooms switcher for accounts, not for guests or ghosts", () => {
+    setup();
+    expect(screen.getByRole("button", { name: /^Rooms/ })).toBeTruthy();
+    cleanup();
+    setup({ role: "guest" });
+    expect(screen.queryByRole("button", { name: /^Rooms/ })).toBeNull();
+    cleanup();
+    setup({}, { ghost: true });
+    expect(screen.queryByRole("button", { name: /^Rooms/ })).toBeNull();
+  });
+
   it("desktop: room name, picker trigger with what's playing, avatars, sidebar toggle", () => {
     const { room } = setup(
       {},

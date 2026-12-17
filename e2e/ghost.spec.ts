@@ -10,9 +10,7 @@ async function login(page: Page) {
   await page.getByLabel("Username", { exact: true }).fill(E2E_ADMIN);
   await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Watch together." }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
 }
 
 const inTheRoom = (page: Page) => page.getByText(/^In the room · \d+$/);
@@ -35,7 +33,7 @@ test("the platform owner watches a member's room invisibly, then joins visibly",
     .fill("member-password");
   await member.page.getByRole("button", { name: "Create account" }).click();
   await expect(
-    member.page.getByRole("heading", { name: "Watch together." }),
+    member.page.getByRole("button", { name: "Create room" }),
   ).toBeVisible();
   const created = await member.page.request.post("/createRoom", { data: {} });
   expect(created.ok()).toBe(true);

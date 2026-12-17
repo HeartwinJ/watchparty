@@ -10,9 +10,7 @@ async function login(page: Page) {
   await page.getByLabel("Username", { exact: true }).fill(E2E_ADMIN);
   await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Watch together." }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
 }
 
 async function openSettings(page: Page) {
