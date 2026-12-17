@@ -13,17 +13,20 @@ import {
 } from "../../utils/history";
 import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
-import { RoomLimitError } from "../../utils/rooms";
+import { RoomChoiceError, RoomLimitError } from "../../utils/rooms";
+import { useOpenWhere } from "./OpenWhere";
 import styles from "./ContinueWatching.module.css";
 
 /**
  * Home's "Continue watching" row: the account's place in each series (across every room) and the unfinished history
- * of the rooms it hosts, newest first, one per title. A card starts a new room paused where it was left (or on a
+ * of the rooms it hosts, newest first, one per title. A card asks where to open it (`useOpenWhere`: a new room, or one
+ * the account hosts; straight to a new room when it hosts none) and starts it there where it was left (or on a
  * series' next episode). Hidden while loading, on errors and when empty.
  */
 export const ContinueWatching = () => {
   const [cards, setCards] = useState<ContinueCardModel[]>([]);
   const [resuming, setResuming] = useState<string | null>(null);
+  const where = useOpenWhere();
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -46,20 +49,23 @@ export const ContinueWatching = () => {
   }
 
   const resume = async (card: ContinueCardModel) => {
-    if (resuming !== null) {
+    if (resuming !== null || where.choosing) {
       return;
     }
-    setResuming(card.key);
+    const source = card.source;
     try {
-      if (card.source.kind === "series") {
-        await resumeSeries(card.source.series.seriesId);
-      } else {
-        await resumeHistoryItem(card.source.item.id);
-      }
+      await where.ask(card.title, (roomId) => {
+        setResuming(card.key);
+        return source.kind === "series"
+          ? resumeSeries(source.series.seriesId, roomId)
+          : resumeHistoryItem(source.item.id, roomId);
+      });
     } catch (e) {
       console.warn("[history]", e);
       toast(
-        e instanceof RoomLimitError || e instanceof SeriesResumeError
+        e instanceof RoomLimitError ||
+          e instanceof SeriesResumeError ||
+          e instanceof RoomChoiceError
           ? e.message
           : `Couldn't resume ${card.title}. Try again in a moment.`,
         { tone: "danger" },
@@ -86,6 +92,7 @@ export const ContinueWatching = () => {
 
   return (
     <section aria-labelledby="continue-title">
+      {where.modal}
       <div className={styles.head}>
         <h2 id="continue-title">Continue watching</h2>
       </div>

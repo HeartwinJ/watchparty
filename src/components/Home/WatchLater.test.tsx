@@ -1,5 +1,5 @@
 // Home's "Watch later" row (the account's own list): open a title (new room + a one-shot hint for the picker), play a
-// saved link, remove, the room limit, and the one-shot hint itself.
+// saved link, remove, the room limit, "Open in" (a new room or one the account hosts), and the one-shot hint itself.
 import {
   cleanup,
   fireEvent,
@@ -25,13 +25,30 @@ vi.mock("../App/ui/toast", async (importOriginal) => ({
 let items: unknown[] = [];
 let openResponse: () => Response = () => new Response("{}");
 let deleteStatus = 204;
+let hosted: unknown[] | "fail" = [];
+let listFails = false;
 const calls: { url: string; method: string }[] = [];
+const bodies: Record<string, unknown> = {};
 vi.mock("../../utils/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/api")>()),
   apiFetch: vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method });
+    if (typeof init?.body === "string") {
+      bodies[url] = JSON.parse(init.body);
+    }
+    if (url === "/rooms/mine") {
+      if (hosted === "fail") {
+        return new Response(null, { status: 500 });
+      }
+      return new Response(
+        JSON.stringify({ hosted, hostedTotal: hosted.length, joined: [] }),
+      );
+    }
     if (url === "/watchlist") {
+      if (listFails) {
+        return new Response(null, { status: 500 });
+      }
       return new Response(JSON.stringify(items));
     }
     if (method === "DELETE") {
@@ -77,8 +94,13 @@ const renderRow = () =>
 
 beforeEach(() => {
   items = [film, clip];
+  hosted = [];
+  listFails = false;
   deleteStatus = 204;
   calls.length = 0;
+  for (const k of Object.keys(bodies)) {
+    delete bodies[k];
+  }
   clearOpenHint();
 });
 afterEach(() => {
@@ -160,6 +182,125 @@ describe("Home: Watch later", () => {
       }),
     );
     expect(screen.getByText("clip.mp4")).toBeTruthy();
+  });
+});
+
+describe("Home: Watch later when things fail", () => {
+  it("stays hidden when the list can't load", async () => {
+    listFails = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    renderRow();
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Watch later" })).toBeNull();
+    warn.mockRestore();
+  });
+
+  it("shows the initial when a poster doesn't load", async () => {
+    items = [{ ...film, poster: "https://img.example.com/x.jpg" }];
+    const { container } = renderRow();
+    await screen.findByText("Heat");
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("H")).toBeTruthy();
+  });
+
+  it("opens in a new room when the account's rooms can't be listed", async () => {
+    hosted = "fail";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    openResponse = () =>
+      new Response(JSON.stringify({ roomId: "fresh", open: false }));
+    renderRow();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Play clip.mp4" }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/watch/fresh"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    warn.mockRestore();
+  });
+});
+
+describe("Home: Open in", () => {
+  const room = (roomId: string, over: Partial<AccountRoom> = {}) => ({
+    roomId,
+    title: "",
+    lastUpdateTime: 1,
+    createdAt: 1,
+    peopleNow: 0,
+    nowPlaying: null,
+    passwordEnabled: true,
+    notifications: false,
+    schedule: null,
+    ...over,
+  });
+
+  it("asks where to open it when the account hosts rooms: New room first, then the rooms", async () => {
+    hosted = [
+      room("busy-room", {
+        title: "Movie night",
+        peopleNow: 2,
+        nowPlaying: "Ronin",
+      }),
+      room("quiet-fox"),
+    ];
+    openResponse = () =>
+      new Response(JSON.stringify({ roomId: "quiet-fox", open: true }));
+    renderRow();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Find streams for Heat" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Open Heat in…" });
+    const choices = dialog.querySelectorAll("li button");
+    expect([...choices].map((b) => b.textContent)).toEqual([
+      expect.stringContaining("New room"),
+      expect.stringContaining("Movie night2 watching · Ronin"),
+      expect.stringContaining("Quiet foxNothing playing"),
+    ]);
+    // People are in one of them: it says what choosing it does
+    expect(dialog.textContent).toMatch(/starts playing for everyone there/);
+    fireEvent.click(choices[2]);
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/watch/quiet-fox"),
+    );
+    expect(bodies["/watchlist/w1/open"]).toEqual({ roomId: "quiet-fox" });
+    expect(readOpenHint("quiet-fox")).toMatchObject({ id: "w1" });
+  });
+
+  it("New room sends no room; closing the dialog does nothing", async () => {
+    hosted = [room("quiet-fox")];
+    openResponse = () =>
+      new Response(JSON.stringify({ roomId: "fresh", open: false }));
+    renderRow();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Play clip.mp4" }),
+    );
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^New room/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/watch/fresh"));
+    expect(bodies["/watchlist/w2/open"]).toBeUndefined();
+  });
+
+  it("says so when the room can't be used", async () => {
+    hosted = [room("gone-room")];
+    openResponse = () =>
+      new Response(JSON.stringify({ error: "room_not_found" }), {
+        status: 404,
+      });
+    renderRow();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Find streams for Heat" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^G/ }));
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "That room doesn't exist anymore.",
+        { tone: "danger" },
+      ),
+    );
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 

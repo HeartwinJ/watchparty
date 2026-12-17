@@ -82,7 +82,7 @@ Each account's list of titles to watch some day, separate from a room's queue (w
 
 ## Automatic video changes (`Room.cmdHost`)
 
-**Automatic video changes**: `cmdHost(null, url, meta, {via: "queue"|"nextEpisode", name?})` (queue advance, next episode with no actor) posts a chat line without a person, `{id: "", cmd: "nowPlaying", msg: JSON {via, title}}` (`nowPlaying.ts`: title = videoMeta title + `S01E03`, else `#wp-name=`, else the queue item's name) or `{via, url}` when there's no readable title; changes someone chose keep the `{id, cmd: "host", msg: url}` line.
+**Automatic video changes**: `cmdHost(null, url, meta, {via: "queue"|"nextEpisode"|"home", name?})` (queue advance, next episode with no actor, or the host starting something in the room from Home's Continue watching / Watch later, see [api.md](api.md#watch-later-routes)) posts a chat line without a person, `{id: "", cmd: "nowPlaying", msg: JSON {via, title}}` (`nowPlaying.ts`: title = videoMeta title + `S01E03`, else `#wp-name=`, else the queue item's name) or `{via, url}` when there's no readable title; changes someone chose keep the `{id, cmd: "host", msg: url}` line.
 
 ## Room settings (`server/room/controls.ts`, `server/roomSettings.ts`)
 

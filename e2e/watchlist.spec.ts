@@ -164,10 +164,13 @@ test("a title saved from Pick together is on the account's list, on Home, and co
   }
   expect(found).toBe(true);
 
-  // Home has it too; opening it starts a new room and opens the source picker there (no AIOStreams here: it says so)
+  // Home has it too; opening it in a new room opens the source picker there (no AIOStreams here: it says so)
   await b.page.goto("/");
   const home = b.page.getByRole("list", { name: "Watch later" });
   await home.getByRole("button", { name: `Find streams for ${title}` }).click();
+  // The account hosts rooms, so it asks where: a new one
+  const where = b.page.getByRole("dialog", { name: `Open ${title} in…` });
+  await where.getByRole("button", { name: /^New room/ }).click();
   await expect(b.page).toHaveURL(/\/watch\//);
   expect(b.page.url()).not.toContain(room.replace(/^\//, ""));
   await expect(b.page.getByText(/AIOStreams isn't set up/)).toBeVisible();

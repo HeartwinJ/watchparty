@@ -1,6 +1,6 @@
 import { navigate } from "../router";
 import { apiFetch } from "./api";
-import { throwIfRoomLimit } from "./rooms";
+import { openInit, throwIfRoomLimit, throwIfRoomRefused } from "./rooms";
 
 /**
  * Server-side watch history: GET /history, DELETE /history/:id,
@@ -45,10 +45,20 @@ export async function deleteHistoryItem(id: number): Promise<void> {
   }
 }
 
-/** Starts a new room on the item, paused at its saved position, and goes there (RoomLimitError when full) */
-export async function resumeHistoryItem(id: number): Promise<string> {
-  const response = await apiFetch(`/history/${id}/resume`, { method: "POST" });
+/**
+ * Starts the item at its saved position in a new room (paused), or in `roomId` (one of the caller's rooms), and goes
+ * there (RoomLimitError when full, RoomChoiceError when the room can't be used)
+ */
+export async function resumeHistoryItem(
+  id: number,
+  chosenRoom?: string,
+): Promise<string> {
+  const response = await apiFetch(
+    `/history/${id}/resume`,
+    openInit(chosenRoom),
+  );
   await throwIfRoomLimit(response);
+  await throwIfRoomRefused(response);
   if (!response.ok) {
     throw new Error(`history resume ${response.status}`);
   }
@@ -160,13 +170,20 @@ export class SeriesResumeError extends Error {
   }
 }
 
-/** Starts a new room on the episode the account is in, or the next one when it's finished, and goes there */
-export async function resumeSeries(seriesId: string): Promise<string> {
+/**
+ * Starts the episode the account is in, or the next one when it's finished, in a new room (or `roomId`, one of the
+ * caller's rooms) and goes there
+ */
+export async function resumeSeries(
+  seriesId: string,
+  chosenRoom?: string,
+): Promise<string> {
   const response = await apiFetch(
     `/history/series/${encodeURIComponent(seriesId)}/resume`,
-    { method: "POST" },
+    openInit(chosenRoom),
   );
   await throwIfRoomLimit(response);
+  await throwIfRoomRefused(response);
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       error?: string;

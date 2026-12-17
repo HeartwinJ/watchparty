@@ -131,6 +131,9 @@ describe("describeChatCommand nowPlaying", () => {
     expect(line({ via: "nextEpisode", title: "Example Show · S01E03" })).toBe(
       "Now playing Example Show · S01E03 (next episode)",
     );
+    expect(line({ via: "home", title: "Heat" })).toBe(
+      "Now playing Heat (started from Home)",
+    );
   });
 
   it("names a bare URL like a host line", () => {

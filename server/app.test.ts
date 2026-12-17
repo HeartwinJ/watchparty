@@ -14,6 +14,7 @@ import { Room } from "./room.ts";
 import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
 import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
 import { describeHistoryItem, upsertHistory } from "./utils/history.ts";
+import type { HistoryItem } from "./utils/history.ts";
 import {
   addWatchlistLink,
   addWatchlistTitle,
@@ -566,6 +567,120 @@ describe("auth wiring", () => {
         .status,
     ).toBe(200);
     expect(listWatchlist(app.db, sam.id)).toEqual([]);
+  });
+
+  it("Home opens Continue watching and Watch later in a room the caller controls, and only there", async () => {
+    const app = await start({
+      ADMIN_PASSWORD: "hunter22",
+      SESSION_SECRET: "s".repeat(32),
+      MAX_ROOMS_PER_USER: 2,
+    });
+    const owner = await login();
+    const sam = await invite(owner, "sam");
+    const samsRoom = (await call("POST", "/createRoom", { cookie: sam.cookie }))
+      .json.name as string;
+    const ownersRoom = (await call("POST", "/createRoom", { cookie: owner }))
+      .json.name as string;
+    const historyRoom = (
+      await call("POST", "/createRoom", { cookie: sam.cookie })
+    ).json.name as string;
+    const url = "https://example.com/secret/movie.mp4";
+    upsertHistory(app.db, {
+      ...describeHistoryItem(url, null)!,
+      title: "The Movie",
+      roomId: historyRoom,
+      url,
+      meta: null,
+      position: 100,
+      duration: 1000,
+      finished: false,
+    });
+    const [item] = (await call("GET", "/history", { cookie: sam.cookie })).json;
+    const resume = (cookie: string | undefined, roomId: unknown) =>
+      call("POST", `/history/${item.id}/resume`, {
+        cookie,
+        body: { roomId },
+      });
+    // Guests and anonymous callers never get that far
+    expect((await resume(undefined, samsRoom.slice(1))).status).toBe(401);
+    // Someone else's room: refused; unknown or malformed ones too
+    expect((await resume(sam.cookie, ownersRoom.slice(1))).json).toEqual({
+      error: "forbidden",
+    });
+    expect((await resume(sam.cookie, ownersRoom.slice(1))).status).toBe(403);
+    expect((await resume(sam.cookie, "no-such-room")).status).toBe(404);
+    expect((await resume(sam.cookie, "../x")).status).toBe(400);
+    expect((await resume(sam.cookie, 5)).status).toBe(400);
+    expect(app.rooms.get(ownersRoom)!.video).toBeFalsy();
+    // Their own room: it switches there (nobody in it: paused at the saved position); the entry moves along.
+    // At the room limit too: no new room is made
+    const ok = await resume(sam.cookie, samsRoom.slice(1));
+    expect(ok.status).toBe(200);
+    expect(ok.json).toEqual({ roomId: samsRoom.slice(1) });
+    expect(ok.text).not.toContain("example.com");
+    const room = app.rooms.get(samsRoom)!;
+    expect(room.video).toBe(url);
+    expect(room.videoTS).toBe(100);
+    expect(room.paused).toBe(true);
+    const moved = (await call("GET", "/history", { cookie: sam.cookie })).json;
+    expect(moved.map((h: HistoryItem) => h.roomId)).toEqual([samsRoom]);
+    // With people in the room it plays for them, with a chat line that has the title, never the URL
+    room.roster.push({ id: "someone" });
+    const again = await call("POST", `/history/${moved[0].id}/resume`, {
+      cookie: sam.cookie,
+      body: { roomId: samsRoom.slice(1) },
+    });
+    expect(again.status).toBe(200);
+    expect(room.paused).toBe(false);
+    expect(room.chat.at(-1)).toMatchObject({
+      id: "",
+      cmd: "nowPlaying",
+      msg: JSON.stringify({ via: "home", title: "The Movie" }),
+    });
+    room.roster.splice(0);
+
+    // Watch later: a title only checks the room (the client opens the picker there), a link plays there
+    const film = addWatchlistTitle(app.db, sam.id, {
+      type: "movie",
+      catalogId: "tt1",
+      title: "Film",
+    }).item!;
+    const link = addWatchlistLink(app.db, sam.id, {
+      url: "https://example.com/secret/clip.mp4",
+      title: "clip.mp4",
+      poster: null,
+    }).item!;
+    const open = (id: string, cookie: string | undefined, roomId: unknown) =>
+      call("POST", `/watchlist/${id}/open`, { cookie, body: { roomId } });
+    expect((await open(film.id, undefined, samsRoom.slice(1))).status).toBe(
+      401,
+    );
+    expect((await open(film.id, sam.cookie, ownersRoom.slice(1))).status).toBe(
+      403,
+    );
+    expect((await open(link.id, sam.cookie, ownersRoom.slice(1))).status).toBe(
+      403,
+    );
+    expect((await open(film.id, sam.cookie, "nope-room")).status).toBe(404);
+    expect(listWatchlist(app.db, sam.id)).toHaveLength(2);
+    const titled = await open(film.id, sam.cookie, samsRoom.slice(1));
+    expect(titled.json).toEqual({ roomId: samsRoom.slice(1), open: true });
+    expect(room.video).toBe(url);
+    const linked = await open(link.id, sam.cookie, samsRoom.slice(1));
+    expect(linked.json).toEqual({ roomId: samsRoom.slice(1), open: false });
+    expect(linked.text).not.toContain("example.com");
+    expect(room.video).toBe("https://example.com/secret/clip.mp4");
+    expect(listWatchlist(app.db, sam.id).map((i) => i.title)).toEqual(["Film"]);
+    // The platform owner can control every room
+    const ownerFilm = addWatchlistTitle(app.db, "owner", {
+      type: "movie",
+      catalogId: "tt2",
+      title: "Owner film",
+    }).item!;
+    expect((await open(ownerFilm.id, owner, samsRoom.slice(1))).json).toEqual({
+      roomId: samsRoom.slice(1),
+      open: true,
+    });
   });
 
   it("decides who may become a host (Room.hostPolicy) and can disconnect an account", async () => {

@@ -8,17 +8,20 @@ import {
 import { itemFacts } from "../App/watchlist/logic";
 import { avatarColor } from "../Avatar/avatar";
 import { toast } from "../App/ui/toast";
-import { RoomLimitError } from "../../utils/rooms";
+import { RoomChoiceError, RoomLimitError } from "../../utils/rooms";
+import { useOpenWhere } from "./OpenWhere";
 import styles from "./ContinueWatching.module.css";
 
 /**
  * Home's "Watch later" row: the account's own saved titles and links (the same list as the Queue tab's Watch later
- * in every room). A title starts a new room and opens its streams there; a saved link starts a new room playing it
- * (and leaves the list). × removes. Hidden while loading, on errors and when empty.
+ * in every room). A card asks where to open it (`useOpenWhere`: a new room, or one the account hosts; straight to a
+ * new room when it hosts none): a title opens its streams there; a saved link plays there (and leaves the list). ×
+ * removes. Hidden while loading, on errors and when empty.
  */
 export const WatchLater = () => {
   const [items, setItems] = useState<WatchlistItem[]>([]);
   const [opening, setOpening] = useState<string | null>(null);
+  const where = useOpenWhere();
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -37,16 +40,18 @@ export const WatchLater = () => {
   }
 
   const open = async (item: WatchlistItem) => {
-    if (opening !== null) {
+    if (opening !== null || where.choosing) {
       return;
     }
-    setOpening(item.id);
     try {
-      await openWatchlistItem(item.id);
+      await where.ask(item.title, (roomId) => {
+        setOpening(item.id);
+        return openWatchlistItem(item.id, roomId);
+      });
     } catch (e) {
       console.warn("[watchlist]", e);
       toast(
-        e instanceof RoomLimitError
+        e instanceof RoomLimitError || e instanceof RoomChoiceError
           ? e.message
           : `Couldn't open ${item.title}. Try again in a moment.`,
         { tone: "danger" },
@@ -69,6 +74,7 @@ export const WatchLater = () => {
 
   return (
     <section aria-labelledby="later-title">
+      {where.modal}
       <div className={styles.head}>
         <h2 id="later-title">Watch later</h2>
       </div>

@@ -3,15 +3,21 @@
  * caller's own list (utils/watchlistStore.ts). Never any URL.
  * - GET /watchlist → WatchlistItem[] (in order)
  * - DELETE /watchlist/:id → 204 (404 when it isn't on the caller's list)
- * - POST /watchlist/:id/open → WatchlistOpenRoom {roomId, open}: a new room hosted by the caller (403
- *   {error:"room_limit", limit} when they host too many). A saved title opens an empty room and `open: true` tells
- *   the client to open the source picker on it there; a saved link plays there (paused at the start) and leaves the
- *   list.
+ * - POST /watchlist/:id/open [{roomId}] → WatchlistOpenRoom {roomId, open}: a new room hosted by the caller (403
+ *   {error:"room_limit", limit} when they host too many), or with `roomId` one of the caller's rooms (they host it, or
+ *   are the platform owner; 403 forbidden otherwise, 404 room_not_found). A saved title changes nothing there and
+ *   `open: true` tells the client to open the source picker on it in that room; a saved link plays there (a new room:
+ *   paused at the start) and leaves the list.
  */
 import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { Account } from "./users.ts";
 import { isWatchlistId, publicItem } from "../watchlist.ts";
+import {
+  answerOpenRoom,
+  chosenRoomOf,
+  type OpenRoomResult,
+} from "./historyRoutes.ts";
 import {
   getWatchlistItem,
   listWatchlist,
@@ -22,13 +28,14 @@ export type WatchlistRouterOptions = {
   db: DatabaseSync;
   requireAccount: RequestHandler;
   /**
-   * Creates a room hosted by `user` (with a saved link preloaded, paused at 0) and returns its id ("/name"),
-   * `{limit}` when the user already hosts as many rooms as allowed, or undefined when no room name could be allocated.
+   * A new room hosted by `user`, or with `roomId` (no slash, untrusted) that room if `user` may control it, with a
+   * saved link started there (a new room: paused at 0). Without a link the chosen room is only checked.
    */
   createRoom: (opts: {
     user: Account;
+    roomId?: unknown;
     link: { url: string; title: string; poster: string | null } | null;
-  }) => string | { limit: number } | undefined;
+  }) => OpenRoomResult;
 };
 
 export function createWatchlistRouter(opts: WatchlistRouterOptions) {
@@ -71,13 +78,16 @@ export function createWatchlistRouter(opts: WatchlistRouterOptions) {
     const link = item.url
       ? { url: item.url, title: item.title, poster: item.poster }
       : null;
-    const roomId = opts.createRoom({ user, link });
-    if (roomId && typeof roomId === "object") {
-      res.status(403).json({ error: "room_limit", limit: roomId.limit });
-      return;
-    }
+    const chosen = chosenRoomOf(req);
+    const roomId = answerOpenRoom(
+      res,
+      opts.createRoom({
+        user,
+        ...(chosen === undefined ? {} : { roomId: chosen }),
+        link,
+      }),
+    );
     if (!roomId) {
-      res.status(503).json({ error: "could not allocate a room name" });
       return;
     }
     if (link) {
