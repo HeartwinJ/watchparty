@@ -65,6 +65,7 @@ import {
 } from "./episodeSegments.ts";
 import { routeFetch } from "./addons/http.ts";
 import { createHistoryRouter } from "./utils/historyRoutes.ts";
+import { createWatchlistRouter } from "./utils/watchlistRoutes.ts";
 import {
   createMyRoomsRouter,
   recordAccountRoom,
@@ -708,6 +709,33 @@ export function createApp(
           : null;
       },
       resolveNext: () => Room.nextEpisodeResolver,
+    }),
+  );
+
+  // Home's Watch later: GET /watchlist, DELETE /watchlist/:id, POST /watchlist/:id/open
+  app.use(
+    createWatchlistRouter({
+      db,
+      requireAccount,
+      createRoom: ({ user, link }) => {
+        const limit = roomLimitReached(user);
+        if (limit !== null) {
+          return { limit };
+        }
+        const room = createNewRoom(user.id);
+        if (!room) {
+          return undefined;
+        }
+        if (link) {
+          room.preloadVideo(link.url);
+          room.history.setHint(link.url, {
+            name: link.title,
+            img: link.poster,
+          });
+        }
+        room.saveRoom();
+        return room.roomId;
+      },
     }),
   );
 

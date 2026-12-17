@@ -24,6 +24,7 @@ import { mediaKindLabel } from "../App/shell/roomInfo";
 import { toast } from "../App/ui/toast";
 import { copyInviteLink } from "../App/shell/invite";
 import { ContinueWatching } from "./ContinueWatching";
+import { WatchLater } from "./WatchLater";
 import { MyRooms } from "./MyRooms";
 import { RoomRow } from "./RoomRow";
 import { showYourRooms } from "../../utils/myRooms";
@@ -203,6 +204,7 @@ export const Home = () => {
         </section>
 
         <ContinueWatching />
+        <WatchLater />
 
         {authRequired ? (
           <MyRooms />

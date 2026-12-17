@@ -45,6 +45,7 @@ import {
 } from "./users.ts";
 import { createPasswordReset, deletePasswordResets } from "./passwordResets.ts";
 import { deleteTasteSwipes } from "../taste.ts";
+import { deleteUserWatchlist } from "./watchlistStore.ts";
 import {
   failuresByIp,
   isAuditKind,
@@ -403,6 +404,7 @@ function registerAdminManagement(
       db.prepare("DELETE FROM account_rooms WHERE userId = ?").run(id);
       deleteTasteSwipes(db, id);
       deleteUserSeriesProgress(db, id);
+      deleteUserWatchlist(db, id);
       db.prepare("DELETE FROM users WHERE id = ?").run(id);
       db.exec("COMMIT");
     } catch (e) {

@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useRef } from "react";
 import { probeAddonsStatus } from "../../../api/addons";
+import { useAuth } from "../../AuthGate/AuthGate";
 import type { Room } from "../hooks/useRoom";
 import { toast } from "../ui/toast";
 import { useRoomUi, type PickerMode } from "../ui/RoomUi";
-import { titleRefFromItem } from "./logic";
+import { clearOpenHint, readOpenHint, titleRefFromItem } from "./logic";
+
+/** Whether this person has a Watch later list here: accounts (open mode too), not guests and not ghosts */
+export function useCanWatchLater(room: Room): boolean {
+  return useAuth().role === "account" && !room.state.ghost;
+}
 
 /** How long to wait for the server to say where a saved series starts before opening its title view */
 export const OPEN_TIMEOUT_MS = 8000;
 
 /**
  * Watch later actions for a view inside the room (needs RoomUiProvider: opening a title uses the source picker).
- * The list itself is `room.state.watchlist`; every change comes back as REC:watchlist.
+ * The list itself is `room.state.watchlist` (this account's own); every change comes back as REC:watchlist.
  */
 export function useWatchLater(room: Room) {
   const { cmd } = room;
@@ -68,6 +74,8 @@ export function useWatchLater(room: Room) {
     () => ({
       items,
       remove: (id: string) => cmd.watchlist({ action: "remove", id }),
+      /** Asks for the list again (it may have changed on Home or in another room) */
+      refresh: () => cmd.watchlist({ action: "list" }),
       move: (id: string, toIndex: number) =>
         cmd.watchlist({ action: "move", id, toIndex }),
       /**
@@ -101,3 +109,34 @@ export function useWatchLater(room: Room) {
 }
 
 export type WatchLaterApi = ReturnType<typeof useWatchLater>;
+
+/**
+ * Mounted once on the room page: refreshes the account's list when the tab gets focus again (it may have changed on
+ * Home or in another room), and opens the saved title Home sent this room to (`setOpenHint`) once it's in the list.
+ */
+export function useWatchLaterSync(room: Room, roomId: string) {
+  const can = useCanWatchLater(room);
+  const later = useWatchLater(room);
+  const { cmd } = room;
+  const connected = room.state.socketConnected;
+  useEffect(() => {
+    if (!can) {
+      return;
+    }
+    const onFocus = () => cmd.watchlist({ action: "list" });
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [can, cmd]);
+  const items = later.items;
+  useEffect(() => {
+    if (!can || !connected) {
+      return;
+    }
+    const hint = readOpenHint(roomId);
+    const item = hint && items.find((i) => i.id === hint.id);
+    if (item) {
+      clearOpenHint();
+      later.use(item, "play");
+    }
+  }, [can, connected, roomId, items, later]);
+}

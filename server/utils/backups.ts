@@ -28,6 +28,7 @@ export const MAIN_TABLES = [
   "subtitles",
   "taste_swipes",
   "series_progress",
+  "watchlist",
   "usage_sessions",
   "usage_plays",
 ] as const;

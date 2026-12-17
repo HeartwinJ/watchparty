@@ -61,6 +61,7 @@ const renderHome = ({ platformOwner = false, open = false } = {}) =>
 
 const defaultHandler: Handler = (url, init) => {
   if (url.startsWith("/history")) return new Response("[]");
+  if (url === "/watchlist") return new Response("[]");
   if (url === "/rooms/mine")
     return new Response(
       JSON.stringify({ hosted: [], hostedTotal: 0, joined: [], limit: 3 }),

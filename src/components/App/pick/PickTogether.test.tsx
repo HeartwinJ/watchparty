@@ -365,6 +365,20 @@ describe("the deck", () => {
     expect(room.pick.swipe).toHaveBeenLastCalledWith("tt1", "later");
   });
 
+  it("guests get no Watch later: no button, no ↑, nothing on the match", () => {
+    const room = fakeRoom({
+      pickOpen: true,
+      nameMap,
+      pick: { status: "active", ...info() },
+      pickDeck: { id: "s1", cards: [card()], done: false },
+    });
+    renderUi(<PickTogether room={room} />, { role: "guest" });
+    expect(screen.queryByRole("button", { name: "Watch later" })).toBe(null);
+    expect(screen.queryByText(/watch later/i)).toBe(null);
+    fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    expect(room.pick.swipe).not.toHaveBeenCalled();
+  });
+
   it("Watch later isn't offered on room items, saved links or titles already saved", async () => {
     for (const c of [
       card({ id: "queue:abc", source: "queue", type: null }),
@@ -515,7 +529,6 @@ describe("outcomes", () => {
       title: "Heat",
       year: 1995,
       poster: null,
-      addedBy: { id: "x" },
       addedAt: 1,
     };
     const again = matchedRoom(

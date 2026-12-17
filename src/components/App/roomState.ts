@@ -52,7 +52,7 @@ export interface RoomState {
   playlist: PlaylistVideo[];
   /** The History tab's list (REC:history), null until the tab first asks for it */
   history: RoomHistoryItem[] | null;
-  /** The room's Watch later list (REC:watchlist) */
+  /** Your account's Watch later list (REC:watchlist, only to your own sockets; always [] for guests) */
   watchlist: WatchlistItem[];
   /** The latest REC:watchlistOpen (where a saved title starts) + when it arrived */
   watchlistOpen: (WatchlistOpen & { at: number }) | null;

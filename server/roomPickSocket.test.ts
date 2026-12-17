@@ -13,6 +13,11 @@ import type { Discover } from "./addons/discover.ts";
 import type { Catalog } from "./addons/catalog.ts";
 import { PICK_LIMITS } from "./pickTogether.ts";
 import { WATCHLIST_LIMITS } from "./watchlist.ts";
+import {
+  addWatchlistTitle,
+  deleteUserWatchlist,
+  listWatchlist,
+} from "./utils/watchlistStore.ts";
 
 const ROOM = "/pick-room";
 
@@ -343,7 +348,7 @@ describe("Pick together over sockets", () => {
     });
   });
 
-  it("a Watch later answer saves the title for the room like CMD:watchlist add", async () => {
+  it("a Watch later answer saves the title to the swiper's own list like CMD:watchlist add", async () => {
     const film = (id: string, name: string) => ({
       id,
       type: "movie",
@@ -386,35 +391,32 @@ describe("Pick together over sockets", () => {
     const queued = a.held().find((c) => c.source === "queue")!;
     a.pick({ action: "swipe", id: queued.id, vote: "later" });
     await settle();
-    expect(t.room.watchlist.items).toEqual([]);
+    expect(listWatchlist(t.db, "member1")).toEqual([]);
     a.pick({ action: "swipe", id: "tt1", vote: "later" });
     await settle();
-    // Saved as the swiper, for everyone, with the chat line; never a URL
-    expect(t.room.watchlist.items).toMatchObject([
-      { kind: "title", catalogId: "tt1", title: "One", addedBy: { id: a.id } },
+    // Saved to the swiper's own list, only they hear about it, no chat line; never a URL
+    expect(listWatchlist(t.db, "member1")).toMatchObject([
+      { kind: "title", catalogId: "tt1", title: "One" },
     ]);
-    expect(t.room.watchlist.items[0].url).toBeUndefined();
-    expect(watcher.lastOf("REC:watchlist")).toMatchObject([
-      { catalogId: "tt1" },
-    ]);
-    expect(watcher.lastOf("REC:chat")).toMatchObject({
-      id: a.id,
-      cmd: "watchlistAdd",
-      msg: "One",
-    });
+    expect(listWatchlist(t.db, "member1")[0].url).toBeUndefined();
+    expect(a.lastOf("REC:watchlist")).toMatchObject([{ catalogId: "tt1" }]);
+    expect(watcher.got("REC:watchlist")).toEqual([]);
+    expect(JSON.stringify(watcher.got("REC:chat"))).not.toContain(
+      "watchlistAdd",
+    );
     expect(t.db.prepare("SELECT itemId, vote FROM taste_swipes").all()).toEqual(
       [{ itemId: "tt1", vote: "later" }],
     );
     // Not a yes: alone with a watcher, no match
     expect(a.lastOf("REC:pick")).toMatchObject({ status: "active" });
     // A full list: the swiper is told
-    t.room.watchlist.items.splice(0);
+    deleteUserWatchlist(t.db, "member1");
     for (let i = 0; i < WATCHLIST_LIMITS.max; i++) {
-      t.room.watchlist.addTitle(
-        { type: "movie", catalogId: `tt${i + 100}`, title: "X" },
-        { id: "x" },
-        1,
-      );
+      addWatchlistTitle(t.db, "member1", {
+        type: "movie",
+        catalogId: `tt${i + 100}`,
+        title: "X",
+      });
     }
     a.pick({ action: "swipe", id: "tt2", vote: "later" });
     await settle();

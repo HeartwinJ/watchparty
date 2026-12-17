@@ -5,7 +5,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
-import { MEDIA_PORT } from "./env.ts";
+import { E2E_ADMIN, E2E_PASSWORD, MEDIA_PORT } from "./env.ts";
 
 /** The fixture host (e2e/media-server.ts). long.webm = 10 min, short.webm = 60 s, both VP8. */
 export const MEDIA = `http://127.0.0.1:${MEDIA_PORT}`;
@@ -87,6 +87,24 @@ export async function noExternalIce(context: BrowserContext) {
 }
 
 /** The room page is up: the player is rendered and the chat input exists. */
+/** Logs in on the accounts server (the "auth" project) and waits for Home */
+export async function login(
+  page: Page,
+  username = E2E_ADMIN,
+  password = E2E_PASSWORD,
+) {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Watch together." }),
+  ).toBeVisible();
+}
+
 export async function waitForRoom(page: Page) {
   await expect(page.locator("#leftVideo")).toBeAttached({ timeout: 20_000 });
   await expect(

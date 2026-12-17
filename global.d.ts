@@ -74,11 +74,11 @@ interface PlaylistVideo {
 }
 
 /**
- * One entry of the room's Watch later list (REC:watchlist, server/watchlist.ts). Never carries a URL: a link's URL
- * stays on the server, and catalog titles have none (the source picker finds their streams).
+ * One entry of an account's Watch later list (REC:watchlist, GET /watchlist; server/watchlist.ts). Never carries a
+ * URL: a link's URL stays on the server, and catalog titles have none (the source picker finds their streams).
  */
 interface WatchlistItem {
-  /** Opaque, unique within the room */
+  /** Opaque, unique */
   id: string;
   /** A Cinemeta/Kitsu title, a YouTube video or another link */
   kind: "title" | "youtube" | "link";
@@ -89,8 +89,6 @@ interface WatchlistItem {
   title: string;
   year: number | null;
   poster: string | null;
-  /** Who added it (their name when they did) */
-  addedBy: PlaybackActor;
   /** ms since epoch */
   addedAt: number;
 }
@@ -114,8 +112,17 @@ type WatchlistCommand =
   | { action: "play"; id: string }
   /** Links: move it to the end of the queue */
   | { action: "queue"; id: string }
-  /** Titles: where to start (REC:watchlistOpen to this socket): the movie, or the room's next unwatched episode */
-  | { action: "open"; id: string };
+  /** Titles: where to start (REC:watchlistOpen to this socket): the movie, or the next unwatched episode */
+  | { action: "open"; id: string }
+  /** The list again (REC:watchlist to this socket), e.g. after it changed in another tab or on Home */
+  | { action: "list" };
+
+/** POST /watchlist/:id/open: where Home opened a saved item. A title opens its streams there (`open: true`). */
+interface WatchlistOpenRoom {
+  roomId: string;
+  /** A title: open the source picker on it in the room (a link already plays there) */
+  open: boolean;
+}
 
 /** REC:watchlistOpen: the answer to CMD:watchlist {action: "open"}; meta null = unknown, open the title instead */
 interface WatchlistOpen {
@@ -531,7 +538,7 @@ type PickContentType = "movie" | "series" | "anime";
 
 /**
  * A swipe: "seen" counts as neither yes nor no (and marks it watched for that person's taste); "later" (catalog
- * titles only) counts as neither too and saves the title to the room's Watch later list
+ * titles only, accounts only) counts as neither too and saves the title to the swiper's own Watch later list
  */
 type PickVote = "yes" | "no" | "seen" | "later";
 
@@ -539,8 +546,8 @@ type PickVote = "yes" | "no" | "seen" | "later";
 interface PickCard {
   /**
    * Unique within the session: the addon id ("tt0111161", "kitsu:11") of a catalog title, or an opaque
-   * "queue:…" / "continue:…" / "watch:…" id for the room's own queue, half-watched history and Watch later links (a
-   * title on the Watch later list keeps its addon id)
+   * "queue:…" / "continue:…" / "watch:…" id for the room's own queue, half-watched history and the participants'
+   * Watch later links (a title on a Watch later list keeps its addon id)
    */
   id: string;
   source: "catalog" | "queue" | "continue" | "watchlist";

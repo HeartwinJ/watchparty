@@ -14,6 +14,11 @@ import { Room } from "./room.ts";
 import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
 import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
 import { describeHistoryItem, upsertHistory } from "./utils/history.ts";
+import {
+  addWatchlistLink,
+  addWatchlistTitle,
+  listWatchlist,
+} from "./utils/watchlistStore.ts";
 
 const youtube = vi.hoisted(() => ({
   searchYoutube: vi.fn(),
@@ -448,6 +453,119 @@ describe("auth wiring", () => {
     });
     expect(resumed.status).toBe(200);
     expect(app.rooms.get("/" + resumed.json.roomId)!.hostUserId).toBe("owner");
+  });
+
+  it("Watch later on Home: only the caller's own list, never a URL; opening one makes the caller a room", async () => {
+    const app = await start({
+      ADMIN_PASSWORD: "hunter22",
+      SESSION_SECRET: "s".repeat(32),
+      MAX_ROOMS_PER_USER: 1,
+    });
+    const owner = await login();
+    const sam = await invite(owner, "sam");
+    const film = addWatchlistTitle(app.db, sam.id, {
+      type: "movie",
+      catalogId: "tt1",
+      title: "Film",
+    }).item!;
+    const link = addWatchlistLink(app.db, sam.id, {
+      url: "https://example.com/secret/clip.mp4",
+      title: "clip.mp4",
+      poster: null,
+    }).item!;
+    addWatchlistTitle(app.db, "owner", {
+      type: "movie",
+      catalogId: "tt2",
+      title: "Owner's",
+    });
+    // Guests (no session, or a room grant) get nothing
+    const room = app.createNewRoom()!;
+    const joined = await realFetch(`${base}/rooms${room.roomId}/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: room.access.password }),
+    });
+    const guest = joined.headers.getSetCookie()[0].split(";")[0];
+    for (const cookie of [undefined, guest]) {
+      expect((await call("GET", "/watchlist", { cookie })).status).toBe(401);
+      expect(
+        (await call("DELETE", `/watchlist/${film.id}`, { cookie })).status,
+      ).toBe(401);
+      expect(
+        (await call("POST", `/watchlist/${film.id}/open`, { cookie })).status,
+      ).toBe(401);
+    }
+    const list = await call("GET", "/watchlist", { cookie: sam.cookie });
+    expect(list.json.map((i: WatchlistItem) => i.title)).toEqual([
+      "Film",
+      "clip.mp4",
+    ]);
+    expect(list.text).not.toContain("example.com");
+    // Another account (even the platform owner) can't see, open or remove them
+    const ownerList = await call("GET", "/watchlist", { cookie: owner });
+    expect(ownerList.json.map((i: WatchlistItem) => i.title)).toEqual([
+      "Owner's",
+    ]);
+    expect(
+      (await call("DELETE", `/watchlist/${film.id}`, { cookie: owner })).status,
+    ).toBe(404);
+    expect(
+      (await call("POST", `/watchlist/${link.id}/open`, { cookie: owner }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await call("DELETE", "/watchlist/..%2Fx", { cookie: sam.cookie }))
+        .status,
+    ).toBe(400);
+    // A title opens an empty room hosted by the caller (the client opens the picker there)
+    const opened = await call("POST", `/watchlist/${film.id}/open`, {
+      cookie: sam.cookie,
+    });
+    expect(opened.status).toBe(200);
+    expect(opened.json).toEqual({ roomId: expect.any(String), open: true });
+    const made = app.rooms.get("/" + opened.json.roomId)!;
+    expect(made.hostUserId).toBe(sam.id);
+    expect(made.video).toBeFalsy();
+    expect(listWatchlist(app.db, sam.id)).toHaveLength(2);
+    // The room limit counts
+    const limited = await call("POST", `/watchlist/${link.id}/open`, {
+      cookie: sam.cookie,
+    });
+    expect(limited.status).toBe(403);
+    expect(limited.json).toEqual({ error: "room_limit", limit: 1 });
+    await call("DELETE", `/rooms/${opened.json.roomId}`, {
+      cookie: sam.cookie,
+    });
+    // A link plays in the new room (paused) and leaves the list; the answer has no URL
+    const played = await call("POST", `/watchlist/${link.id}/open`, {
+      cookie: sam.cookie,
+    });
+    expect(played.status).toBe(200);
+    expect(played.text).not.toContain("example.com");
+    expect(played.json.open).toBe(false);
+    const linkRoom = app.rooms.get("/" + played.json.roomId)!;
+    expect(linkRoom.video).toBe("https://example.com/secret/clip.mp4");
+    expect(linkRoom.paused).toBe(true);
+    expect(listWatchlist(app.db, sam.id).map((i) => i.title)).toEqual(["Film"]);
+    expect(
+      (await call("DELETE", `/watchlist/${film.id}`, { cookie: sam.cookie }))
+        .status,
+    ).toBe(204);
+    expect(
+      (await call("DELETE", `/watchlist/${film.id}`, { cookie: sam.cookie }))
+        .status,
+    ).toBe(404);
+    // Deleting the account deletes its list
+    addWatchlistTitle(app.db, sam.id, {
+      type: "movie",
+      catalogId: "tt3",
+      title: "Again",
+    });
+    expect(
+      (await call("DELETE", `/admin/users/${sam.id}`, { cookie: owner }))
+        .status,
+    ).toBe(200);
+    expect(listWatchlist(app.db, sam.id)).toEqual([]);
   });
 
   it("decides who may become a host (Room.hostPolicy) and can disconnect an account", async () => {

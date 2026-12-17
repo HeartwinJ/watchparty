@@ -1,25 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import { E2E_ADMIN, E2E_PASSWORD } from "./env.ts";
-import { test, waitForRoom } from "./helpers.ts";
+import { login, test, waitForRoom } from "./helpers.ts";
 
 // Runs against the server started with accounts on (ADMIN_PASSWORD set, the "auth" project).
-
-async function login(
-  page: Page,
-  username = E2E_ADMIN,
-  password = E2E_PASSWORD,
-) {
-  await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Welcome back" }),
-  ).toBeVisible();
-  await page.getByLabel("Username", { exact: true }).fill(username);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Watch together." }),
-  ).toBeVisible();
-}
 
 /** The anonymous guest's one-time name prompt */
 async function pickGuestName(page: Page, name: string) {
@@ -101,6 +83,20 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
   await expect(
     guest.page.getByRole("dialog", { name: "What should we call you?" }),
   ).toHaveCount(0);
+
+  // Guests have no Watch later list: the Queue tab only has Up next
+  await guest.page.getByRole("tab", { name: /Queue/ }).click();
+  await expect(guest.page.getByText("The queue is empty")).toBeVisible();
+  await expect(
+    guest.page.getByRole("radio", { name: /Watch later/ }),
+  ).toHaveCount(0);
+  await expect(
+    owner.page.getByRole("radio", { name: /Watch later/ }),
+  ).toHaveCount(0);
+  await owner.page.getByRole("tab", { name: /Queue/ }).click();
+  await expect(
+    owner.page.getByRole("radio", { name: /Watch later/ }),
+  ).toHaveCount(1);
 
   // Guests can't use Home: it asks for the instance password
   await guest.page.goto("/");

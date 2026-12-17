@@ -58,7 +58,7 @@ export function describeChatCommand(
     case "playlistAddMany":
       return describePlaylistAddMany(msg);
     case "watchlistAdd":
-      // msg is the saved title (never a URL)
+      // Old chat lines from when Watch later was per room (no longer posted); msg is the saved title (never a URL)
       return `saved ${msg} for later`;
     case "seek":
       return `jumped to ${formatTimestamp(msg)}`;

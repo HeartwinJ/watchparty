@@ -20,7 +20,7 @@ const { QueuePanel } = await import("../shell/QueuePanel");
 const { useRoomUi } = await import("../ui/RoomUi");
 const { fakeRoom, renderUi } = await import("../../../test/renderRoom");
 const logic = await import("./logic");
-const { OPEN_TIMEOUT_MS } = await import("./useWatchLater");
+const { OPEN_TIMEOUT_MS, useWatchLaterSync } = await import("./useWatchLater");
 
 const film: WatchlistItem = {
   id: "w1",
@@ -30,7 +30,6 @@ const film: WatchlistItem = {
   title: "Heat",
   year: 1995,
   poster: "https://img.example.com/heat.jpg",
-  addedBy: { id: "me", name: "Me" },
   addedAt: 1,
 };
 const show: WatchlistItem = {
@@ -41,7 +40,6 @@ const show: WatchlistItem = {
   title: "The Show",
   year: null,
   poster: null,
-  addedBy: { id: "c2", name: "Old name" },
 };
 const clip: WatchlistItem = {
   ...film,
@@ -52,7 +50,6 @@ const clip: WatchlistItem = {
   title: "A clip",
   year: null,
   poster: null,
-  addedBy: { id: "c3" },
 };
 
 const PickerProbe = () => {
@@ -69,7 +66,6 @@ const PickerProbe = () => {
 function setup(over: Parameters<typeof fakeRoom>[0] = {}) {
   const room = fakeRoom({
     watchlist: [film, show, clip],
-    nameMap: { c2: "Sam" },
     ...over,
   });
   const view = renderUi(
@@ -155,25 +151,26 @@ describe("watchlist logic", () => {
     expect(
       logic.isCatalogCard({ ...card, source: "queue", id: "queue:1" }),
     ).toBe(false);
-    expect(logic.itemFacts(film, () => "you")).toBe("Movie · 1995 · you");
-    expect(logic.itemFacts(clip, () => "Sam")).toBe("YouTube · Sam");
-    expect(logic.itemFacts({ ...clip, kind: "link" }, () => "")).toBe("Link");
+    expect(logic.itemFacts(film)).toBe("Movie · 1995");
+    expect(logic.itemFacts(clip)).toBe("YouTube");
+    expect(logic.itemFacts({ ...clip, kind: "link" })).toBe("Link");
   });
 });
 
 describe("Queue tab: Watch later", () => {
-  it("switches views, lists the saved items with who added them", () => {
-    setup();
+  it("switches views and lists your saved items", () => {
+    const { room } = setup();
+    // Opening the view asks for the list again (it may have changed elsewhere)
+    expect(room.cmd.watchlist).toHaveBeenCalledWith({ action: "list" });
     expect(screen.getByRole("radio", { name: "Up next" })).toBeTruthy();
     expect(screen.getByText("Watch later · 3")).toBeTruthy();
     const rows = within(
       screen.getByRole("list", { name: "Watch later" }),
     ).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain("Movie · 1995 · you");
-    // The current name, not the one saved with the item
-    expect(rows[1].textContent).toContain("Series · Sam");
-    expect(rows[2].textContent).toContain("YouTube · someone");
+    expect(rows[0].textContent).toContain("Movie · 1995");
+    expect(rows[1].textContent).toContain("Series");
+    expect(rows[2].textContent).toContain("YouTube");
     // Back to Up next
     fireEvent.click(screen.getByRole("radio", { name: "Up next" }));
     expect(screen.getByText("The queue is empty")).toBeTruthy();
@@ -319,13 +316,64 @@ describe("Queue tab: Watch later", () => {
     expect(await screen.findByText(/AIOStreams isn't set up/)).toBeTruthy();
   });
 
-  it("is view only for ghosts", () => {
-    setup({ ghost: true });
-    expect(screen.getByText("Heat")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Find streams/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Options for/ })).toBeNull();
+  it("isn't there for guests or ghosts: only Up next", () => {
+    const cases: [{ ghost?: boolean }, "guest" | "owner"][] = [
+      [{}, "guest"],
+      [{ ghost: true }, "owner"],
+    ];
+    for (const [over, role] of cases) {
+      const room = fakeRoom(over);
+      renderUi(<QueuePanel room={room} />, { role });
+      expect(screen.queryByRole("radio", { name: /Watch later/ })).toBeNull();
+      expect(screen.getByText("Up next")).toBeTruthy();
+      expect(screen.queryByText("Heat")).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("useWatchLaterSync (the room page)", () => {
+  const Sync = ({ room }: { room: ReturnType<typeof fakeRoom> }) => {
+    useWatchLaterSync(room, "r1");
+    return null;
+  };
+
+  it("opens the saved title Home sent this room to, once, and refreshes on focus", async () => {
+    logic.setOpenHint("r1", "w1");
+    const room = fakeRoom({ watchlist: [film], socketConnected: true });
+    const view = renderUi(<Sync room={room} />);
+    await waitFor(() =>
+      expect(room.cmd.watchlist).toHaveBeenCalledWith({
+        action: "open",
+        id: "w1",
+      }),
+    );
+    expect(logic.readOpenHint("r1")).toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(room.cmd.watchlist).toHaveBeenLastCalledWith({ action: "list" });
+    view.rerender(<Sync room={room} />);
     expect(
-      screen.queryByRole("button", { name: "Find something to save" }),
-    ).toBeNull();
+      vi
+        .mocked(room.cmd.watchlist)
+        .mock.calls.filter(([c]) => c.action === "open"),
+    ).toHaveLength(1);
+  });
+
+  it("waits for the item, and does nothing for guests", () => {
+    logic.setOpenHint("r1", "w1");
+    const room = fakeRoom({ watchlist: [], socketConnected: true });
+    renderUi(<Sync room={room} />);
+    expect(room.cmd.watchlist).not.toHaveBeenCalled();
+    expect(logic.readOpenHint("r1")).not.toBeNull();
+    cleanup();
+    const guest = fakeRoom({ watchlist: [film], socketConnected: true });
+    renderUi(<Sync room={guest} />, { role: "guest" });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(guest.cmd.watchlist).not.toHaveBeenCalled();
+    logic.clearOpenHint();
   });
 });

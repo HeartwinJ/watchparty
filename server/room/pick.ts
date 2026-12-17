@@ -1,11 +1,12 @@
 // Pick together wiring (the session is ../pickTogether.ts, the controller ../pickController.ts): CMD:pick and what
-// the controller needs from the room (queue, Watch later, history, chat, catalogs, taste).
+// the controller needs from the room (queue, the accounts' Watch later lists, history, chat, catalogs, taste).
 import { Room } from "../room.ts";
 import { PickController } from "../pickController.ts";
 import { buildTasteProfile, recordTasteSwipe } from "../taste.ts";
 import { listRoomHistory } from "../utils/history.ts";
 import { seriesProgressOf } from "../utils/seriesProgress.ts";
 import { playQueueItem } from "./queue.ts";
+import { listWatchlist } from "../utils/watchlistStore.ts";
 import { addWatchlistTitle, playWatchlistItem } from "./watchlist.ts";
 import type { SocketHandlers } from "./types.ts";
 
@@ -41,16 +42,16 @@ export function createPickController(room: Room) {
     chat: (line) => room.addChatMessage(null, line),
     roomSize: () => room.roster.length,
     queue: () => room.playlist,
-    watchlist: () => room.watchlist.items,
+    watchlist: (userId) => listWatchlist(room.db, userId),
     history: () => listRoomHistory(room.db, room.roomId),
     seriesProgress: (userIds, seriesId) =>
       seriesProgressOf(room.db, userIds, seriesId),
     playQueueItem: (url, by) => playQueueItem(room, url, by),
-    playWatchlistItem: (id, by) => playWatchlistItem(room, id, by),
-    saveForLater: (clientId, title) => {
-      const socket = room.socketOf(clientId);
-      if (socket && !room.destroyed) {
-        addWatchlistTitle(room, socket, title);
+    playWatchlistItem: (userId, id, by) =>
+      playWatchlistItem(room, userId, id, by),
+    saveForLater: (clientId, userId, title) => {
+      if (!room.destroyed) {
+        addWatchlistTitle(room, userId, room.socketOf(clientId) ?? null, title);
       }
     },
     playHistoryItem: (entry, by) =>

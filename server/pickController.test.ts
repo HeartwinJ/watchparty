@@ -28,7 +28,6 @@ const saved = (
   title: "Saved film",
   year: 2001,
   poster: "https://img.example.com/saved.jpg",
-  addedBy: { id: "a", name: "A" },
   addedAt: 1,
   ...extra,
 });
@@ -123,7 +122,7 @@ function setup(
     chat: (line) => chat.push(line),
     roomSize: () => opts.roomSize ?? 2,
     queue: () => opts.queue ?? [],
-    watchlist: () => opts.watchlist ?? [],
+    watchlist: vi.fn(() => opts.watchlist ?? []),
     history: () => opts.history ?? [],
     seriesProgress: opts.seriesProgress,
     playQueueItem: vi.fn(() => true),
@@ -770,7 +769,7 @@ describe("PickController", () => {
 
   it("Watch later: saved titles replace the catalog's copy and open the picker, saved links play in the room", async () => {
     const t = setup({ watchlist: [saved("w1"), savedLink("w2")], roomSize: 1 });
-    const a = t.actor("a");
+    const a = t.actor("a", "user-a");
     t.pick.command(a, { action: "start", types: ["movie"] });
     await flush();
     t.pick.command(a, { action: "genres", genres: [], types: ["movie"] });
@@ -790,7 +789,8 @@ describe("PickController", () => {
     t.pick.command(a, { action: "swipe", id: "watch:w2", vote: "yes" });
     expect(t.last()).toMatchObject({ result: { play: { kind: "room" } } });
     t.pick.command(a, { action: "play" });
-    expect(t.deps.playWatchlistItem).toHaveBeenCalledWith("w2", "a");
+    expect(t.deps.watchlist).toHaveBeenCalledWith("user-a");
+    expect(t.deps.playWatchlistItem).toHaveBeenCalledWith("user-a", "w2", "a");
     vi.mocked(t.deps.playWatchlistItem).mockReturnValueOnce(false);
     t.pick.command(a, { action: "play" });
     expect(t.replies.a).toEqual([
@@ -826,7 +826,7 @@ describe("PickController", () => {
     expect(t.last()).toMatchObject({ participants: [{ swiped: 0 }] });
     // A catalog title: saved as the swiper, no URL, and kept for taste
     t.pick.command(a, { action: "swipe", id: "tt1", vote: "later" });
-    expect(t.deps.saveForLater).toHaveBeenCalledWith("a", {
+    expect(t.deps.saveForLater).toHaveBeenCalledWith("a", "user-a", {
       type: "movie",
       catalogId: "tt1",
       title: "Film tt1",
@@ -841,6 +841,7 @@ describe("PickController", () => {
     t.pick.command(a, { action: "swipe", id: "tt2", vote: "later" });
     expect(t.deps.saveForLater).toHaveBeenLastCalledWith(
       "a",
+      "user-a",
       expect.objectContaining({ catalogId: "tt2" }),
     );
     // Alone in the room, later isn't a yes: no match
@@ -856,6 +857,25 @@ describe("PickController", () => {
     expect(
       JSON.stringify(vi.mocked(t.deps.saveForLater).mock.calls),
     ).not.toMatch(/https:\/\/example\.com/);
+  });
+
+  it("Watch later is for accounts: guests' lists aren't in the pool and their swipes up are ignored", async () => {
+    const t = setup({ watchlist: [saved("w1", { catalogId: "tt9" })] });
+    const guest = t.actor("g");
+    const member = t.actor("m", "user-m");
+    t.pick.command(guest, { action: "start", types: ["movie"] });
+    await flush();
+    t.pick.command(guest, { action: "genres", genres: [], types: ["movie"] });
+    expect(t.deps.watchlist).not.toHaveBeenCalled();
+    expect(t.held("g").map((c) => c.id)).not.toContain("tt9");
+    t.pick.command(guest, { action: "swipe", id: "tt1", vote: "later" });
+    expect(t.deps.saveForLater).not.toHaveBeenCalled();
+    expect(t.last()).toMatchObject({ participants: [{ swiped: 0 }] });
+    // A member joining brings their list into the pool, also for the others' next cards
+    t.pick.command(member, { action: "join" });
+    expect(t.deps.watchlist).toHaveBeenCalledWith("user-m");
+    t.pick.command(member, { action: "genres", genres: [], types: ["movie"] });
+    expect(t.held("m").map((c) => c.id)).toContain("tt9");
   });
 
   it("no match: everyone through their deck gives the shortlist; anyone can choose", async () => {

@@ -16,7 +16,7 @@ import { decodeEntities, formatTimestamp } from "../../../utils/utils";
 import type { Room } from "../hooks/useRoom";
 import { useRoomUi } from "../ui/RoomUi";
 import { mediaKindLabel, shortMediaTitle } from "./roomInfo";
-import { useWatchLater } from "../watchlist/useWatchLater";
+import { useCanWatchLater, useWatchLater } from "../watchlist/useWatchLater";
 import { WatchLaterList } from "../watchlist/WatchLaterList";
 import styles from "./Shell.module.css";
 
@@ -24,13 +24,15 @@ type QueueView = "next" | "later";
 
 /**
  * Two views: "Up next" (now playing + the room's playlist, with reorder, remove and play now/next) and "Watch later"
- * (the room's saved titles, watchlist/).
+ * (your own account's saved titles, watchlist/; not for guests, who only get Up next).
  */
 export const QueuePanel = ({ room }: { room: Room }) => {
   const { state, playlist: api } = room;
   const ui = useRoomUi();
   const later = useWatchLater(room);
-  const [view, setView] = useState<QueueView>("next");
+  const canSave = useCanWatchLater(room);
+  const [chosenView, setView] = useState<QueueView>("next");
+  const view: QueueView = canSave ? chosenView : "next";
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const items = state.playlist;
@@ -49,14 +51,20 @@ export const QueuePanel = ({ room }: { room: Room }) => {
     setOverIndex(null);
   };
 
-  const views = (
+  const views = canSave && (
     <div className={styles.queueViews}>
       <SegmentedControl
         fullWidth
         size="xs"
         aria-label="Queue view"
         value={view}
-        onChange={(v) => setView(v as QueueView)}
+        onChange={(v) => {
+          setView(v as QueueView);
+          if (v === "later") {
+            // It may have changed on Home or in another room
+            later.refresh();
+          }
+        }}
         data={[
           {
             value: "next",
@@ -78,7 +86,7 @@ export const QueuePanel = ({ room }: { room: Room }) => {
       <div className={styles.panelBody}>
         {views}
         <div className={styles.scroll}>
-          <div className={styles.sectionLabel}>Watch later</div>
+          <div className={styles.sectionLabel}>Your Watch later</div>
           <WatchLaterList room={room} later={later} />
         </div>
         {!readOnly && (
