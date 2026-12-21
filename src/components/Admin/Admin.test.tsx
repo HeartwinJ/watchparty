@@ -1141,7 +1141,7 @@ describe("Rooms", () => {
         ) as HTMLInputElement
       ).checked,
     ).toBe(true);
-    expect(screen.queryByText("Watch invisibly")).toBeNull();
+    expect(screen.queryByText("Inspect")).toBeNull();
     fireEvent.click(within(card).getByText("Open"));
     expect(navigate).toHaveBeenCalledWith("/watch/busy-room");
   });
@@ -1314,14 +1314,14 @@ describe("Rooms", () => {
       json({ ...OVERVIEW, ghostSpectate: true });
     await showTab("Rooms");
     const archive = await waitFor(() => row("Archive"));
-    fireEvent.click(await within(archive).findByText("Watch invisibly"));
+    fireEvent.click(await within(archive).findByText("Inspect"));
     expect(navigate).toHaveBeenCalledWith("/watch/kept-room");
     await openMenu("Manage Archive");
     fireEvent.click(await screen.findByText("Join visibly"));
     expect(navigate).toHaveBeenCalledWith("/watch/kept-room?visible=1");
     // Their own room: no ghost
     expect(within(row("Movie night")).getByText("Open")).toBeTruthy();
-    fireEvent.click(within(row("Quiet room")).getByText("Watch invisibly"));
+    fireEvent.click(within(row("Quiet room")).getByText("Inspect"));
     expect(navigate).toHaveBeenCalledWith("/watch/quiet-room");
   });
 

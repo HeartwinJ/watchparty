@@ -294,7 +294,7 @@ export const RoomsTab = () => {
         onClick={() => navigate(roomPath(room))}
         title="Watch without anyone seeing you (ghost spectate)"
       >
-        Watch invisibly
+        Inspect
       </Button>
     ) : (
       <Button
