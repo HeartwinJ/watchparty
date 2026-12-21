@@ -46,13 +46,13 @@ test("the platform owner watches a member's room invisibly, then joins visibly",
   // The platform owner drops in as a ghost: view only, and nobody sees them
   await owner.page.goto(`/watch${room}`);
   await expect(
-    owner.page.getByText("Ghost mode — you're invisible"),
+    owner.page.getByText("Inspecting — nobody can see you"),
   ).toBeVisible({ timeout: 20_000 });
   await expect(
     owner.page.getByRole("textbox", { name: "Message" }),
   ).toHaveCount(0);
   await expect(
-    owner.page.getByText("View only: you're watching invisibly.").first(),
+    owner.page.getByText("View only: you're inspecting this room.").first(),
   ).toBeVisible();
   await expect(
     owner.page.getByRole("button", { name: /Voice call/ }),
@@ -76,7 +76,7 @@ test("the platform owner watches a member's room invisibly, then joins visibly",
   await expect(owner.page).toHaveURL(/[?&]visible=1/);
   await waitForRoom(owner.page);
   await expect(
-    owner.page.getByText("Ghost mode — you're invisible"),
+    owner.page.getByText("Inspecting — nobody can see you"),
   ).toHaveCount(0);
   await expect(inTheRoom(member.page)).toHaveText("In the room · 2");
 });

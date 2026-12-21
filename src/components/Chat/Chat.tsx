@@ -366,7 +366,7 @@ export class Chat extends React.Component<ChatProps> {
         </CSSTransition>
         {this.props.readOnly ? (
           <div className={styles.readOnlyNote}>
-            View only: you're watching invisibly.
+            View only: you're inspecting this room.
           </div>
         ) : (
           <div className={styles.composer}>

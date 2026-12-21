@@ -292,7 +292,7 @@ export const RoomsTab = () => {
         variant={primary ? "light" : "default"}
         leftSection={<IconEyeOff size={14} />}
         onClick={() => navigate(roomPath(room))}
-        title="Watch without anyone seeing you (ghost spectate)"
+        title="Inspect the room without anyone seeing you"
       >
         Inspect
       </Button>

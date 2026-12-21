@@ -148,7 +148,7 @@ export const RoomSettingsModal = ({
           <div className={styles.sectionLabelFlat}>Everyone in this room</div>
           <p className={styles.settingsNote}>
             {state.ghost
-              ? "You're watching invisibly, so you can't change the room. Join visibly to change its settings."
+              ? "You're inspecting this room, so you can't change it. Join visibly to change its settings."
               : "Only the room's host can change the title, the watch time, the ready check, the next-episode card, skip intro, SponsorBlock, notifications and the room password."}
           </p>
           <p className={styles.settingsNote}>
