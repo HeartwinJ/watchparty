@@ -32,7 +32,19 @@
 
 .dropdown {
   max-height: min(70vh, 480px);
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+/* Long room names and subtitles end in an ellipsis instead of widening the item (and scrolling the menu sideways) */
+.itemLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.itemSection {
+  flex: none;
 }
 
 .empty {

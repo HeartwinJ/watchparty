@@ -32,6 +32,10 @@ export const RoomSwitcher = ({
       position="bottom-end"
       width={300}
       zIndex={400}
+      classNames={{
+        itemLabel: styles.itemLabel,
+        itemSection: styles.itemSection,
+      }}
       onOpen={() => void list.refresh()}
     >
       <Menu.Target>
@@ -78,6 +82,7 @@ export const RoomSwitcher = ({
           return (
             <Menu.Item
               key={room.roomId}
+              title={room.name}
               component="a"
               href={href}
               disabled={here}
