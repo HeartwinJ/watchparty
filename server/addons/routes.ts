@@ -100,8 +100,9 @@ export function createAddonServices(opts: AddonServiceOptions) {
     }
   })();
   /**
-   * Whether `url` (fragment ignored) is an AIOStreams stream: one that AIOStreams handed out recently, or a URL on
-   * the owner's AIOStreams host itself (its own playback links, also after a restart). False without AIOStreams.
+   * Whether `url` (fragment ignored) is an AIOStreams stream: one that AIOStreams handed out in the last 7 days. Any
+   * other URL on the AIOStreams host doesn't count (a room host could otherwise fetch any page of it through us).
+   * False without AIOStreams.
    */
   const isAioStream = (url: string): boolean => {
     if (!aio) {
@@ -111,10 +112,7 @@ export function createAddonServices(opts: AddonServiceOptions) {
     if (!key) {
       return false;
     }
-    return (
-      aioUrls.has(key) ||
-      (aioOrigin !== null && new URL(key).origin === aioOrigin)
-    );
+    return aioUrls.has(key);
   };
   /** Null when AIOStreams isn't configured (the room then never offers a next episode) */
   const nextEpisode: NextEpisodeResolver | null = aio

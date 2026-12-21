@@ -134,8 +134,35 @@ async function createRoom(cookie: string) {
   return ((await resp.json()) as { name: string }).name;
 }
 
-/** A room hosted by a member, playing `video` */
-async function roomPlaying(video: string, meta: VideoMeta | null = null) {
+let handOuts = 0;
+/** AIOStreams hands `url` out through the real streams route (that's what makes it downloadable) */
+async function handOut(url: string) {
+  const previous = upstream;
+  upstream = (u, init) =>
+    u.includes("/stream/")
+      ? Response.json({ streams: [{ url, name: "1080p" }] })
+      : previous(u, init);
+  try {
+    // A new id each time, so the streams cache never answers instead
+    await realFetch(`${base}/addon/streams/movie/tt${1000000 + ++handOuts}`, {
+      headers: { Cookie: owner },
+    });
+  } finally {
+    upstream = previous;
+    // Only the download's own calls matter to the tests
+    upstreamCalls.length = 0;
+  }
+}
+
+/** A room hosted by a member, playing `video` (handed out by AIOStreams first unless `handedOut` is false) */
+async function roomPlaying(
+  video: string,
+  meta: VideoMeta | null = null,
+  handedOut = true,
+) {
+  if (handedOut) {
+    await handOut(video.split("#")[0]);
+  }
   const sam = await member("u-sam", "sam");
   const roomId = await createRoom(sam);
   ctx!.rooms.get(roomId)!.cmdHost(null, video, meta);
@@ -287,10 +314,18 @@ describe("GET /rooms/:roomId/download", () => {
     upstream = fileServer;
     const { sam, roomId, room } = await roomPlaying(
       "https://v.example.com/movie.mp4#wp-name=Not%20AIOStreams",
+      null,
+      false,
     );
     const resp = await download(roomId, sam);
     expect(resp.status).toBe(409);
     expect(await resp.json()).toEqual({ error: "not_downloadable" });
+    // Even on the AIOStreams host itself: only URLs it handed out count
+    room.cmdHost(null, SECRET_URL);
+    expect(room.videoIsAioStream).toBe(false);
+    expect((await download(roomId, sam)).status).toBe(409);
+    room.cmdHost(null, "https://aio.example.com/api/v1/anything");
+    expect((await download(roomId, sam)).status).toBe(409);
     room.cmdHost(null, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect((await download(roomId, sam)).status).toBe(409);
     room.cmdHost(null, "screenshare://abc@def");

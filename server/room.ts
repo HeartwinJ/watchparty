@@ -270,7 +270,7 @@ export class Room {
   /** Next-episode lookups (set by app.ts when AIOStreams is configured) */
   public static nextEpisodeResolver: NextEpisodeResolver | null = null;
   /**
-   * Whether a URL is an AIOStreams stream (handed out by AIOStreams, or on its host; see addons/routes.ts). Set by
+   * Whether a URL is an AIOStreams stream (handed out by AIOStreams recently; see addons/routes.ts). Set by
    * app.ts; without it (tests, no AIOStreams) nothing is.
    */
   public static isAioStream: ((url: string) => boolean) | null = null;
@@ -603,7 +603,7 @@ export class Room {
     if (roomObj.videoMeta) {
       this.videoMeta = roomObj.videoMeta;
     }
-    // Rooms saved before it was stored: ask again (a URL on the AIOStreams host still counts)
+    // Rooms saved before it was stored: ask again (counts only if AIOStreams handed the URL out since the restart)
     this.videoIsAioStream =
       typeof roomObj.videoIsAioStream === "boolean"
         ? roomObj.videoIsAioStream
