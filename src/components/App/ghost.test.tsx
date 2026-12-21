@@ -107,10 +107,10 @@ describe("ghost spectate (room page)", () => {
         subtitleScale: 1,
       }),
     );
-    expect(screen.getByText("Ghost mode — you're invisible")).toBeTruthy();
+    expect(screen.getByText("Inspecting — nobody can see you")).toBeTruthy();
     expect(screen.queryAllByLabelText("Message")).toEqual([]);
     expect(
-      screen.getAllByText("View only: you're watching invisibly.").length,
+      screen.getAllByText("View only: you're inspecting this room.").length,
     ).toBeGreaterThan(0);
     expect(screen.queryByLabelText(/Add reaction/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Voice call/ })).toBeNull();
@@ -131,7 +131,9 @@ describe("ghost spectate (room page)", () => {
       fireEvent.click(screen.getAllByTitle("Room settings")[0]);
     });
     expect(
-      await screen.findByText(/You're watching invisibly, so you can't change/),
+      await screen.findByText(
+        /You're inspecting this room, so you can't change/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText("Require a password")).toBeNull();
   });

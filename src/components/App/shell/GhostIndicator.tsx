@@ -4,7 +4,7 @@ import type { Room } from "../hooks/useRoom";
 import styles from "./Shell.module.css";
 
 /**
- * Ghost spectate (only this person sees it): "Ghost mode — you're invisible" and "Join visibly", which reconnects as a
+ * Ghost spectate (only this person sees it): "Inspecting — nobody can see you" and "Join visibly", which reconnects as a
  * normal member. Renders nothing unless this socket is a ghost (REC:ghost).
  */
 export const GhostIndicator = ({
@@ -25,7 +25,7 @@ export const GhostIndicator = ({
       >
         <span className={styles.ghostLabel}>
           <IconGhost2 size={16} aria-hidden="true" />
-          {isPhone ? "Ghost" : "Ghost mode — you're invisible"}
+          {isPhone ? "Inspecting" : "Inspecting — nobody can see you"}
         </span>
       </Tooltip>
       <Button size="compact-xs" variant="light" onClick={room.joinVisibly}>
