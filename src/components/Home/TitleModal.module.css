@@ -1,7 +1,8 @@
 /* The title detail modal: art header with the logo or name, then the description, episodes and more like this */
 
 .content {
-  overflow: hidden;
+  /* Mantine's content scrolls (overflow-y: auto): keep that, only clip sideways */
+  overflow-x: hidden;
   background: var(--wp-surface-1);
   border: 1px solid var(--wp-border);
 }
