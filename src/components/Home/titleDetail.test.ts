@@ -3,7 +3,6 @@ import type { Episode } from "../../api/addons";
 import {
   episodeState,
   initialSeason,
-  moreLikeThisRow,
   nextEpisode,
   orderedEpisodes,
   progressFor,
@@ -106,12 +105,5 @@ describe("the detail modal's series logic", () => {
       initialSeason({ seasons: [{ season: 0, episodes: [] }] }, null),
     ).toBe(0);
     expect(initialSeason({ seasons: [] }, null)).toBeNull();
-  });
-
-  it("finds a More like this row", () => {
-    expect(moreLikeThisRow("anime", ["Isekai", "Comedy"])).toBe(
-      "like:anime:Comedy",
-    );
-    expect(moreLikeThisRow("movie", ["Isekai"])).toBeNull();
   });
 });

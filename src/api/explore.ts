@@ -39,6 +39,31 @@ export async function fetchExploreRow(
   };
 }
 
+/** "More like this" for a title: similar titles by genre overlap, year and popularity (GET /explore/like) */
+export async function fetchMoreLikeThis(
+  target: {
+    kind: ExploreItem["kind"];
+    id: string;
+    genres: string[];
+    year: number | null;
+  },
+  signal?: AbortSignal,
+): Promise<ExploreItem[]> {
+  const params = new URLSearchParams({ genres: target.genres.join(",") });
+  if (target.year !== null) {
+    params.set("year", String(target.year));
+  }
+  const response = await apiFetch(
+    `/explore/like/${target.kind}/${encodeURIComponent(target.id)}?${params}`,
+    { signal },
+  );
+  if (!response.ok) {
+    throw new Error(`explore like ${response.status}`);
+  }
+  const data = (await response.json()) as Partial<ExploreRowPage> | null;
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
 /** An Explore item as the source picker's title reference */
 export function toTitleRef(item: ExploreItem): TitleRef {
   return {

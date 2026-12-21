@@ -85,7 +85,7 @@ const defaultHandler: Handler = (url) => {
   if (url === "/addon/meta/series/tt9") return json(series);
   if (url === "/addon/meta/movie/tt1") return json(movie);
   if (url === "/history/series") return json(progress);
-  if (url.startsWith("/explore/row/like%3Aseries%3ADrama"))
+  if (url === "/explore/like/series/tt9?genres=Drama%2CMystery&year=2020")
     return json({
       items: [similar("tt9", "Signal Lost"), similar("tt8", "Echo Park")],
       next: null,
@@ -182,7 +182,7 @@ describe("TitleModal", () => {
     );
   });
 
-  it("a movie: Watch opens the picker on it; no More like this without a known genre", async () => {
+  it("a movie: Watch opens the picker on it; no More like this when it fails to load", async () => {
     renderModal(
       {
         id: "tt1",

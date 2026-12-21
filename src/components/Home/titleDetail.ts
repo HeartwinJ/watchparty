@@ -99,30 +99,3 @@ export function initialSeason(
 /** "S1 E4" */
 export const shortEpisode = (ep: Pick<Episode, "season" | "episode">) =>
   `S${ep.season} E${ep.episode}`;
-
-/** Genres Explore has rows for (server/addons/discover.ts PICK_GENRES): "More like this" uses the first match */
-export const EXPLORE_GENRES = [
-  "Action",
-  "Adventure",
-  "Animation",
-  "Comedy",
-  "Crime",
-  "Documentary",
-  "Drama",
-  "Family",
-  "Fantasy",
-  "Horror",
-  "Mystery",
-  "Romance",
-  "Sci-Fi",
-  "Thriller",
-];
-
-/** The row id of "More like this" for a title, or null when none of its genres has one */
-export function moreLikeThisRow(
-  kind: ExploreItem["kind"],
-  genres: string[],
-): string | null {
-  const genre = genres.find((g) => EXPLORE_GENRES.includes(g));
-  return genre ? `like:${kind}:${genre}` : null;
-}
