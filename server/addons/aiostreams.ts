@@ -8,6 +8,7 @@
 import type { TtlCache } from "./cache.ts";
 import { AddonError, fetchJson, type FetchFn } from "./http.ts";
 import type { ContentType } from "./ids.ts";
+import type { StreamRegistry } from "./streamRegistry.ts";
 
 export const STREAMS_TTL_MS = 10 * 60 * 1000;
 
@@ -24,6 +25,8 @@ export function createAioStreams(opts: {
   fetchFn: FetchFn;
   cache: TtlCache<unknown>;
   timeoutMs?: number;
+  /** Remembers every playback URL handed out (provenance for "Download video") */
+  registry?: StreamRegistry;
 }) {
   const base = manifestBase(opts.manifestUrl);
   const timeoutMs = opts.timeoutMs ?? 30000;
@@ -33,7 +36,7 @@ export function createAioStreams(opts: {
     // Kitsu ids are looked up as "anime": as "series", AIOStreams' scrapers
     // return lots of unrelated results (spin-offs, movies, other shows).
     const streamType = id.startsWith("kitsu:") ? "anime" : type;
-    return opts.cache.wrap(
+    const streams = (await opts.cache.wrap(
       `streams:${streamType}:${id}`,
       STREAMS_TTL_MS,
       async () => {
@@ -48,7 +51,10 @@ export function createAioStreams(opts: {
         }
         return streams;
       },
-    ) as Promise<unknown[]>;
+    )) as unknown[];
+    // On cache hits too: the picker may show (and play) them again
+    opts.registry?.addStreams(streams);
+    return streams;
   }
 
   return { rawStreams };

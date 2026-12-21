@@ -201,6 +201,7 @@ export type AuditKind =
   | "room.kick"
   | "room.deleted"
   | "room.pinned"
+  | "room.download"
   | "invite.created"
   | "invite.used"
   | "invite.revoked"

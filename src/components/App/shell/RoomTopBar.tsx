@@ -11,6 +11,7 @@ import {
   IconArrowLeft,
   IconCards,
   IconDots,
+  IconDownload,
   IconKeyboard,
   IconLayoutSidebarRight,
   IconKey,
@@ -36,6 +37,7 @@ import { Brand } from "../../Brand/Brand";
 import type { Room } from "../hooks/useRoom";
 import { useRoomUi } from "../ui/RoomUi";
 import { copyInviteLink, inviteLinkWithPassword, roomPassword } from "./invite";
+import { canDownloadVideo, downloadRoomVideo } from "./download";
 import { shortMediaTitle } from "./roomInfo";
 import { requestShortcutsOverlay } from "./shortcuts";
 import styles from "./Shell.module.css";
@@ -77,6 +79,8 @@ export const RoomTopBar = ({
   // Shares end with "Stop sharing" (by the sharer), so only other videos can be stopped from here
   const canStopVideo =
     !ghost && !!state.roomMedia && !isWebRTCShare(state.roomMedia);
+  // The host and the platform owner, while an AIOStreams stream is on (the server checks again)
+  const canDownload = canDownloadVideo(state);
   const roomName = roomDisplayName(roomId, state.roomSettings.title);
   const people = state.participants.map((p) => ({
     id: p.id,
@@ -223,6 +227,14 @@ export const RoomTopBar = ({
                 onClick={() => room.cmd.stopVideo()}
               >
                 Stop video
+              </Menu.Item>
+            )}
+            {canDownload && (
+              <Menu.Item
+                leftSection={<IconDownload size={16} />}
+                onClick={() => void downloadRoomVideo(roomId)}
+              >
+                Download video
               </Menu.Item>
             )}
             <Menu.Item

@@ -12,7 +12,7 @@ Schema changes go in `MIGRATIONS` in `server/utils/db.ts`, tracked with `PRAGMA 
 
 Rooms with no users and 8h of idle time are unloaded from memory and reloaded from SQLite when someone connects (`io.engine.use` in `app.ts`). New room fields must be added to `serialize`/`deserialize` or they'll be lost.
 
-New room fields must be added to `serialize`/`deserialize` in `server/room.ts` or they'll be lost.
+New room fields must be added to `serialize`/`deserialize` in `server/room.ts` or they'll be lost. `videoIsAioStream` (whether the current video is an AIOStreams stream, for "Download video") is one; rooms saved without it recompute it on load.
 
 ## Watch later
 

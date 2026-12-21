@@ -14,6 +14,8 @@ export const AUDIT_KINDS = [
   "room.kick",
   "room.deleted",
   "room.pinned",
+  // "Download video" (server/videoDownload.ts), detail = the readable title
+  "room.download",
   // Invites and accounts
   "invite.created",
   "invite.used",

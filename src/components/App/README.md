@@ -50,6 +50,11 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
   `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
   the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop sharing").
+- **Download video** (host and platform owner): ⋯ menu → "Download video", shown when `canDownloadVideo(state)`
+  (`shell/download.ts`: `canControlRoom`, not a ghost, and `state.videoMeta.source === "aiostreams"` with a non-share
+  video). `downloadRoomVideo(roomId)` asks `GET /rooms/:roomId/download?check=1` (a refusal is a toast), then clicks a
+  hidden `<a download>` to our route, which works with the cookie and on phones. The stream URL never leaves the
+  server, which decides for itself whether the video is an AIOStreams stream (see docs/api.md).
 - **Deleting the room** (host): ⋯ menu → "Delete room" → `DeleteRoomModal` (`components/DeleteRoomModal/`) →
   `room.cmd.deleteRoom()`. `REC:roomDeleted {by}` removes the room from this device's recent rooms; the person who
   deleted it goes Home, everyone else gets `state.roomDeleted` and `App` renders `StatusPage/RoomDeleted` instead of

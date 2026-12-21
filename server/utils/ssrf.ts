@@ -78,10 +78,17 @@ export function assertPublicUrl(input: string | URL): URL {
 
 const MAX_CONTENT_LENGTH = 50 * 1024 * 1024;
 
+/**
+ * fetch() for user-controlled URLs: refuses non-public addresses (also after DNS and on every redirect, at most 3).
+ * Throws on a non-2xx answer (unless its status is in `opts.allowStatus`) or one bigger than `opts.maxContentLength`
+ * (default 50 MB; the video download passes Infinity and streams the body).
+ */
 export async function safeFetch(
   input: string | URL,
   init?: RequestInit,
+  opts: { maxContentLength?: number; allowStatus?: number[] } = {},
 ): Promise<Response> {
+  const maxContentLength = opts.maxContentLength ?? MAX_CONTENT_LENGTH;
   let url = assertPublicUrl(input);
   for (let redirects = 0; redirects <= 3; redirects++) {
     const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -108,11 +115,11 @@ export async function safeFetch(
       url = assertPublicUrl(new URL(resp.headers.get("location")!, url));
       continue;
     }
-    if (!resp.ok) {
+    if (!resp.ok && !opts.allowStatus?.includes(resp.status)) {
       throw new Error(`HTTP ${resp.status}`);
     }
     const contentLength = Number(resp.headers.get("content-length"));
-    if (contentLength > MAX_CONTENT_LENGTH) {
+    if (contentLength > maxContentLength) {
       throw new Error("Response too large");
     }
     return resp;

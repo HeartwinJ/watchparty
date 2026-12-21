@@ -30,6 +30,7 @@ export const ACTIVITY_GROUPS: Record<ActivityGroup, AuditKind[]> = {
     "room.kick",
     "room.deleted",
     "room.pinned",
+    "room.download",
   ],
   accounts: [
     "user.disabled",
@@ -73,6 +74,8 @@ export function describeEvent(e: AuditEvent): string {
         : `${actor} deleted ${room(e)}`;
     case "room.pinned":
       return `${actor} ${e.detail === "unpinned" ? "unpinned" : "pinned"} ${room(e)}`;
+    case "room.download":
+      return `${actor} downloaded ${e.detail ?? "a video"} from ${room(e)}`;
     case "invite.created":
       return `${actor} made an invite${e.detail ? ` for ${e.detail}` : ""}`;
     case "invite.used":
