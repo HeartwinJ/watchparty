@@ -9,9 +9,11 @@ import {
   createExploreRouter,
   exploreRowDefs,
   interleave,
+  likeSources,
   pickHero,
   rowDef,
   rowPage,
+  similarTitles,
   tasteMatch,
   toExploreItem,
   topGenres,
@@ -84,9 +86,6 @@ describe("rowDef", () => {
       "rated",
     ]);
     expect(rowDef("genre:Comedy")?.title).toBe("Comedy");
-    expect(rowDef("like:anime:Comedy")?.sources).toEqual([
-      { type: "anime", catalog: "popular", genre: "Comedy" },
-    ]);
     for (const bad of [
       "",
       "taste:Westerns",
@@ -95,8 +94,7 @@ describe("rowDef", () => {
       "trending:movie",
       "rated:movie",
       "genre:",
-      "like:music:Comedy",
-      "like:movie:Nope",
+      "like:movie:Comedy",
       "a:b:c:d",
       "popular:movie:x",
       "airing:anime:x",
@@ -240,6 +238,71 @@ describe("pickHero", () => {
   });
 });
 
+describe("More like this", () => {
+  const target = {
+    id: "tt0",
+    kind: "series" as const,
+    genres: ["Crime", "Drama", "Thriller", "Western"],
+    year: 2008,
+  };
+
+  it("reads up to three of the target's genres with lists, or its kind's popular list", () => {
+    expect(likeSources(target)).toEqual([
+      { type: "series", catalog: "popular", genre: "Crime" },
+      { type: "series", catalog: "popular", genre: "Drama" },
+      { type: "series", catalog: "popular", genre: "Thriller" },
+    ]);
+    expect(likeSources({ ...target, genres: ["Western"] })).toEqual([
+      { type: "series", catalog: "popular", genre: null },
+    ]);
+  });
+
+  it("ranks shared genres first, then the year, and leaves out the target and excluded titles", () => {
+    const s = (id: string, genres: string[], year = 2008) =>
+      item(id, { type: "series", movie: false, genres, year });
+    const drama = [
+      s("tt0", target.genres),
+      s("drama-only", ["Drama"]),
+      s("crime-drama-old", ["Crime", "Drama", "Thriller"], 1960),
+      s("seen", ["Crime", "Drama", "Thriller"]),
+    ];
+    const crime = [
+      s("crime-drama", ["Crime", "Drama", "Thriller", "Western"]),
+      s("crime-drama-old", ["Crime", "Drama", "Thriller"], 1960),
+      s("comedy", ["Comedy"]),
+    ];
+    const ids = similarTitles([drama, crime], target, new Set(["seen"])).map(
+      (i) => i.id,
+    );
+    expect(ids[0]).toBe("crime-drama");
+    expect(ids).not.toContain("tt0");
+    expect(ids).not.toContain("seen");
+    expect(ids.indexOf("crime-drama-old")).toBeLessThan(
+      ids.indexOf("drama-only"),
+    );
+    expect(ids.at(-1)).toBe("comedy");
+    expect(ids.filter((i) => i === "crime-drama-old")).toHaveLength(1);
+  });
+
+  it("gives neighbouring titles different picks from the same pool", () => {
+    const pool = [
+      Array.from({ length: 50 }, (_, i) =>
+        item(`tt${i + 1}`, { genres: ["Drama"], year: 2000 }),
+      ),
+    ];
+    const like = (id: string) =>
+      similarTitles(
+        pool,
+        { id, kind: "movie", genres: ["Drama"], year: 2000 },
+        new Set(),
+      ).map((i) => i.id);
+    expect(like("tt100")).toHaveLength(12);
+    expect(like("tt100")).toEqual(like("tt100"));
+    const overlap = like("tt100").filter((id) => like("tt200").includes(id));
+    expect(overlap.length).toBeLessThan(12);
+  });
+});
+
 describe("explore routes", () => {
   let server: import("node:http").Server | undefined;
   afterEach(() => {
@@ -301,7 +364,7 @@ describe("explore routes", () => {
         "movie:popular:": [[item("tt2"), item("tt-saved-elsewhere")]],
         "series:popular:": [[item("tt3", { type: "series", movie: false })]],
       },
-      ["anime:trending:"],
+      ["anime:trending:", "anime:popular:Comedy"],
     );
     const { db, get } = await serve(discover);
     recordTasteSwipe(db, "u1", {
@@ -331,8 +394,22 @@ describe("explore routes", () => {
       background: "https://img.example.com/b.jpg",
     });
 
-    const page = await get("/explore/row/like:movie:Sci-Fi");
-    expect(page.json.items.map((i: ExploreItem) => i.id)).toEqual(["tt1"]);
+    const like = await get(
+      "/explore/like/movie/tt9?genres=Sci-Fi,Space&year=2020",
+    );
+    expect(like.json.items.map((i: ExploreItem) => i.id)).toEqual(["tt1"]);
+    expect(like.json.next).toBeNull();
+    for (const bad of [
+      "/explore/like/music/tt9",
+      "/explore/like/movie/tt9?year=old",
+      "/explore/like/movie/tt9?genres=a&genres=b",
+      `/explore/like/movie/${"x".repeat(101)}`,
+    ]) {
+      expect((await get(bad)).status).toBe(400);
+    }
+    expect(
+      (await get("/explore/like/anime/kitsu:1?genres=Comedy")).status,
+    ).toBe(502);
     expect((await get("/explore/row/trending:anime")).status).toBe(502);
     expect((await get("/explore/row/rated?skip=abc")).status).toBe(400);
   });

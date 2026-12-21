@@ -14,7 +14,7 @@ import {
   type Episode,
   type Meta,
 } from "../../api/addons";
-import { fetchExploreRow, toTitleRef } from "../../api/explore";
+import { fetchMoreLikeThis, toTitleRef } from "../../api/explore";
 import { fetchSeriesProgress } from "../../utils/history";
 import { buildVideoMeta } from "../App/picker/pickerLogic";
 import type { PickerTarget } from "../App/ui/RoomUi";
@@ -22,7 +22,6 @@ import { TitleCard, type CardTitle } from "./TitleCard";
 import {
   episodeState,
   initialSeason,
-  moreLikeThisRow,
   nextEpisode,
   orderedEpisodes,
   progressFor,
@@ -40,7 +39,7 @@ type Load =
  * A title's details (Home's "More info" and every poster card): art, logo or name, year, runtime, rating, genres and
  * description. Series get a season picker and their episodes, with the account's progress (series_progress) marked.
  * Watch opens a room with the source picker on the movie, the next episode or a chosen one; Watch later toggles it;
- * "More like this" shows popular titles of its first genre.
+ * "More like this" shows similar titles (shared genres, close in year, popular).
  */
 export const TitleModal = ({
   title,
@@ -113,14 +112,19 @@ const Details = ({
         setSeason(
           initialSeason(meta, nextEpisode(meta, progress)?.episode ?? null),
         );
-        const row = moreLikeThisRow(title.kind, meta.genres);
-        if (row) {
-          fetchExploreRow(row, 0, ctrl.signal)
-            .then((page) =>
-              setMore(page.items.filter((i) => i.id !== title.id).slice(0, 12)),
-            )
-            .catch(() => {});
-        }
+        fetchMoreLikeThis(
+          {
+            kind: title.kind,
+            id: title.id,
+            genres: meta.genres.length ? meta.genres : (title.genres ?? []),
+            year: meta.year ?? title.year ?? null,
+          },
+          ctrl.signal,
+        )
+          .then((items) =>
+            setMore(items.filter((i) => i.id !== title.id).slice(0, 12)),
+          )
+          .catch(() => {});
       })
       .catch((e) => {
         if (!isAbortError(e)) {

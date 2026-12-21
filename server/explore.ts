@@ -7,8 +7,9 @@
  * the rest with `items: null` (the client loads them as they scroll into view).
  * GET /explore/row/:id?skip= → ExploreRowPage {items, next}: a page of one row (`skip` = the `next` of the page
  * before, 0 for the first).
- * Row ids: `taste:<Genre>`, `popular:movie|series`, `trending:anime`, `rated`, `airing:anime`, `genre:<Genre>` and
- * `like:<movie|series|anime>:<Genre>` (the detail modal's "More like this"). A failing catalog drops only its rows.
+ * Row ids: `taste:<Genre>`, `popular:movie|series`, `trending:anime`, `rated`, `airing:anime` and `genre:<Genre>`.
+ * A failing catalog drops only its rows.
+ * GET /explore/like/:kind/:id?genres=&year= → ExploreRowPage: the detail modal's "More like this" (similarTitles).
  */
 import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
@@ -35,6 +36,10 @@ const EAGER_ROWS = 3;
 const TASTE_ROWS = 2;
 const TASTE_ROW_MIN = 0.25;
 export const HERO_SIZE = 5;
+/** "More like this": titles shown, of the target's genres how many lists are read, and pages of each */
+export const LIKE_LIMIT = 12;
+const LIKE_GENRES = 3;
+const LIKE_PAGES = 2;
 /** A taste profile is rebuilt at most this often per account */
 const TASTE_TTL_MS = 5 * 60 * 1000;
 const TASTE_CACHE_MAX = 200;
@@ -126,24 +131,13 @@ export function rowDef(id: string): RowDef | null {
         ? { id, title: g, kind: "mixed", sources: both("popular", g) }
         : null;
     }
-    case "like": {
-      const g = genre(b);
-      return g && (a === "movie" || a === "series" || a === "anime")
-        ? {
-            id,
-            title: "More like this",
-            kind: a,
-            sources: [{ type: a, catalog: "popular", genre: g }],
-          }
-        : null;
-    }
     default:
       return null;
   }
 }
 
 /** Lower-case genres of an item; anime counts as animation (like Pick together) */
-function itemGenres(item: DiscoverItem): string[] {
+function itemGenres(item: Pick<DiscoverItem, "type" | "genres">): string[] {
   const g = item.genres.map((x) => x.toLowerCase());
   return item.type === "anime" && !g.includes("animation")
     ? [...g, "animation"]
@@ -339,6 +333,70 @@ export function pickHero(
   return [...out, ...rest].slice(0, size);
 }
 
+/** The title "More like this" is for */
+export interface LikeTarget {
+  id: string;
+  kind: DiscoverType;
+  genres: string[];
+  year: number | null;
+}
+
+/** The lists "More like this" draws from: the popular titles of up to three of the target's genres (or of its kind) */
+export function likeSources(target: LikeTarget): RowSource[] {
+  const genres = GENRES.filter((g) =>
+    target.genres.some((x) => x.toLowerCase() === g.toLowerCase()),
+  ).slice(0, LIKE_GENRES);
+  return (genres.length ? genres : [null]).map((genre) => ({
+    type: target.kind,
+    catalog: "popular" as const,
+    genre,
+  }));
+}
+
+/**
+ * "More like this": the titles from the pool that share the most genres with the target (Jaccard overlap of all its
+ * genres, not just the ones with lists), then the closest in year, well rated and popular, shuffled a little per
+ * target so neighbouring titles don't all show the same dozen. Never the target itself or an excluded title.
+ */
+export function similarTitles(
+  pool: DiscoverItem[][],
+  target: LikeTarget,
+  exclude: Set<string>,
+  limit = LIKE_LIMIT,
+): DiscoverItem[] {
+  const want = new Set(
+    itemGenres({ type: target.kind, genres: target.genres }),
+  );
+  const scored = new Map<string, { item: DiscoverItem; score: number }>();
+  for (const list of pool) {
+    list.forEach((item, i) => {
+      if (item.id === target.id || exclude.has(item.id)) {
+        return;
+      }
+      const have = itemGenres(item);
+      const shared = have.filter((g) => want.has(g)).length;
+      const union = new Set([...want, ...have]).size;
+      let score = union ? (shared / union) * 6 : 0;
+      if (target.year !== null && item.year !== null) {
+        score += Math.max(0, 1 - Math.abs(target.year - item.year) / 15) * 1.5;
+      }
+      if (item.rating !== null) {
+        score += Math.max(-1, Math.min(1, (item.rating - 6.5) * 0.3));
+      }
+      score += 1 - i / Math.max(1, list.length);
+      score += jitter(target.id, item.id) * 2;
+      const prev = scored.get(item.id);
+      if (!prev || prev.score < score) {
+        scored.set(item.id, { item, score });
+      }
+    });
+  }
+  return [...scored.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((s) => s.item);
+}
+
 /** Day number in UTC: the hero's shuffle changes daily */
 const day = (now: number) => Math.floor(now / 86_400_000);
 
@@ -486,6 +544,63 @@ export function createExploreRouter(opts: ExploreRouterOptions) {
       const body: ExploreRowPage = {
         items: page.items.map(toExploreItem),
         next: page.next,
+      };
+      res.json(body);
+    } catch {
+      res.status(502).json({ error: "upstream_error" });
+    }
+  });
+
+  router.get("/explore/like/:kind/:id", requireAccount, async (req, res) => {
+    const user: Account = res.locals.user;
+    res.setHeader("Cache-Control", "private, no-store");
+    const kind = String(req.params.kind);
+    const id = String(req.params.id);
+    const rawGenres = req.query.genres ?? "";
+    const rawYear = req.query.year ?? "";
+    const year = rawYear === "" ? null : Number(rawYear);
+    if (
+      (kind !== "movie" && kind !== "series" && kind !== "anime") ||
+      !id ||
+      id.length > 100 ||
+      typeof rawGenres !== "string" ||
+      rawGenres.length > 300 ||
+      (year !== null && (!Number.isInteger(year) || year < 1800 || year > 3000))
+    ) {
+      res.status(400).json({ error: "invalid_params" });
+      return;
+    }
+    const target: LikeTarget = {
+      id,
+      kind,
+      genres: rawGenres
+        .split(",")
+        .map((g) => g.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+      year,
+    };
+    try {
+      const taste = await tasteFor(user.id);
+      const lists = await Promise.allSettled(
+        likeSources(target).flatMap((s) =>
+          Array.from({ length: LIKE_PAGES }, (_, page) =>
+            discover.list(s.type, s.genre, {
+              catalog: s.catalog,
+              skip: page * PAGE_SIZE[s.type],
+            }),
+          ),
+        ),
+      );
+      const pool = lists.flatMap((l) =>
+        l.status === "fulfilled" ? [l.value] : [],
+      );
+      if (!pool.length) {
+        throw new Error("upstream");
+      }
+      const body: ExploreRowPage = {
+        items: similarTitles(pool, target, taste.exclude).map(toExploreItem),
+        next: null,
       };
       res.json(body);
     } catch {
