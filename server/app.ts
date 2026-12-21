@@ -44,6 +44,7 @@ import {
   parseRoomLimit,
 } from "./utils/users.ts";
 import { pruneAudit, recordAudit } from "./audit.ts";
+import { createVideoDownloadRouter } from "./videoDownload.ts";
 import { createHealth, type IntegrationDef } from "./health.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import { SESSION_COOKIE, parseCookies } from "./utils/session.ts";
@@ -487,6 +488,8 @@ export function createApp(
   );
   // Rooms resolve the next episode with the same clients/caches (null without AIOStreams)
   Room.nextEpisodeResolver = addonServices.nextEpisode;
+  // Which room videos are AIOStreams streams ("Download video" only serves those)
+  Room.isAioStream = addonServices.isAioStream;
   // Pick together's catalogs and episode lookups (keyless public addons)
   Room.pickServices = {
     discover: addonServices.discover,
@@ -899,6 +902,17 @@ export function createApp(
     }
     res.status(204).end();
   });
+
+  // "Download video": the room's current AIOStreams stream as a file, for its host or the platform owner
+  app.use(
+    createVideoDownloadRouter({
+      db,
+      requireAccount,
+      loadRoom,
+      configured: Boolean(addonServices.aio),
+      aioOrigin: addonServices.aioOrigin,
+    }),
+  );
 
   app.get("/generateName", requireMember, (_req, res) => {
     res.send(makeUserName());

@@ -1843,6 +1843,12 @@ describe("Activity", () => {
     expect(say("room.pinned", { detail: "unpinned" })).toBe(
       "boss unpinned Den",
     );
+    expect(say("room.download", { detail: "Big Movie" })).toBe(
+      "boss downloaded Big Movie from Den",
+    );
+    expect(say("room.download", { detail: null })).toBe(
+      "boss downloaded a video from Den",
+    );
     expect(say("invite.created")).toBe("boss made an invite");
     expect(say("invite.created", { detail: "Sam" })).toBe(
       "boss made an invite for Sam",

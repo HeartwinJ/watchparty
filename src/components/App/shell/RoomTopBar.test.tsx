@@ -17,6 +17,12 @@ vi.mock("../../../router", async (importOriginal) => ({
   navigate: (to: string) => navigate(to),
 }));
 
+const downloadRoomVideo = vi.fn(async (_roomId: string) => true);
+vi.mock("./download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./download")>()),
+  downloadRoomVideo: (roomId: string) => downloadRoomVideo(roomId),
+}));
+
 const { RoomTopBar } = await import("./RoomTopBar");
 const { fakeRoom, hostState, renderUi } =
   await import("../../../test/renderRoom");
@@ -265,5 +271,57 @@ describe("RoomTopBar", () => {
     more();
     await screen.findByRole("menuitem", { name: "Leave room" });
     expect(screen.queryByRole("menuitem", { name: "Log out" })).toBeNull();
+  });
+
+  describe("Download video", () => {
+    const aio = {
+      roomMedia:
+        "https://aio.example.com/playback/BLOB/a.mkv#wp-name=Big%20Movie",
+      videoMeta: {
+        source: "aiostreams" as const,
+        type: "movie" as const,
+        id: "tt1",
+        imdbId: "tt1",
+        season: null,
+        episode: null,
+        title: "Big Movie",
+        episodeTitle: null,
+        poster: null,
+        bingeGroup: null,
+      },
+    };
+    const findIn = async () => {
+      more();
+      await screen.findByRole("menuitem", { name: /Room settings/ });
+      return screen.queryByRole("menuitem", { name: "Download video" });
+    };
+
+    it("the host can download an AIOStreams stream, also on phones", async () => {
+      downloadRoomVideo.mockClear();
+      setup({}, aio);
+      fireEvent.click((await findIn())!);
+      expect(downloadRoomVideo).toHaveBeenCalledWith("brave-otter");
+      cleanup();
+      setup({ isPhone: true }, aio);
+      expect(await findIn()).toBeTruthy();
+    });
+
+    it("never for guests, ghosts or other videos", async () => {
+      setup({ role: "guest" }, aio);
+      expect(await findIn()).toBeNull();
+      cleanup();
+      setup({}, { ...aio, ghost: true });
+      more();
+      await screen.findByRole("menuitem", { name: /Room settings/ });
+      expect(
+        screen.queryByRole("menuitem", { name: "Download video" }),
+      ).toBeNull();
+      cleanup();
+      setup({}, { roomMedia: "https://v.example.com/a.mp4", videoMeta: null });
+      expect(await findIn()).toBeNull();
+      cleanup();
+      setup({}, { ...aio, roomMedia: "" });
+      expect(await findIn()).toBeNull();
+    });
   });
 });

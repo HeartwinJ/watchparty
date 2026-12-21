@@ -233,6 +233,27 @@ describe("room page", () => {
     expect(told).toContain("Example Show");
     expect(told).not.toContain(SECRET_HOST);
     expect(told).not.toContain("eyFAKEBLOB");
+    // The host's "Download video" goes through our own route, never the stream URL
+    await act(async () =>
+      socket.receive("REC:roomHost", { isHost: true, canControl: true }),
+    );
+    const clicked: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this.href);
+      });
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Download video" }),
+    );
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(clicked[0]).toMatch(/\/rooms\/leak-room\/download$/);
+    expect(clicked[0]).not.toContain(SECRET_HOST);
+    click.mockRestore();
+    const seenWithMenu = visibleStrings(document.body);
+    expect(seenWithMenu).not.toContain(SECRET_HOST);
+    expect(seenWithMenu).not.toContain("eyFAKEBLOB");
     // The <video> element does get the real URL, of course
     expect(
       (document.getElementById("leftVideo") as HTMLVideoElement | null)?.src ??

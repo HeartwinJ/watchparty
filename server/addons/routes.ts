@@ -17,6 +17,7 @@ import {
   type NextEpisodeResolver,
 } from "./nextEpisode.ts";
 import { rankStreams } from "./streamParser.ts";
+import { createStreamRegistry, streamKey } from "./streamRegistry.ts";
 import { createSubtitles, parseLangList } from "./subtitles.ts";
 
 export type AddonRouterOptions = {
@@ -76,19 +77,60 @@ export function createAddonServices(opts: AddonServiceOptions) {
     preferredLangs: parseLangList(opts.subtitleLangs || "en"),
     timeoutMs: opts.timeoutMs,
   });
+  // Playback URLs AIOStreams handed out (hashes only), see streamRegistry.ts
+  const aioUrls = createStreamRegistry();
   const aio = configured
     ? createAioStreams({
         manifestUrl: opts.manifestUrl,
         fetchFn: opts.aioFetchFn ?? fetch,
         cache: streamCache,
         timeoutMs: opts.aioTimeoutMs,
+        registry: aioUrls,
       })
     : null;
+  /** The AIOStreams host's origin ("https://aio.example.com"), null when it isn't configured or can't be parsed */
+  const aioOrigin = (() => {
+    if (!configured) {
+      return null;
+    }
+    try {
+      return new URL(opts.manifestUrl.trim()).origin;
+    } catch {
+      return null;
+    }
+  })();
+  /**
+   * Whether `url` (fragment ignored) is an AIOStreams stream: one that AIOStreams handed out recently, or a URL on
+   * the owner's AIOStreams host itself (its own playback links, also after a restart). False without AIOStreams.
+   */
+  const isAioStream = (url: string): boolean => {
+    if (!aio) {
+      return false;
+    }
+    const key = streamKey(url);
+    if (!key) {
+      return false;
+    }
+    return (
+      aioUrls.has(key) ||
+      (aioOrigin !== null && new URL(key).origin === aioOrigin)
+    );
+  };
   /** Null when AIOStreams isn't configured (the room then never offers a next episode) */
   const nextEpisode: NextEpisodeResolver | null = aio
     ? createNextEpisodeResolver({ catalog, aio, log })
     : null;
-  return { configured, log, catalog, discover, subtitles, aio, nextEpisode };
+  return {
+    configured,
+    log,
+    catalog,
+    discover,
+    subtitles,
+    aio,
+    nextEpisode,
+    aioOrigin,
+    isAioStream,
+  };
 }
 
 export type AddonServices = ReturnType<typeof createAddonServices>;

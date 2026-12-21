@@ -61,7 +61,7 @@ The account's rooms in open mode (where everyone is the same account) are this d
 
 ## Never show AIOStreams playback URLs
 
-**Never show AIOStreams playback URLs** in the UI or logs: the picker hosts them with a readable name in the URL fragment (`withDisplayName` in `components/App/logic/media.ts`), and every title helper (`getMediaDisplayName`, `shortMediaTitle`) prefers it. The Media Session metadata (lock screen, media keys) follows the same rule. `src/components/App/noUrlLeak.test.tsx` guards this.
+**Never show AIOStreams playback URLs** in the UI or logs: the picker hosts them with a readable name in the URL fragment (`withDisplayName` in `components/App/logic/media.ts`), and every title helper (`getMediaDisplayName`, `shortMediaTitle`) prefers it. The Media Session metadata (lock screen, media keys) follows the same rule. `src/components/App/noUrlLeak.test.tsx` guards this. "Download video" (the top bar's ⋯ menu, `shell/download.ts`) never handles the stream URL either: it opens our own `GET /rooms/:roomId/download` with a hidden `<a download>` after a `?check=1` request (a refusal shows as a toast), and the server fetches the stream.
 
 ## Install as an app (PWA)
 

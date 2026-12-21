@@ -164,6 +164,25 @@ describe("safeFetch", () => {
     );
   });
 
+  it("can allow bigger responses and extra statuses (the video download)", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("x", {
+        headers: { "content-length": String(4 * 1024 * 1024 * 1024) },
+      }),
+    );
+    const big = await safeFetch("https://cdn.example.com/a", undefined, {
+      maxContentLength: Infinity,
+    });
+    expect(big.status).toBe(200);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 416 }));
+    const unsatisfiable = await safeFetch(
+      "https://cdn.example.com/a",
+      undefined,
+      { allowStatus: [416] },
+    );
+    expect(unsatisfiable.status).toBe(416);
+  });
+
   it("keeps a caller's abort signal", async () => {
     fetchMock.mockResolvedValue(new Response("ok"));
     const signal = new AbortController().signal;

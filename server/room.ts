@@ -165,6 +165,11 @@ export class Room {
   public subtitleScale = 1;
   /** AIOStreams metadata for the current video (see CMD:videoMeta) */
   public videoMeta: VideoMeta | null = null;
+  /**
+   * Whether the current video is an AIOStreams stream, decided on the server when the video is set
+   * (`Room.isAioStream`): "Download video" (server/videoDownload.ts) only serves these. Never sent to clients.
+   */
+  public videoIsAioStream = false;
   /** Room-wide settings (see CMD:roomSettings) */
   public roomSettings: RoomSettings = { ...DEFAULT_ROOM_SETTINGS };
   /** Guest access: room password, on/off, epoch, revoked guests (roomAccess.ts). Only sent to room controllers. */
@@ -264,6 +269,13 @@ export class Room {
   public quiet = false;
   /** Next-episode lookups (set by app.ts when AIOStreams is configured) */
   public static nextEpisodeResolver: NextEpisodeResolver | null = null;
+  /**
+   * Whether a URL is an AIOStreams stream (handed out by AIOStreams, or on its host; see addons/routes.ts). Set by
+   * app.ts; without it (tests, no AIOStreams) nothing is.
+   */
+  public static isAioStream: ((url: string) => boolean) | null = null;
+  private static aioStream = (url: string | null) =>
+    Boolean(url) && (Room.isAioStream?.(url!) ?? false);
   /**
    * Whether an account may become a room's host (CMD:transferHost): null when it may, else the message for the
    * person transferring (disabled account, room limit). Set in app.ts; without it (tests) anyone may.
@@ -548,6 +560,7 @@ export class Room {
       subtitleOffset: this.subtitleOffset,
       subtitleScale: this.subtitleScale,
       videoMeta: this.videoMeta,
+      videoIsAioStream: this.videoIsAioStream,
       roomSettings: this.roomSettings,
       access: this.access.serialize(),
       hostUserId: this.hostUserId,
@@ -590,6 +603,11 @@ export class Room {
     if (roomObj.videoMeta) {
       this.videoMeta = roomObj.videoMeta;
     }
+    // Rooms saved before it was stored: ask again (a URL on the AIOStreams host still counts)
+    this.videoIsAioStream =
+      typeof roomObj.videoIsAioStream === "boolean"
+        ? roomObj.videoIsAioStream
+        : Room.aioStream(this.video);
     this.roomSettings = normalizeRoomSettings(roomObj.roomSettings);
     this.subtitleSync.reset(this.video, hasSubtitleTiming(this));
     this.access = RoomAccess.from(roomObj.access);
@@ -737,6 +755,7 @@ export class Room {
     position = 0,
   ) => {
     this.video = canonicalYouTubeUrl(video);
+    this.videoIsAioStream = Room.aioStream(this.video);
     this.videoMeta = meta;
     this.videoTS = position;
     this.paused = true;
@@ -784,6 +803,7 @@ export class Room {
     // A late "ended" for the previous video only matters when the new video is the same URL
     this.ignoreEnded = { url: this.video, until: Date.now() + 1000 };
     this.video = data;
+    this.videoIsAioStream = Room.aioStream(data);
     this.videoMeta = meta;
     // From the beginning, or past the intro when the room skips intros (the room's start time is authoritative:
     // every client seeks to REC:host's videoTS)
