@@ -47,6 +47,7 @@ vi.mock("hls.js", () => {
     handlers: Record<string, (e: unknown, d: any) => void> = {};
     loadSource = vi.fn();
     attachMedia = vi.fn();
+    destroy = vi.fn();
     constructor() {
       hlsInstances.push(this);
     }
@@ -62,6 +63,7 @@ const dashPlayer = {
     dashPlayer.handlers[ev] = fn;
   }),
   initialize: vi.fn(),
+  destroy: vi.fn(),
   isDynamic: vi.fn(() => true),
 };
 vi.mock("dashjs", () => ({
@@ -116,8 +118,7 @@ beforeEach(() => {
   resetSockets();
   autoplay = true;
   hlsInstances.length = 0;
-  delete window.watchparty.hls;
-  delete window.watchparty.dash;
+  dashPlayer.destroy.mockClear();
   dashPlayer.initialize.mockClear();
   roomAccessLost.mockClear();
   navigate.mockClear();
@@ -431,11 +432,63 @@ describe("useRoom REC:host", () => {
       video.dispatchEvent(new Event("canplay"));
     });
     expect(video.currentTime).toBe(250);
-    // A second HLS video reuses the instance
+    // The next video gets its own player
     await act(async () =>
       socket.receive("REC:host", host({ video: url + "?2" })),
     );
+    expect(hlsInstances).toHaveLength(2);
+    expect(hls.destroy).toHaveBeenCalledTimes(1);
+    delete (window as any).MediaSource;
+  });
+
+  it("stops a live stream before the next video, which isn't live", async () => {
+    (window as any).MediaSource = class {};
+    const { socket, state, unmount } = await setup();
+    const live = "https://cdn.example.com/live.m3u8";
+    await act(async () => socket.receive("REC:host", host({ video: live })));
+    const [hls] = hlsInstances;
+    act(() => hls.handlers.hlsLevelLoaded({}, { details: { live: true } }));
+    expect(state().isLiveStream).toBe(true);
+    await act(async () =>
+      socket.receive(
+        "REC:host",
+        host({ video: "https://www.youtube.com/watch?v=abc" }),
+      ),
+    );
+    expect(hls.destroy).toHaveBeenCalledTimes(1);
+    // A playlist refresh that was still on its way
+    act(() => hls.handlers.hlsLevelLoaded({}, { details: { live: true } }));
+    expect(state().isLiveStream).toBe(false);
+
+    // Leaving the room stops it too, and the next room starts its own player
+    await act(async () => socket.receive("REC:host", host({ video: live })));
+    unmount();
+    expect(hlsInstances[1].destroy).toHaveBeenCalledTimes(1);
+    resetSockets();
+    const next = await setup();
+    await act(async () =>
+      next.socket.receive("REC:host", host({ video: live })),
+    );
+    expect(hlsInstances).toHaveLength(3);
+    act(() =>
+      hlsInstances[2].handlers.hlsLevelLoaded({}, { details: { live: true } }),
+    );
+    expect(next.state().isLiveStream).toBe(true);
+    delete (window as any).MediaSource;
+  });
+
+  it("drops a stream whose player was still loading when the video changed", async () => {
+    (window as any).MediaSource = class {};
+    const { socket } = await setup();
+    await act(async () => {
+      socket.receive("REC:host", host({ video: "https://a.example/1.m3u8" }));
+      socket.receive("REC:host", host({ video: "https://a.example/2.m3u8" }));
+    });
+    await waitFor(() => expect(hlsInstances.length).toBeGreaterThan(0));
     expect(hlsInstances).toHaveLength(1);
+    expect(hlsInstances[0].loadSource).toHaveBeenCalledWith(
+      "https://a.example/2.m3u8",
+    );
     delete (window as any).MediaSource;
   });
 
@@ -446,6 +499,8 @@ describe("useRoom REC:host", () => {
     expect(dashPlayer.initialize).toHaveBeenCalledWith(video, url);
     act(() => dashPlayer.handlers.streamInitialized());
     expect(state().isLiveStream).toBe(true);
+    await act(async () => socket.receive("REC:host", host()));
+    expect(dashPlayer.destroy).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the YouTube player when it isn't ready", async () => {
