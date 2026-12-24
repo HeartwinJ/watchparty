@@ -195,16 +195,32 @@ const MIGRATIONS: (MigrationStep | MigrationStep[])[] = [
     CREATE INDEX watchlist_user ON watchlist (userId, position);`,
     migrateRoomWatchlists,
   ],
+  // 12: sessions that logged out (utils/endedSessions.ts), kept until their token would have expired
+  `CREATE TABLE ended_sessions (
+    sid TEXT PRIMARY KEY,
+    expiresAt INTEGER NOT NULL
+  );`,
 ];
 
 /** The schema version a fully migrated database has (its PRAGMA user_version) */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-export function migrate(db: DatabaseSync) {
+/** The database's schema version. Throws when it's newer than this code: that could misread or damage it. */
+function checkSchemaVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as {
     user_version: number;
   };
-  let version = Number(row.user_version);
+  const version = Number(row.user_version);
+  if (version > MIGRATIONS.length) {
+    throw new Error(
+      `The database was made by a newer version of WatchParty (schema ${version}, this version knows ${MIGRATIONS.length}). Update WatchParty, or restore a backup from before the update (see DEPLOY.md).`,
+    );
+  }
+  return version;
+}
+
+export function migrate(db: DatabaseSync) {
+  let version = checkSchemaVersion(db);
   while (version < MIGRATIONS.length) {
     db.exec("BEGIN");
     try {
@@ -231,8 +247,23 @@ export function migrate(db: DatabaseSync) {
 export function openDatabase(file: string): DatabaseSync {
   if (file !== ":memory:") {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    // It holds password hashes: only for the server's user. SQLite gives its -wal and -shm files the same mode.
+    fs.closeSync(fs.openSync(file, "a", 0o600));
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch (e) {
+      // A file system without permissions, or a file owned by someone else
+      console.warn("[db] couldn't restrict the database file's mode:", e);
+    }
   }
   const db = new DatabaseSync(file);
+  try {
+    // First, so nothing is changed in a database this version doesn't know
+    checkSchemaVersion(db);
+  } catch (e) {
+    db.close();
+    throw e;
+  }
   if (file !== ":memory:") {
     db.exec("PRAGMA journal_mode = WAL");
   }

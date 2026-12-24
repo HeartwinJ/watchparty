@@ -12,7 +12,7 @@
  */
 import express, { type RequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
-import type { Account } from "./users.ts";
+import { effectiveRoomLimit, getUserById, type Account } from "./users.ts";
 import { describePlay } from "../usage.ts";
 import { normalizeStoredSchedule } from "../schedule.ts";
 
@@ -265,10 +265,13 @@ export function createMyRoomsRouter(opts: MyRoomsRouterOptions) {
     const user: Account = res.locals.user;
     try {
       const lists = listMyRooms(db, user.id, loadedRoom);
+      const limit = effectiveRoomLimit(
+        getUserById(db, user.id),
+        maxRoomsPerUser,
+      );
       const body: MyRooms = {
         ...lists,
-        limit:
-          user.platformOwner || maxRoomsPerUser <= 0 ? null : maxRoomsPerUser,
+        limit: user.platformOwner || limit <= 0 ? null : limit,
       };
       res.json(body);
     } catch (e) {

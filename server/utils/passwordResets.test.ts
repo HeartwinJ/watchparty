@@ -116,7 +116,14 @@ describe("routes", () => {
   it("answers invalid_link when the link was used while hashing", async () => {
     const app = express();
     app.use(express.json());
-    app.use(createPasswordResetRouter({ db, now: () => time }));
+    const reset: string[] = [];
+    app.use(
+      createPasswordResetRouter({
+        db,
+        now: () => time,
+        onReset: (userId) => reset.push(userId),
+      }),
+    );
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -129,6 +136,8 @@ describe("routes", () => {
       });
     const statuses = (await Promise.all([send(), send()])).map((r) => r.status);
     expect(statuses.sort()).toEqual([200, 404]);
+    // The account's sockets are dropped once
+    expect(reset).toEqual(["u1"]);
     server.close();
   });
 });
