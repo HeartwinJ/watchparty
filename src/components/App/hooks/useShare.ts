@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { stopStream } from "../streamPlayers";
 import { getIceServers } from "../../../utils/iceServers";
 import { openFileSelector } from "../../../utils/utils";
 import { isClientTranscodeSupported } from "../../../utils/clientTranscode";
@@ -117,6 +118,7 @@ export function useShare(opts: {
         return false;
       }
       convert.stopConvert();
+      stopStream();
       player.current().clearState();
       const video = player.html().getVideoEl();
       if (options.convert) {

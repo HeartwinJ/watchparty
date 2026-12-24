@@ -127,6 +127,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `roomState.ts`                            | `RoomState` type and initial values (incl. localStorage-backed prefs)                                                                                        |
 | `socketEvents.ts`                         | Typed socket events and `createRoomCommands`                                                                                                                 |
 | `Player.ts`, `HTML.ts`, `YouTube.ts`      | Player implementations (HTML.ts: subtitle track selection + cue re-timing)                                                                                   |
+| `streamPlayers.ts`                        | hls.js/dash.js for `.m3u8`/`.mpd`: one player per video, stopped (`stopStream`) before anything else loads and when leaving the room                         |
 | `audioBoost.ts`                           | Volume boost / Night mode through Web Audio (`AudioBoost`, used by HTML.ts); see Player                                                                      |
 | `logic/sync.ts`                           | Leader time, drift controller (`nextDriftAction`), sync status, live-edge offsets, seeks                                                                     |
 | `subtitleSearch/`                         | "Search subtitles…" modal, title/episode guessing from file names, sharing a found subtitle                                                                  |

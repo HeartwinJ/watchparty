@@ -6,8 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type Hls from "hls.js";
-import type { MediaPlayerClass } from "dashjs";
 import { apiFetch } from "../../../utils/api";
 import { generateName } from "../../../utils/generateName";
 import {
@@ -37,6 +35,7 @@ import { useSubtitles } from "./useSubtitles";
 import { useReadyCheck } from "./useReadyCheck";
 import { useSubtitleSync } from "../subsync/useSubtitleSync";
 import { useCall } from "../call/useCall";
+import { playDash, playHls, stopStream } from "../streamPlayers";
 import { usePickTogether } from "../pick/usePickTogether";
 import { toast } from "../ui/toast";
 import { useAuth } from "../../AuthGate/AuthGate";
@@ -47,14 +46,8 @@ declare global {
   interface Window {
     onYouTubeIframeAPIReady: any;
     YT: YT.JsApi;
-    watchparty: {
-      hls?: Hls;
-      dash?: MediaPlayerClass;
-    };
   }
 }
-
-window.watchparty = window.watchparty ?? {};
 
 const MESSAGE_DURATION_MS = 3000;
 
@@ -224,8 +217,10 @@ export function useRoom(roomId: string) {
       const video = player.html().getVideoEl();
 
       // Stop all players
-      // Unless the user is sharing a file, because we play it in our <video> and capture the stream
+      // Unless the user is sharing a file, because we play it in our <video> and capture the stream (useShare stopped
+      // the stream player before that)
       if (!shareSession.isFile) {
+        stopStream();
         convertApi.stopConvert();
         player.html().pauseVideo();
       }
@@ -260,36 +255,17 @@ export function useRoom(roomId: string) {
       const src = data.video;
       const time = data.videoTS;
       roomPositionRef.current = { time, at: Date.now() };
+      const onLive = (isLiveStream: boolean) => store.set({ isLiveStream });
       if (isDash(src)) {
-        if (!window.watchparty.dash) {
-          const Dash = await import("dashjs");
-          window.watchparty.dash = Dash.MediaPlayer().create();
-          window.watchparty.dash.on("streamInitialized", () => {
-            // for a live stream:
-            // html.currenttime is time since stream start
-            // html.duration is infinite
-            // html.seekable ends at the live edge (see getDuration)
-            // player.duration is the size of the seekable range, not a position
-            const isLiveStream = Boolean(window.watchparty.dash?.isDynamic());
-            console.log("DASH stream initialized: isLive %s", isLiveStream);
-            store.set({ isLiveStream });
-          });
+        if (!(await playDash(video, src, onLive))) {
+          return;
         }
-        window.watchparty.dash.initialize(video, src);
       } else if (isHls(src) && window.MediaSource) {
         // Prefer using hls.js if MediaSource Extensions are supported
         // otherwise fallback to native HLS support using video tag (i.e. iPhones)
-        if (!window.watchparty.hls) {
-          const HlsClass = (await import("hls.js")).default;
-          window.watchparty.hls = new HlsClass();
-          window.watchparty.hls.on(HlsClass.Events.LEVEL_LOADED, (_, data) => {
-            const isLiveStream = data.details.live;
-            store.set({ isLiveStream });
-            console.log("HLS level loaded: isLive %s", isLiveStream);
-          });
+        if (!(await playHls(video, src, onLive))) {
+          return;
         }
-        window.watchparty.hls.loadSource(src);
-        window.watchparty.hls.attachMedia(video);
       } else if (isDirectVideoUrl(src)) {
         // Probes the file and plays it directly, converts it, or reports that it can't (see useConvert)
         await convertApi.playUrl(src, time);
@@ -570,6 +546,7 @@ export function useRoom(roomId: string) {
   const shareRef = useRef(share);
   shareRef.current = share;
   useLayoutEffect(() => () => void shareRef.current.stopPublishing(), []);
+  useEffect(() => stopStream, []);
 
   // Theater/video fullscreen
   useEffect(() => {
