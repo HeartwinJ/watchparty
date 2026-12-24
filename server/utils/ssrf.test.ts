@@ -1,6 +1,13 @@
 import dns from "node:dns";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { assertPublicUrl, isPrivateIP, safeFetch } from "./ssrf.ts";
+import {
+  assertPublicUrl,
+  isPrivateIP,
+  publicLookup,
+  safeFetch,
+} from "./ssrf.ts";
 
 describe("isPrivateIP", () => {
   it.each([
@@ -193,5 +200,90 @@ describe("safeFetch", () => {
   it("refuses non-public URLs before any lookup", async () => {
     await expect(safeFetch("http://127.0.0.1/")).rejects.toThrow();
     expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe("safeFetch: bodies without a Content-Length", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("stops reading past the limit", async () => {
+    let pulled = 0;
+    vi.stubGlobal("fetch", async () => {
+      return new Response(
+        new ReadableStream({
+          pull(c) {
+            pulled++;
+            c.enqueue(new Uint8Array(1024));
+          },
+        }),
+      );
+    });
+    const resp = await safeFetch("https://93.184.216.34/", undefined, {
+      maxContentLength: 10 * 1024,
+    });
+    await expect(resp.arrayBuffer()).rejects.toThrow("Response too large");
+    expect(pulled).toBeLessThan(20);
+  });
+});
+
+describe("safeFetch: DNS rebinding", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // The real fetch and dispatcher against a real local server: only the check before connecting sees a public address
+  it("doesn't connect when the name resolves to a private address the second time", async () => {
+    let requests = 0;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      res.end("secret");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    vi.spyOn(dns.promises, "lookup").mockResolvedValue([
+      { address: "93.184.216.34", family: 4 },
+    ] as never);
+    vi.spyOn(dns, "lookup").mockImplementation(((
+      _host: string,
+      _opts: unknown,
+      cb: (e: null, a: unknown) => void,
+    ) => cb(null, [{ address: "127.0.0.1", family: 4 }])) as never);
+    try {
+      const error = await safeFetch(`http://rebind.example.com:${port}/`).catch(
+        (e) => e,
+      );
+      expect(String(error.cause)).toContain("Blocked address 127.0.0.1");
+      expect(requests).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("hands public addresses to the connection in the shape it asked for", () => {
+    vi.spyOn(dns, "lookup").mockImplementation(((
+      _host: string,
+      _opts: unknown,
+      cb: (e: null, a: unknown) => void,
+    ) => cb(null, [{ address: "93.184.216.34", family: 4 }])) as never);
+    const one = vi.fn();
+    publicLookup("cdn.example.com", {}, one);
+    expect(one).toHaveBeenCalledWith(null, "93.184.216.34", 4);
+    const all = vi.fn();
+    publicLookup("cdn.example.com", { all: true }, all);
+    expect(all).toHaveBeenCalledWith(null, [
+      { address: "93.184.216.34", family: 4 },
+    ]);
+  });
+
+  it("passes lookup errors on", () => {
+    vi.spyOn(dns, "lookup").mockImplementation(((
+      _host: string,
+      _opts: unknown,
+      cb: (e: Error) => void,
+    ) => cb(new Error("ENOTFOUND"))) as never);
+    const cb = vi.fn();
+    publicLookup("nope.example.com", {}, cb);
+    expect(cb.mock.calls[0][0].message).toBe("ENOTFOUND");
   });
 });
