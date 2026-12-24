@@ -108,7 +108,13 @@ export const CAMERA_ERROR_TEXT: Record<
 };
 
 export type CameraResult =
-  { ok: true; stream: MediaStream } | { ok: false; error: CameraErrorKind };
+  | {
+      ok: true;
+      stream: MediaStream;
+      /** The camera asked for is gone, so this is another one */
+      fallback?: boolean;
+    }
+  | { ok: false; error: CameraErrorKind };
 
 /** Opens the camera. A remembered device that's gone falls back to the default (front) camera. */
 export async function openCamera(
@@ -135,7 +141,8 @@ export async function openCamera(
     const kind = classifyCameraError(e);
     if (deviceId && kind === "no-device") {
       try {
-        return await attempt(null);
+        const other = await attempt(null);
+        return other.ok ? { ...other, fallback: true } : other;
       } catch (e2) {
         return { ok: false, error: classifyCameraError(e2) };
       }

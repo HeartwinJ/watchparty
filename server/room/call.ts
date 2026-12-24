@@ -86,6 +86,13 @@ function callCommand(room: Room, socket: Socket, raw: unknown) {
       socket.emit("REC:callState", room.call.snapshot());
       return;
     }
+    for (const event of room.call.takeModerations(clientId)) {
+      socket.emit("REC:callModerated", event);
+    }
+    if (outcome === "removed") {
+      socket.emit("REC:callState", room.call.snapshot());
+      return;
+    }
     emitCallState(room);
     scheduleCallExpiry(room);
   } else if (cmd.action === "leave") {
@@ -126,7 +133,8 @@ function relayCallSignal(room: Room, socket: Socket, raw: unknown) {
 
 /**
  * CMD:callModerate {action: mute|camera|remove, clientId} (host only). Mute / camera ask their client to mute or to
- * turn the camera off (nobody can unmute you or turn your camera on); remove drops them from the call.
+ * turn the camera off (nobody can unmute you or turn your camera on); remove drops them from the call. Someone who's
+ * reconnecting gets it when they're back.
  */
 function moderateCall(room: Room, socket: Socket, raw: unknown) {
   const cmd = parseCallModeration(raw);
@@ -146,8 +154,8 @@ function moderateCall(room: Room, socket: Socket, raw: unknown) {
   if (target) {
     room.io.of(room.roomId).to(target).emit("REC:callModerated", event);
   }
-  if (cmd.action === "remove") {
-    room.call.remove(cmd.clientId);
+  room.call.moderate(cmd.clientId, event, Date.now());
+  if (cmd.action === "remove" || !target) {
     emitCallState(room);
   }
 }
