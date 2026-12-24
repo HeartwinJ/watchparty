@@ -1,5 +1,6 @@
 import dns from "node:dns";
 import net from "node:net";
+import { Agent } from "undici";
 
 /**
  * Helpers for making server-side requests to URLs that users control.
@@ -79,9 +80,64 @@ export function assertPublicUrl(input: string | URL): URL {
 const MAX_CONTENT_LENGTH = 50 * 1024 * 1024;
 
 /**
- * fetch() for user-controlled URLs: refuses non-public addresses (also after DNS and on every redirect, at most 3).
- * Throws on a non-2xx answer (unless its status is in `opts.allowStatus`) or one bigger than `opts.maxContentLength`
- * (default 50 MB; the video download passes Infinity and streams the body).
+ * dns.lookup for the connection itself: fails when any address isn't public. Checking only before fetch() isn't
+ * enough, since fetch() resolves the name again and a hostile DNS server can answer differently (DNS rebinding).
+ */
+export const publicLookup: net.LookupFunction = (
+  hostname,
+  options,
+  callback,
+) => {
+  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) {
+      callback(err, "");
+      return;
+    }
+    const bad = addresses.find((a) => isPrivateIP(a.address));
+    if (bad || !addresses.length) {
+      callback(new Error(`Blocked address ${bad?.address ?? "(none)"}`), "");
+      return;
+    }
+    if (options.all) {
+      callback(null, addresses);
+    } else {
+      callback(null, addresses[0].address, addresses[0].family);
+    }
+  });
+};
+
+/** Connects only to addresses `publicLookup` accepted (IP literals never reach a lookup: see assertPublicUrl) */
+const publicAgent = new Agent({ connect: { lookup: publicLookup } });
+
+/** The same response, erroring once its body passes `maxBytes` (a chunked one has no Content-Length to check) */
+function limitBody(resp: Response, maxBytes: number): Response {
+  if (!resp.body || !Number.isFinite(maxBytes)) {
+    return resp;
+  }
+  let total = 0;
+  const body = resp.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          throw new Error("Response too large");
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return new Response(body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers: resp.headers,
+  });
+}
+
+/**
+ * fetch() for user-controlled URLs: refuses non-public addresses (after DNS, again when connecting, and on every
+ * redirect, at most 3). Throws on a non-2xx answer (unless its status is in `opts.allowStatus`) or one that says it's
+ * bigger than `opts.maxContentLength`; reading the body throws once it passes that (default 50 MB; the video download
+ * passes Infinity and streams the body).
  */
 export async function safeFetch(
   input: string | URL,
@@ -99,11 +155,13 @@ export async function safeFetch(
         throw new Error(`Blocked address ${bad.address}`);
       }
     }
-    const resp = await fetch(url, {
+    const guarded: RequestInit & { dispatcher: Agent } = {
       ...init,
       redirect: "manual",
       signal: init?.signal ?? AbortSignal.timeout(15000),
-    });
+      dispatcher: publicAgent,
+    };
+    const resp = await fetch(url, guarded);
     if (
       resp.status >= 300 &&
       resp.status < 400 &&
@@ -122,7 +180,7 @@ export async function safeFetch(
     if (contentLength > maxContentLength) {
       throw new Error("Response too large");
     }
-    return resp;
+    return limitBody(resp, maxContentLength);
   }
   throw new Error("Too many redirects");
 }

@@ -151,6 +151,8 @@ Copy the backups out of the volume to the host (e.g. from a cron job, then sync 
 docker compose cp backup:/data/backups ./backups
 ```
 
+**Going back to an older version:** an older version won't start on a database that a newer one has updated. Restore a backup from before the update along with the older version (the server log names both schema versions).
+
 **Restore:**
 
 ```bash

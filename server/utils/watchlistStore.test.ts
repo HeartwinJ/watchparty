@@ -122,7 +122,9 @@ describe("migration 11: room lists move to the host's account", () => {
   function before(rooms: { id: string; host: string; data: unknown }[]) {
     const db = new DatabaseSync(":memory:");
     migrate(db);
-    db.exec("DROP TABLE watchlist; PRAGMA user_version = 10");
+    db.exec(
+      "DROP TABLE watchlist; DROP TABLE ended_sessions; PRAGMA user_version = 10",
+    );
     for (const r of rooms) {
       db.prepare(
         "INSERT INTO rooms (roomId, data, lastUpdateTime, createdAt, hostUserId) VALUES (?, ?, 1, 1, ?)",

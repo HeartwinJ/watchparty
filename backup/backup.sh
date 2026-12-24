@@ -3,6 +3,8 @@
 # Uses SQLite's online backup API (sqlite3 .backup), which copies a consistent snapshot
 # while the app keeps writing (WAL mode: readers don't block the writer).
 set -eu
+# The copies hold password hashes, like the database: only for this user
+umask 077
 
 DB="${BACKUP_DB:-/data/watchparty.db}"
 DEST="${BACKUP_DIR:-/data/backups}"

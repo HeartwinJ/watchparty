@@ -59,7 +59,8 @@ class FakeAudio {
 const { useCall } = await import("./useCall");
 const { useStore } = await import("../hooks/useStore");
 const { createInitialRoomState } = await import("../roomState");
-const { rejoinKey, CALL_PREFS } = await import("./logic");
+const { rejoinKey, writeRejoin, CALL_AWAY_MS, CALL_PREFS } =
+  await import("./logic");
 
 const ME = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const BOB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -163,7 +164,7 @@ describe("useCall: joining", () => {
     ]);
     // The rejoin marker for a reload
     expect(JSON.parse(window.sessionStorage.getItem(rejoinKey(ROOM))!)).toEqual(
-      { muted: false },
+      { muted: false, at: expect.any(Number) },
     );
     act(() => vi.advanceTimersByTime(9000));
     expect(ctx.call().status).toBe("joined");
@@ -225,7 +226,7 @@ describe("useCall: joining", () => {
   });
 
   it("rejoins after a reload with the remembered mute state, once", async () => {
-    window.sessionStorage.setItem(rejoinKey(ROOM), '{"muted":true}');
+    writeRejoin(ROOM, { muted: true });
     const ctx = setup();
     await act(async () => ctx.api().onConnect());
     await vi.waitFor(() => expect(ctx.call().status).toBe("joining"));
@@ -233,13 +234,13 @@ describe("useCall: joining", () => {
     // No "you joined muted" toast for a rejoin
     expect(toast).not.toHaveBeenCalled();
     act(() => ctx.api().leave());
-    window.sessionStorage.setItem(rejoinKey(ROOM), '{"muted":true}');
+    writeRejoin(ROOM, { muted: true });
     await act(async () => ctx.api().onConnect());
     expect(transports).toHaveLength(1);
   });
 
   it("a failed rejoin says why, forgets the marker and offers to try again", async () => {
-    window.sessionStorage.setItem(rejoinKey(ROOM), '{"muted":false}');
+    writeRejoin(ROOM, { muted: false });
     devices.getUserMedia.mockRejectedValueOnce({ name: "NotAllowedError" });
     const ctx = setup();
     await act(async () => ctx.api().onConnect());
@@ -907,5 +908,161 @@ describe("useCall: wantsVideo (video only while the tiles show)", () => {
       fy: 0,
       collapsed: false,
     });
+  });
+});
+
+describe("useCall: nothing stays on by accident", () => {
+  /** The next getUserMedia waits for go() */
+  function slowDevice() {
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    const open = devices.getUserMedia.getMockImplementation()!;
+    devices.getUserMedia.mockImplementationOnce(async (c) => {
+      await gate;
+      return open(c);
+    });
+    return go;
+  }
+  const liveTracks = () =>
+    devices.tracks.filter((t) => t.readyState === "live");
+
+  it("closes a mic that opens after we left the room", async () => {
+    const go = slowDevice();
+    const ctx = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = ctx.api().join();
+    });
+    await vi.waitFor(() => expect(devices.getUserMedia).toHaveBeenCalled());
+    ctx.unmount();
+    await act(async () => {
+      go();
+      await joining;
+    });
+    expect(devices.tracks).toHaveLength(1);
+    expect(liveTracks()).toHaveLength(0);
+  });
+
+  it("closes a newly picked mic that opens after we left the call", async () => {
+    const ctx = setup();
+    await joined(ctx);
+    const go = slowDevice();
+    let picking!: Promise<void>;
+    act(() => {
+      picking = ctx.api().setDevice("mic-2");
+    });
+    act(() => ctx.api().leave());
+    await act(async () => {
+      go();
+      await picking;
+    });
+    expect(devices.tracks).toHaveLength(2);
+    expect(liveTracks()).toHaveLength(0);
+  });
+
+  it("turns the preview camera off when the panel closes during a join that fails", async () => {
+    const ctx = setup();
+    await act(async () => void (await ctx.api().setCamera(true)));
+    let fail!: (e: unknown) => void;
+    devices.getUserMedia.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    let joining!: Promise<void>;
+    act(() => {
+      joining = ctx.api().join();
+    });
+    await vi.waitFor(() => expect(fail).toBeTruthy());
+    act(() => ctx.api().stopPreview());
+    await act(async () => {
+      fail({ name: "NotAllowedError" });
+      await joining;
+    });
+    expect(ctx.call().camera).toBe(false);
+    expect(liveTracks()).toHaveLength(0);
+    expect(toast).toHaveBeenCalledWith(
+      "Microphone access is blocked",
+      expect.anything(),
+    );
+  });
+
+  it("doesn't go back on the air after a long time offline or asleep", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const ctx = setup();
+    await joined(ctx);
+    ctx.cmd.call.mockClear();
+    vi.setSystemTime(Date.now() + CALL_AWAY_MS + 1000);
+    // After a sleep the lost connection only shows on waking up
+    act(() => ctx.api().onDisconnect("ping timeout"));
+    act(() => ctx.api().onConnect());
+    expect(ctx.call().status).toBe("idle");
+    expect(ctx.cmd.call).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "join" }),
+    );
+    expect(liveTracks()).toHaveLength(0);
+    expect(window.sessionStorage.getItem(rejoinKey(ROOM))).toBeNull();
+  });
+
+  it("stays in a long call while online, and leaves after too long offline", async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    await joined(ctx);
+    act(() => vi.advanceTimersByTime(CALL_AWAY_MS * 5));
+    expect(ctx.call().status).toBe("joined");
+    act(() => ctx.api().onDisconnect("transport close"));
+    act(() => vi.advanceTimersByTime(CALL_AWAY_MS / 2));
+    expect(ctx.call().status).toBe("joined");
+    act(() => vi.advanceTimersByTime(CALL_AWAY_MS));
+    expect(ctx.call().status).toBe("idle");
+  });
+
+  it("doesn't rejoin from an old marker (a restored tab)", async () => {
+    for (const marker of [
+      { muted: false, at: Date.now() - CALL_AWAY_MS - 1000 },
+      { muted: false },
+    ]) {
+      window.sessionStorage.setItem(rejoinKey(ROOM), JSON.stringify(marker));
+      const ctx = setup();
+      await act(async () => ctx.api().onConnect());
+      expect(devices.getUserMedia).not.toHaveBeenCalled();
+      expect(window.sessionStorage.getItem(rejoinKey(ROOM))).toBeNull();
+    }
+  });
+
+  it("a host's mute also stops push-to-talk that's being held", async () => {
+    const ctx = setup();
+    await joined(ctx);
+    act(() => ctx.api().setPushToTalk(true));
+    act(() => ctx.api().pttDown());
+    expect(devices.tracks[0].enabled).toBe(true);
+    act(() =>
+      ctx.api().onModerated({ action: "mute", by: { id: BOB, name: "Bob" } }),
+    );
+    expect(ctx.call().pttHeld).toBe(false);
+    expect(devices.tracks[0].enabled).toBe(false);
+  });
+
+  it("doesn't turn on another camera in the call when the chosen one is gone", async () => {
+    window.localStorage.setItem(CALL_PREFS.camera, "old");
+    window.localStorage.setItem(CALL_PREFS.cameraName, "Webcam");
+    const ctx = setup();
+    await joined(ctx);
+    devices.getUserMedia.mockRejectedValueOnce({ name: "NotFoundError" });
+    await act(async () => void (await ctx.api().setCamera(true)));
+    expect(ctx.call().camera).toBe(false);
+    expect(ctx.call().cameraBusy).toBe(false);
+    expect(liveTracks().map((t) => t.kind)).toEqual(["audio"]);
+    // Asking again uses the default one
+    await act(async () => void (await ctx.api().setCamera(true)));
+    expect(ctx.call().camera).toBe(true);
+  });
+
+  it("accepts the same camera under a new id", async () => {
+    window.localStorage.setItem(CALL_PREFS.camera, "old");
+    window.localStorage.setItem(CALL_PREFS.cameraName, "Desk cam");
+    const ctx = setup();
+    await joined(ctx);
+    devices.getUserMedia.mockRejectedValueOnce({ name: "NotFoundError" });
+    await act(async () => void (await ctx.api().setCamera(true)));
+    expect(ctx.call().camera).toBe(true);
   });
 });
