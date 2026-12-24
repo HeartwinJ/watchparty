@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import defaultConfig from "./config.ts";
-import { createApp, type AppConfig } from "./app.ts";
+import { SUBTITLE_UPLOADS_MAX, createApp, type AppConfig } from "./app.ts";
 import { getRoom, openDatabase, saveSubtitle } from "./utils/db.ts";
 import { Room } from "./room.ts";
 import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
@@ -910,6 +910,20 @@ describe("subtitles", () => {
     expect(resp.headers.get("x-content-type-options")).toBe("nosniff");
     expect(resp.headers.get("content-security-policy")).toContain("sandbox");
     expect(await resp.text()).toBe(srt);
+  });
+
+  it("limits uploads per address", async () => {
+    await start();
+    const upload = () => call("POST", "/subtitle", { text: "abc" });
+    for (let i = 0; i < SUBTITLE_UPLOADS_MAX; i++) {
+      expect((await upload()).status).toBe(200);
+    }
+    const limited = await upload();
+    expect(limited.status).toBe(429);
+    expect(limited.json).toEqual({
+      error: "rate_limited",
+      retryAfter: expect.any(Number),
+    });
   });
 
   it("rejects empty or non-text uploads", async () => {

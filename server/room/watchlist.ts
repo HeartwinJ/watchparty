@@ -27,7 +27,7 @@ import {
   type AddResult,
   type StoredWatchlistItem,
 } from "../watchlist.ts";
-import { playlistAdd } from "./queue.ts";
+import { playlistAdd, queueIsFull } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
 
 export const WATCHLIST_FULL_MESSAGE = `Your Watch later list is full (${WATCHLIST_LIMITS.max} titles). Remove something first.`;
@@ -125,7 +125,8 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
       return;
     case "queue": {
       const item = getWatchlistItem(db, userId, cmd.id);
-      if (!item?.url) {
+      // Checked before it leaves the list
+      if (!item?.url || queueIsFull(room, socket)) {
         return;
       }
       removeWatchlistItem(db, userId, item.id);

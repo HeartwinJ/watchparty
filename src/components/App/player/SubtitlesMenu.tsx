@@ -30,6 +30,7 @@ import {
   stripNumber,
   type SubtitleChoice,
 } from "./subtitleChoices";
+import { toast } from "../ui/toast";
 import styles from "./Player.module.css";
 import { decodeSubtitleBytes } from "../logic/subtitleText";
 
@@ -57,6 +58,10 @@ async function uploadSubtitleFile(): Promise<string | undefined> {
     body: decodeSubtitleBytes(await file.arrayBuffer()),
     headers: { "Content-Type": "text/plain" },
   });
+  if (!resp.ok) {
+    toast("Couldn't upload the subtitles", { tone: "danger" });
+    return undefined;
+  }
   const json = await resp.json();
   return serverPath + "/subtitle/" + json.hash;
 }

@@ -10,6 +10,18 @@ import { canonicalYouTubeUrl } from "../utils/youtubeUrl.ts";
 import { parsePlaylistAdd } from "../videoMeta.ts";
 import type { SocketHandlers } from "./types.ts";
 
+/** Videos in a room's queue at most: the whole list is saved and sent to everyone on every change */
+export const QUEUE_MAX = 500;
+
+/** Whether the queue is full; says so to who wanted to add something */
+export function queueIsFull(room: Room, socket: Socket | null) {
+  if (room.playlist.length < QUEUE_MAX) {
+    return false;
+  }
+  socket?.emit("errorMessage", `The queue is full (${QUEUE_MAX} videos)`);
+  return true;
+}
+
 export function registerQueueHandlers(
   room: Room,
   { socket, on }: SocketHandlers,
@@ -112,6 +124,9 @@ export async function playlistAdd(
     // Deleted or unloaded while the YouTube lookup ran
     return;
   }
+  if (queueIsFull(room, socket)) {
+    return;
+  }
   if (video) {
     room.playlist.push(video);
   } else {
@@ -199,9 +214,11 @@ export function queueVideos(
   videos: PlaylistVideo[],
   title: string,
 ) {
-  if (!videos.length) {
+  if (!videos.length || queueIsFull(room, socket)) {
     return;
   }
+  // What still fits
+  videos = videos.slice(0, QUEUE_MAX - room.playlist.length);
   room.playlist.push(...videos);
   room.io.of(room.roomId).emit("playlist", room.playlist);
   room.addChatMessage(socket, {

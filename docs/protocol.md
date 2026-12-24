@@ -53,7 +53,9 @@ Clients identify themselves with a `clientId` (a UUID, in the handshake query) a
 
 ## Queue (`server/room/queue.ts`)
 
-`CMD:playlistAdd` also accepts `{url, name?, img?, meta?}`; queued `meta` is restored when the item plays.
+`CMD:playlistAdd` also accepts `{url, name?, img?, meta?}`; queued `meta` is restored when the item plays. The queue holds at most 500 videos (`QUEUE_MAX`): a YouTube playlist adds what still fits, and adding to a full queue gets an `errorMessage`. When someone chooses another video while a pasted YouTube playlist is still being looked up, the playlist is dropped.
+
+**Reactions**: `CMD:addReaction`/`CMD:removeReaction {value, msgId, msgTimestamp}` (strings, `value` ≤ 8 characters), at most 20 different ones per message.
 
 **YouTube playlist links** (`expandYouTubeLink` in `server/utils/youtube.ts`; `room/playback.ts` and `room/queue.ts`): `CMD:host`, `CMD:playlistAdd` and `POST /createRoom`'s `video` expand a YouTube link with `list=` (`youTubePlaylistId`/`isYouTubeListOrPage` in `utils/youtubeUrl.ts`). The videos come from the Data API when `YOUTUBE_API_KEY` is set (≤ 200, private/deleted ones skipped), else (or when that fails) from the public playlist page (`utils/youtubePlaylistPage.ts` reads its `ytInitialData`: the first 100); cached 10 min per list. `CMD:host` plays the first video, or the `v=` one followed by the rest of the list after it, and queues the rest; `CMD:playlistAdd` queues them all (and starts the first when nothing plays). Either posts one chat line `{cmd: "playlistAddMany", msg: JSON {count, title}}` instead of one per video. A list that can't load (private, an auto-generated mix `RD…`) falls back to its `v=` video; without one, the sender gets an `errorMessage` and nothing changes. A YouTube link that's neither a video nor a list (a channel page) gets an `errorMessage` too (it used to be hosted as is, and the YouTube player kept showing the previous video). `/createRoom` opens an empty room for such links.
 

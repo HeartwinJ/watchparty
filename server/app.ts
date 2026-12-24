@@ -54,7 +54,12 @@ import { pruneAudit, recordAudit } from "./audit.ts";
 import { createVideoDownloadRouter } from "./videoDownload.ts";
 import { createHealth, type IntegrationDef } from "./health.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
-import { SESSION_COOKIE, parseCookies } from "./utils/session.ts";
+import {
+  SESSION_COOKIE,
+  createRateLimiter,
+  limitKey,
+  parseCookies,
+} from "./utils/session.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createExploreRouter } from "./explore.ts";
@@ -100,6 +105,8 @@ import { NO_SPA_FALLBACK, staticCacheControl } from "./utils/staticFiles.ts";
 export type AppConfig = typeof defaultConfig;
 
 const SUBTITLE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Subtitle uploads per address in 10 minutes (choosing one from the search is an upload too) */
+export const SUBTITLE_UPLOADS_MAX = 100;
 
 /**
  * Builds the HTTP server, Socket.IO and every route without listening or starting timers (server.ts does that), so
@@ -326,7 +333,22 @@ export function createApp(
     return hash;
   }
 
+  // Each upload is kept for a day, so a guest can't fill the disk with them
+  const uploadLimiter = createRateLimiter({
+    max: SUBTITLE_UPLOADS_MAX,
+    windowMs: 10 * 60 * 1000,
+  });
   app.post("/subtitle", requireMember, (req, res) => {
+    const ip = limitKey(req.ip);
+    if (!uploadLimiter.hit(ip, Date.now())) {
+      const retryAfter = Math.max(
+        1,
+        uploadLimiter.retryAfterSec(ip, Date.now()),
+      );
+      res.setHeader("Retry-After", String(retryAfter));
+      res.status(429).json({ error: "rate_limited", retryAfter });
+      return;
+    }
     const data = req.body;
     // body-parser only produces a Buffer for text/plain bodies
     if (!Buffer.isBuffer(data) || data.length === 0) {
