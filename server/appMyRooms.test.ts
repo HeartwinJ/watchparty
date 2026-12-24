@@ -10,7 +10,7 @@ import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import defaultConfig from "./config.ts";
 import { createApp, type AppConfig } from "./app.ts";
 import { openDatabase } from "./utils/db.ts";
-import { insertUser } from "./utils/users.ts";
+import { setUserMaxRooms, insertUser } from "./utils/users.ts";
 import { hashPasswordSync } from "./utils/passwords.ts";
 import { Room } from "./room.ts";
 
@@ -199,6 +199,11 @@ describe("GET /rooms/mine", () => {
     expect(r.text).not.toMatch(/aio\.example\.com|SECRETBLOB|playback/);
     const list = r.json as MyRooms;
     expect(list.limit).toBe(3);
+    // Their own limit goes before MAX_ROOMS_PER_USER; 0 = none
+    setUserMaxRooms(ctx!.db, "u-sam", 7);
+    expect((await mine(sam)).limit).toBe(7);
+    setUserMaxRooms(ctx!.db, "u-sam", 0);
+    expect((await mine(sam)).limit).toBeNull();
     expect(list.hostedTotal).toBe(2);
     expect(list.hosted.map((h) => "/" + h.roomId)).toEqual([first, second]);
     expect(list.hosted[0]).toMatchObject({

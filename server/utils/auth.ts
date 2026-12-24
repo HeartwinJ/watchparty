@@ -12,6 +12,7 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   createRateLimiter,
+  limitKey,
   parseCookies,
   signSession,
   verifySession,
@@ -19,6 +20,7 @@ import {
 import { deriveGuestKey } from "./guestToken.ts";
 import { getDummyHash, hashPassword, verifyPassword } from "./passwords.ts";
 import { cancelPendingPasswordResets } from "./passwordResets.ts";
+import { endSession, isSessionEnded } from "./endedSessions.ts";
 import {
   PLATFORM_OWNER_ID,
   getUserById,
@@ -137,7 +139,7 @@ export function createAuth(opts: {
       parseCookies(cookieHeader)[SESSION_COOKIE],
       now(),
     );
-    if (!claims) {
+    if (!claims || isSessionEnded(db, claims.sid)) {
       return null;
     }
     const user = getUserById(db, claims.userId);
@@ -227,6 +229,8 @@ export function createAuth(opts: {
         userId: string,
         keepToken: string | undefined,
       ) => void;
+      /** Drops the sockets opened with this session cookie (it logged out) */
+      disconnectSession?: (userId: string, token: string) => void;
     } = {},
   ) => {
     app.get("/session", (req, res) => {
@@ -244,14 +248,17 @@ export function createAuth(opts: {
     app.post("/login", async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const ip = req.ip ?? "unknown";
-      const wasBlocked = limiter.retryAfterSec(ip, now()) > 0;
-      if (!checkLimit(limiter, ip, res, true)) {
+      const key = limitKey(ip);
+      const wasBlocked = limiter.retryAfterSec(key, now()) > 0;
+      // Counted before checking the password, so parallel attempts can't slip through
+      if (!checkLimit(limiter, key, res, true)) {
         if (!wasBlocked && authRequired) {
           recordAudit(db, { kind: "login.locked", ip }, now());
         }
         return;
       }
       if (!authRequired) {
+        limiter.refund(key);
         res.status(204).end();
         return;
       }
@@ -272,6 +279,8 @@ export function createAuth(opts: {
         res.status(401).json({ error: "invalid_credentials" });
         return;
       }
+      // Only failures count: friends behind one address may log in as often as they like
+      limiter.refund(key);
       if (user.disabled) {
         // Only said to someone who knows the password
         res.status(403).json({ error: "account_disabled" });
@@ -331,7 +340,7 @@ export function createAuth(opts: {
           return;
         }
         const userKey = `user:${account.id}`;
-        const ipKey = `ip:${req.ip ?? "unknown"}`;
+        const ipKey = `ip:${limitKey(req.ip)}`;
         const t = now();
         const wait = Math.max(
           accountLimiter.blockedSec(userKey, t),
@@ -369,8 +378,11 @@ export function createAuth(opts: {
           return;
         }
         const hash = await hashPassword(newPassword);
-        // Null if the account was deleted meanwhile
-        if (setUserPassword(db, user.id, hash) == null) {
+        // Logged out, disabled, deleted or given another password while we were hashing
+        if (
+          getUser(req.headers.cookie)?.id !== user.id ||
+          setUserPassword(db, user.id, hash) == null
+        ) {
           res.status(401).json({ error: "unauthorized" });
           return;
         }
@@ -419,6 +431,13 @@ export function createAuth(opts: {
     );
 
     app.post("/logout", (req, res) => {
+      const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+      const session = authRequired ? verifySession(secret, token, now()) : null;
+      if (session) {
+        // On the server too, so a copy of the cookie stops working
+        endSession(db, session);
+        extra.disconnectSession?.(session.userId, token);
+      }
       res.clearCookie(SESSION_COOKIE, {
         httpOnly: true,
         sameSite: "lax",
@@ -431,7 +450,7 @@ export function createAuth(opts: {
     // The invite page: is this link still good?
     app.get("/invites/:token", (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      const ipKey = req.ip ?? "unknown";
+      const ipKey = limitKey(req.ip);
       if (!checkLimit(inviteLimiter, ipKey, res, false)) {
         return;
       }
@@ -451,7 +470,7 @@ export function createAuth(opts: {
     // Create the account for an invite and sign it in
     app.post("/invites/:token/accept", async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      const ipKey = req.ip ?? "unknown";
+      const ipKey = limitKey(req.ip);
       if (!checkLimit(inviteLimiter, ipKey, res, false)) {
         return;
       }

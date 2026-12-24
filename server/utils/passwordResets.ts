@@ -12,7 +12,7 @@ import { recordAudit } from "../audit.ts";
 import crypto from "node:crypto";
 import express from "express";
 import type { DatabaseSync } from "node:sqlite";
-import { createRateLimiter } from "./session.ts";
+import { createRateLimiter, limitKey } from "./session.ts";
 import { hashPassword } from "./passwords.ts";
 import { isValidNewPassword } from "./users.ts";
 
@@ -146,6 +146,8 @@ export function createPasswordResetRouter(opts: {
   now?: () => number;
   /** Bad tokens per IP per 10 minutes */
   maxFailures?: number;
+  /** After a reset, which ends every session of the account: drops its open sockets too */
+  onReset?: (userId: string) => void;
 }) {
   const { db } = opts;
   const now = opts.now ?? Date.now;
@@ -156,7 +158,7 @@ export function createPasswordResetRouter(opts: {
   const router = express.Router();
 
   const blocked = (req: express.Request, res: express.Response) => {
-    const wait = limiter.blockedSec(req.ip ?? "unknown", now());
+    const wait = limiter.blockedSec(limitKey(req.ip), now());
     if (wait > 0) {
       res.setHeader("Retry-After", String(wait));
       res.status(429).json({ error: "rate_limited", retryAfter: wait });
@@ -172,7 +174,7 @@ export function createPasswordResetRouter(opts: {
     }
     const info = passwordResetState(db, req.params.token, now());
     if (info.state !== "valid") {
-      limiter.hit(req.ip ?? "unknown", now());
+      limiter.hit(limitKey(req.ip), now());
       res.status(404).json({ state: info.state });
       return;
     }
@@ -195,7 +197,7 @@ export function createPasswordResetRouter(opts: {
     }
     const token = req.params.token;
     if (passwordResetState(db, token, now()).state !== "valid") {
-      limiter.hit(req.ip ?? "unknown", now());
+      limiter.hit(limitKey(req.ip), now());
       res.status(404).json({ error: "invalid_link" });
       return;
     }
@@ -205,6 +207,9 @@ export function createPasswordResetRouter(opts: {
     if (!redeemPasswordReset(db, token, hash, now())) {
       res.status(404).json({ error: "invalid_link" });
       return;
+    }
+    if (userId) {
+      opts.onReset?.(userId);
     }
     recordAudit(
       db,

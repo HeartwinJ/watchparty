@@ -89,6 +89,7 @@ import {
   sweepInactiveRooms,
 } from "./roomLifecycle.ts";
 import { pruneUsage, usageFor } from "./usage.ts";
+import { pruneEndedSessions } from "./utils/endedSessions.ts";
 import { createPasswordResetRouter } from "./utils/passwordResets.ts";
 import {
   openSubtitlesError,
@@ -282,6 +283,12 @@ export function createApp(
           !keepToken ||
           parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] !==
             keepToken,
+      ),
+    disconnectSession: (userId, token) =>
+      disconnectUser(
+        userId,
+        (s) =>
+          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] === token,
       ),
   });
   // GET /rooms/:roomId/info and POST /rooms/:roomId/join (public, rate limited)
@@ -777,7 +784,12 @@ export function createApp(
     }),
   );
   // Public: the /reset/:token page's API (single-use links from the admin page)
-  app.use(createPasswordResetRouter({ db }));
+  app.use(
+    createPasswordResetRouter({
+      db,
+      onReset: (userId) => disconnectUser(userId),
+    }),
+  );
 
   // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume and the account's series progress
   // (GET /history/series, DELETE /history/series/:seriesId, POST /history/series/:seriesId/resume)
@@ -1028,6 +1040,11 @@ export function createApp(
       pruneSubtitles(db);
     } catch (e) {
       console.warn("[pruneSubtitles] failed:", e);
+    }
+    try {
+      pruneEndedSessions(db);
+    } catch (e) {
+      console.warn("[pruneEndedSessions] failed:", e);
     }
   }
 

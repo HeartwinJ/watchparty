@@ -6,6 +6,7 @@ import { authConfigProblems, createAuth } from "./auth.ts";
 import { listAudit } from "../audit.ts";
 import { createPasswordReset, passwordResetState } from "./passwordResets.ts";
 import { openDatabase } from "./db.ts";
+import { pruneEndedSessions } from "./endedSessions.ts";
 import { createAdminRouter } from "./adminRoutes.ts";
 import {
   bumpSessionEpoch,
@@ -26,6 +27,7 @@ async function startApp(
       userId: string,
       keep: string | undefined,
     ) => void;
+    disconnectSession?: (userId: string, token: string) => void;
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -43,6 +45,7 @@ async function startApp(
   auth.register(app, {
     guestRooms: opts.guestRooms,
     disconnectOtherSessions: opts.disconnectOtherSessions,
+    disconnectSession: opts.disconnectSession,
   });
   app.use(
     createAdminRouter({
@@ -669,5 +672,61 @@ describe("authConfigProblems", () => {
         SESSION_SECRET: "s",
       }).errors,
     ).toEqual([expect.stringContaining("ADMIN_USERNAME")]);
+  });
+});
+
+describe("logging out and login limits", () => {
+  it("ends that session on the server, not the account's others", async () => {
+    const disconnectSession = vi.fn();
+    const t = await startApp({ disconnectSession });
+    const a = await t.login("admin", ADMIN.password);
+    const b = await t.login("admin", ADMIN.password);
+    await t.post("/logout", {}, a.cookie);
+    expect((await t.get("/protected", a.cookie)).status).toBe(401);
+    expect((await t.get("/protected", b.cookie)).status).toBe(200);
+    expect(disconnectSession.mock.calls).toEqual([
+      ["owner", decodeURIComponent(a.cookie.split("=")[1])],
+    ]);
+    // Twice, or without a session, is fine
+    expect((await t.post("/logout", {}, a.cookie)).status).toBe(204);
+    expect((await t.post("/logout", {})).status).toBe(204);
+  });
+
+  it("forgets ended sessions once they'd have expired", async () => {
+    const t = await startApp();
+    const { cookie } = await t.login("admin", ADMIN.password);
+    await t.post("/logout", {}, cookie);
+    const count = () =>
+      Number(t.db.prepare("SELECT COUNT(*) AS n FROM ended_sessions").get()!.n);
+    pruneEndedSessions(t.db);
+    expect(count()).toBe(1);
+    pruneEndedSessions(t.db, Date.now() + 40 * 24 * 60 * 60 * 1000);
+    expect(count()).toBe(0);
+  });
+
+  it("only failed logins count towards the lockout", async () => {
+    const t = await startApp({ loginMax: 2 });
+    for (let i = 0; i < 4; i++) {
+      expect((await t.login("admin", ADMIN.password)).resp.status).toBe(204);
+    }
+    expect((await t.login("admin", "wrong")).resp.status).toBe(401);
+    expect((await t.login("admin", ADMIN.password)).resp.status).toBe(204);
+    // A success doesn't clear earlier failures
+    expect((await t.login("admin", "wrong")).resp.status).toBe(401);
+    expect((await t.login("admin", "wrong")).resp.status).toBe(429);
+  });
+
+  it("counts a whole IPv6 /64 as one address", async () => {
+    const t = await startApp({ loginMax: 2 });
+    const statuses = [];
+    for (const ip of ["2001:db8::1", "2001:db8::2", "2001:db8::3"]) {
+      const r = await fetch(t.base + "/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
+        body: JSON.stringify({ username: "admin", password: "nope" }),
+      });
+      statuses.push(r.status);
+    }
+    expect(statuses).toEqual([401, 401, 429]);
   });
 });

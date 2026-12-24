@@ -1054,12 +1054,12 @@ describe("activity", () => {
         body: JSON.stringify({ password: "wrong" }),
       });
     }
-    // The 11th login was refused before checking anything (the login before the test counts too)
+    // The 11th login was refused before checking anything (the successful login before the test doesn't count)
     const events = (await call("GET", "/admin/activity?limit=500")).json
       .events as any[];
     const count = (kind: string) =>
       events.filter((e) => e.kind === kind).length;
-    expect(count("login.failed")).toBe(9);
+    expect(count("login.failed")).toBe(10);
     expect(count("login.locked")).toBe(1);
     expect(count("join.failed")).toBe(10);
     expect(count("join.locked")).toBe(1);
@@ -1073,8 +1073,8 @@ describe("activity", () => {
       rows: [
         {
           ip: expect.any(String),
-          failures: 19,
-          logins: 9,
+          failures: 20,
+          logins: 10,
           joins: 10,
           lockouts: 2,
           lockedNow: true,

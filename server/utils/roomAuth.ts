@@ -17,7 +17,7 @@ import {
   verifyGuestGrants,
   type GuestGrant,
 } from "./guestToken.ts";
-import { createRateLimiter, parseCookies } from "./session.ts";
+import { createRateLimiter, limitKey, parseCookies } from "./session.ts";
 import type { Account } from "./users.ts";
 
 /**
@@ -170,7 +170,7 @@ export function createRoomAuth(opts: {
     // Public: the join screen's heading and whether it needs a password. Nothing else about the room.
     app.get("/rooms/:roomId/info", (req, res) => {
       res.setHeader("Cache-Control", "no-store");
-      const ipKey = req.ip ?? "unknown";
+      const ipKey = limitKey(req.ip);
       if (!infoLimiter.hit(ipKey, now())) {
         const retryAfter = Math.max(1, infoLimiter.retryAfterSec(ipKey, now()));
         res.setHeader("Retry-After", String(retryAfter));
@@ -199,7 +199,7 @@ export function createRoomAuth(opts: {
         return;
       }
       const t = now();
-      const ipKey = req.ip ?? "unknown";
+      const ipKey = limitKey(req.ip);
       const roomKey = roomId;
       const wait = Math.max(
         ipLimiter.blockedSec(ipKey, t),
@@ -243,13 +243,14 @@ export function createRoomAuth(opts: {
       if (!room.access.checkPassword(req.body?.password)) {
         ipLimiter.hit(ipKey, t);
         roomLimiter.hit(roomKey, t);
-        opts.audit?.({ kind: "join.failed", ip: ipKey, roomId });
+        const ip = req.ip ?? "unknown";
+        opts.audit?.({ kind: "join.failed", ip, roomId });
         // This failure used up the last attempt: the next ones get 429
         if (
           ipLimiter.blockedSec(ipKey, t) > 0 ||
           roomLimiter.blockedSec(roomKey, t) > 0
         ) {
-          opts.audit?.({ kind: "join.locked", ip: ipKey, roomId });
+          opts.audit?.({ kind: "join.locked", ip, roomId });
         }
         res.status(401).json({ error: "invalid_password" });
         return;
