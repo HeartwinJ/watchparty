@@ -36,6 +36,33 @@ describe("db", () => {
     db.close();
   });
 
+  it("refuses a database from a newer version, without changing it", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wp-db-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, "watchparty.db");
+    const db = openDatabase(file);
+    db.exec("PRAGMA user_version = 999");
+    db.close();
+    const before = fs.readFileSync(file);
+    expect(() => openDatabase(file)).toThrow(/newer version of WatchParty/);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+  });
+
+  it("keeps the database file private, also one that wasn't", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wp-db-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, "watchparty.db");
+    const mode = (f: string) => fs.statSync(f).mode & 0o777;
+    openDatabase(file).close();
+    expect(mode(file)).toBe(0o600);
+    fs.chmodSync(file, 0o644);
+    const db = openDatabase(file);
+    db.exec("CREATE TABLE t (a)");
+    expect(mode(file)).toBe(0o600);
+    expect(mode(file + "-wal")).toBe(0o600);
+    db.close();
+  });
+
   it("gives rooms from before accounts to the platform owner, and counts hosted rooms", async () => {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(":memory:");
@@ -51,6 +78,7 @@ describe("db", () => {
       "taste_swipes",
       "series_progress",
       "watchlist",
+      "ended_sessions",
     ]) {
       db.exec(`DROP TABLE ${table}`);
     }

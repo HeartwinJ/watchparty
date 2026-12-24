@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Server } from "socket.io";
 import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import type { DatabaseSync } from "node:sqlite";
+import { QUEUE_MAX } from "./room/queue.ts";
 import { getRoom, openDatabase, saveSubtitleTiming } from "./utils/db.ts";
 import { subtitleOffsetKey } from "./utils/subtitleOffset.ts";
 import { claimClientId, Room } from "./room.ts";
@@ -416,6 +417,62 @@ describe("chat", () => {
     expect(chat[0].msg).toBe("m5");
   });
 
+  it("ignores reports from the old video for a second after each change", async () => {
+    const alex = await join();
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    room.cmdHost(null, VIDEO);
+    await wait(700);
+    // A second change starts a new second, the first one's end doesn't cut it short
+    room.cmdHost(null, VIDEO + "?2");
+    await wait(500);
+    alex.socket.emit("CMD:ts", 500);
+    await barrier(alex.socket);
+    expect(room.videoTS).toBe(0);
+    await wait(600);
+    alex.socket.emit("CMD:ts", 2);
+    await barrier(alex.socket);
+    expect(room.videoTS).toBe(2);
+  });
+
+  it("only takes plain reactions, and so many different ones", async () => {
+    const alex = await join();
+    alex.socket.emit("CMD:chat", "react to me");
+    await barrier(alex.socket);
+    const { id: msgId, timestamp: msgTimestamp } = chatOf()[0];
+    const added = collect<Reaction>(alex.socket, "REC:addReaction");
+    const react = (value: unknown, extra = {}) =>
+      alex.socket.emit("CMD:addReaction", {
+        value,
+        msgId,
+        msgTimestamp,
+        ...extra,
+      });
+    react(["👍"]);
+    react({ length: 1 });
+    react("toString");
+    react("👍", { user: "someone-else", junk: "x".repeat(100) });
+    await barrier(alex.socket);
+    expect(added).toEqual([
+      { user: alex.clientId, value: "👍", msgId, msgTimestamp },
+    ]);
+    for (let i = 0; i < 30; i++) {
+      react("r" + i);
+    }
+    await barrier(alex.socket);
+    expect(Object.keys(chatOf()[0].reactions!)).toHaveLength(20);
+    // Taking one back makes room for another
+    alex.socket.emit("CMD:removeReaction", {
+      value: "👍",
+      msgId,
+      msgTimestamp,
+    });
+    react("🎉");
+    await barrier(alex.socket);
+    const values = Object.keys(chatOf()[0].reactions!);
+    expect(values).toHaveLength(20);
+    expect(values).toContain("🎉");
+  });
+
   it("adds and removes reactions once per person", async () => {
     const alex = await join();
     const sam = await join();
@@ -625,6 +682,52 @@ describe("queue", () => {
       alex.socket.emit("CMD:playlistAdd", `${yurl("e")}&list=RDx`);
       await vi.waitFor(() => expect(room.playlist).toHaveLength(1));
       expect(room.playlist[0].url).toBe(yurl("e"));
+    });
+
+    it("drops a playlist when another video was chosen while it loaded", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const fetchFn = vi.fn(async () => {
+        await gate;
+        return new Response(playlistPageHtml("x", [lockup(vid("a"))]));
+      });
+      setYoutubeClient({ fetchFn: fetchFn as unknown as typeof fetch });
+      const alex = await join();
+      const sam = await join();
+      alex.socket.emit("CMD:host", PL);
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
+      sam.socket.emit("CMD:host", VIDEO);
+      await barrier(sam.socket);
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(room.video).toBe(VIDEO);
+      expect(room.playlist).toEqual([]);
+    });
+
+    it("stops at the queue's limit", async () => {
+      const alex = await join();
+      const errors = collect<string>(alex.socket, "errorMessage");
+      alex.socket.emit("CMD:host", VIDEO);
+      await barrier(alex.socket);
+      room.playlist = Array.from({ length: QUEUE_MAX - 2 }, (_, i) => ({
+        name: "v" + i,
+        channel: "",
+        duration: 0,
+        url: "https://example.com/" + i,
+        type: "file",
+      }));
+      // Three videos, room for two
+      alex.socket.emit("CMD:playlistAdd", PL);
+      await vi.waitFor(() => expect(room.playlist).toHaveLength(QUEUE_MAX));
+      expect(chatOf().find((m) => m.cmd === "playlistAddMany")?.msg).toBe(
+        JSON.stringify({ count: 2, title: "Road trip" }),
+      );
+      expect(errors).toEqual([]);
+      alex.socket.emit("CMD:playlistAdd", VIDEO);
+      alex.socket.emit("CMD:playlistAdd", PL);
+      await vi.waitFor(() => expect(errors).toHaveLength(2));
+      expect(errors[0]).toContain("queue is full");
+      expect(room.playlist).toHaveLength(QUEUE_MAX);
     });
 
     it("drops a playlist that loads after the room was destroyed", async () => {

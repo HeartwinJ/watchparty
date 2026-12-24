@@ -8,6 +8,9 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { gzipSync } from "node:zlib";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { Server, type Socket } from "socket.io";
 import {
   fetchYoutubeVideo,
@@ -35,6 +38,10 @@ import {
 } from "./utils/db.ts";
 import { makeRoomName, makeUserName } from "./utils/moniker.ts";
 import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
+import {
+  PROXY_PLAYLIST_MAX_BYTES,
+  proxyVodSegments,
+} from "./utils/hlsProxy.ts";
 import { createAuth, type Account } from "./utils/auth.ts";
 import { createAdminRouter } from "./utils/adminRoutes.ts";
 import { storageInfo } from "./utils/backups.ts";
@@ -47,7 +54,12 @@ import { pruneAudit, recordAudit } from "./audit.ts";
 import { createVideoDownloadRouter } from "./videoDownload.ts";
 import { createHealth, type IntegrationDef } from "./health.ts";
 import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
-import { SESSION_COOKIE, parseCookies } from "./utils/session.ts";
+import {
+  SESSION_COOKIE,
+  createRateLimiter,
+  limitKey,
+  parseCookies,
+} from "./utils/session.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createExploreRouter } from "./explore.ts";
@@ -82,6 +94,7 @@ import {
   sweepInactiveRooms,
 } from "./roomLifecycle.ts";
 import { pruneUsage, usageFor } from "./usage.ts";
+import { pruneEndedSessions } from "./utils/endedSessions.ts";
 import { createPasswordResetRouter } from "./utils/passwordResets.ts";
 import {
   openSubtitlesError,
@@ -92,6 +105,8 @@ import { NO_SPA_FALLBACK, staticCacheControl } from "./utils/staticFiles.ts";
 export type AppConfig = typeof defaultConfig;
 
 const SUBTITLE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Subtitle uploads per address in 10 minutes (choosing one from the search is an upload too) */
+export const SUBTITLE_UPLOADS_MAX = 100;
 
 /**
  * Builds the HTTP server, Socket.IO and every route without listening or starting timers (server.ts does that), so
@@ -276,6 +291,12 @@ export function createApp(
           parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] !==
             keepToken,
       ),
+    disconnectSession: (userId, token) =>
+      disconnectUser(
+        userId,
+        (s) =>
+          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] === token,
+      ),
   });
   // GET /rooms/:roomId/info and POST /rooms/:roomId/join (public, rate limited)
   roomAuth.register(app);
@@ -312,7 +333,22 @@ export function createApp(
     return hash;
   }
 
+  // Each upload is kept for a day, so a guest can't fill the disk with them
+  const uploadLimiter = createRateLimiter({
+    max: SUBTITLE_UPLOADS_MAX,
+    windowMs: 10 * 60 * 1000,
+  });
   app.post("/subtitle", requireMember, (req, res) => {
+    const ip = limitKey(req.ip);
+    if (!uploadLimiter.hit(ip, Date.now())) {
+      const retryAfter = Math.max(
+        1,
+        uploadLimiter.retryAfterSec(ip, Date.now()),
+      );
+      res.setHeader("Retry-After", String(retryAfter));
+      res.status(429).json({ error: "rate_limited", retryAfter });
+      return;
+    }
     const data = req.body;
     // body-parser only produces a Buffer for text/plain bodies
     if (!Buffer.isBuffer(data) || data.length === 0) {
@@ -770,7 +806,12 @@ export function createApp(
     }),
   );
   // Public: the /reset/:token page's API (single-use links from the admin page)
-  app.use(createPasswordResetRouter({ db }));
+  app.use(
+    createPasswordResetRouter({
+      db,
+      onReset: (userId) => disconnectUser(userId),
+    }),
+  );
 
   // Continue watching: GET /history, DELETE /history/:id, POST /history/:id/resume and the account's series progress
   // (GET /history/series, DELETE /history/series/:seriesId, POST /history/series/:seriesId/resume)
@@ -936,34 +977,34 @@ export function createApp(
         res.status(400).end();
         return;
       }
-      // Refuse private/loopback addresses (hostnames are re-checked when connecting)
+      // Refuse private/loopback addresses (safeFetch checks what hostnames resolve to)
       assertPublicUrl(upstream);
       // Upstream content is untrusted, never let it be interpreted as HTML on our origin
       res.setHeader("X-Content-Type-Options", "nosniff");
       if (pathname.endsWith("index-dvr.m3u8")) {
         // VOD
-        const resp = await safeFetch(upstream);
-        const data = await resp.text();
-        const re2 = /(.*.ts)/g;
-        let repl = String(data).replaceAll(re2, `$1?host=${host}`);
+        const resp = await safeFetch(upstream, undefined, {
+          maxContentLength: PROXY_PLAYLIST_MAX_BYTES,
+        });
+        let repl = proxyVodSegments(await resp.text(), host);
         // Mark this as a VOD
         repl += "#EXT-X-ENDLIST";
         res.type("application/vnd.apple.mpegurl").send(repl);
       } else if (pathname.endsWith(".m3u8")) {
         // Stream
-        const resp = await safeFetch(upstream);
-        const data = await resp.text();
-        res.type("application/vnd.apple.mpegurl").send(String(data));
-      } else if (pathname.endsWith(".ts")) {
-        // Segment
-        const resp = await safeFetch(upstream);
-        const data = Buffer.from(await resp.arrayBuffer());
-        res.writeHead(200, {
-          "Content-Type": "application/octet-stream",
-          "Accept-Ranges": "bytes",
-          "Content-Length": data.length,
+        const resp = await safeFetch(upstream, undefined, {
+          maxContentLength: PROXY_PLAYLIST_MAX_BYTES,
         });
-        res.end(data);
+        res.type("application/vnd.apple.mpegurl").send(await resp.text());
+      } else if (pathname.endsWith(".ts")) {
+        // Segment, passed on as it arrives (never held in memory as a whole)
+        const resp = await safeFetch(upstream);
+        res.writeHead(200, { "Content-Type": "application/octet-stream" });
+        if (resp.body) {
+          await pipeline(Readable.fromWeb(resp.body as WebReadableStream), res);
+        } else {
+          res.end();
+        }
       } else {
         res.status(404).end();
       }
@@ -973,7 +1014,8 @@ export function createApp(
       if (!res.headersSent) {
         res.status(502).end();
       } else {
-        res.end();
+        // Cut off, so a partial segment doesn't look complete
+        res.destroy();
       }
     }
   });
@@ -1020,6 +1062,11 @@ export function createApp(
       pruneSubtitles(db);
     } catch (e) {
       console.warn("[pruneSubtitles] failed:", e);
+    }
+    try {
+      pruneEndedSessions(db);
+    } catch (e) {
+      console.warn("[pruneEndedSessions] failed:", e);
     }
   }
 

@@ -72,7 +72,10 @@ describe("call prefs and session", () => {
   it("a corrupt rejoin marker reads as none", () => {
     window.sessionStorage.setItem("wp-call:r", "{not json");
     expect(readRejoin("r")).toBeNull();
-    window.sessionStorage.setItem("wp-call:r", '{"muted":"yes"}');
+    window.sessionStorage.setItem(
+      "wp-call:r",
+      JSON.stringify({ muted: "yes", at: Date.now() }),
+    );
     expect(readRejoin("r")).toEqual({ muted: false });
   });
 

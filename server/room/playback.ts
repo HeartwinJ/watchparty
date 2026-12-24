@@ -65,8 +65,10 @@ function startHosting(room: Room, socket: Socket, data: string) {
 
 /** A YouTube playlist link: play the linked (or first) video and queue the rest of the list after it */
 async function hostYouTubeList(room: Room, socket: Socket, data: string) {
+  const { hostChanges } = room;
   const expanded = await expandYouTubeLink(data);
-  if (room.destroyed) {
+  if (room.destroyed || room.hostChanges !== hostChanges) {
+    // Gone, or someone chose another video during the lookup: that one stays
     return;
   }
   if (!expanded) {
@@ -173,7 +175,7 @@ function setTimestamp(room: Room, socket: Socket, data: unknown) {
     return;
   }
   // Prevent lagging TS updates from the old video (or from before a seek) from messing up our timestamps
-  if (room.preventTSUpdate || Date.now() < room.ignoreTsUntil) {
+  if (Date.now() < room.ignoreTsUntil) {
     return;
   }
   // This is negative for live streams, so allow overwriting
@@ -211,8 +213,7 @@ export function undoIntroSkip(room: Room) {
   room.videoTS = 0;
   room.nextEpisode.seek(0);
   room.tsMap = {};
-  room.preventTSUpdate = true;
-  setTimeout(() => (room.preventTSUpdate = false), 1000);
+  room.ignoreTsUntil = Date.now() + 1000;
   // Players that started past the end may still report that start as "ended"
   room.ignoreEnded = { url: room.video, until: Date.now() + 1000 };
   const ns = room.io.of(room.roomId);

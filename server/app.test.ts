@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import defaultConfig from "./config.ts";
-import { createApp, type AppConfig } from "./app.ts";
+import { SUBTITLE_UPLOADS_MAX, createApp, type AppConfig } from "./app.ts";
 import { getRoom, openDatabase, saveSubtitle } from "./utils/db.ts";
 import { Room } from "./room.ts";
 import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
@@ -912,6 +912,20 @@ describe("subtitles", () => {
     expect(await resp.text()).toBe(srt);
   });
 
+  it("limits uploads per address", async () => {
+    await start();
+    const upload = () => call("POST", "/subtitle", { text: "abc" });
+    for (let i = 0; i < SUBTITLE_UPLOADS_MAX; i++) {
+      expect((await upload()).status).toBe(200);
+    }
+    const limited = await upload();
+    expect(limited.status).toBe(429);
+    expect(limited.json).toEqual({
+      error: "rate_limited",
+      retryAfter: expect.any(Number),
+    });
+  });
+
   it("rejects empty or non-text uploads", async () => {
     await start();
     expect((await call("POST", "/subtitle", { text: "" })).status).toBe(400);
@@ -1223,14 +1237,36 @@ describe("HLS proxy", () => {
     expect(r.status).toBe(502);
   });
 
-  it("ends the response if it fails after the headers were sent", async () => {
+  it("cuts the segment off when the upstream fails halfway", async () => {
     await start();
-    ssrf.safeFetch.mockResolvedValue({
-      arrayBuffer: () => Promise.reject(new Error("reset")),
-    } as unknown as Response);
-    const r = await call("GET", "/proxy/a.ts?host=cdn.example.com");
-    // Headers (nosniff) were set but not sent yet, so it's still a 502
-    expect(r.status).toBe(502);
+    let sent = false;
+    ssrf.safeFetch.mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            if (sent) {
+              c.error(new Error("reset"));
+            } else {
+              sent = true;
+              c.enqueue(new Uint8Array([1]));
+            }
+          },
+        }),
+      ),
+    );
+    await expect(
+      call("GET", "/proxy/a.ts?host=cdn.example.com"),
+    ).rejects.toThrow();
+  });
+
+  it("limits how much of a playlist it reads", async () => {
+    await start();
+    ssrf.safeFetch.mockResolvedValue(new Response("#EXTM3U"));
+    await call("GET", "/proxy/x.m3u8?host=cdn.example.com");
+    await call("GET", "/proxy/index-dvr.m3u8?host=cdn.example.com");
+    for (const c of ssrf.safeFetch.mock.calls) {
+      expect(c[2].maxContentLength).toBeLessThan(5 * 1024 * 1024);
+    }
   });
 });
 

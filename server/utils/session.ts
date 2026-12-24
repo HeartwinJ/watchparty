@@ -17,6 +17,37 @@ export interface SessionClaims {
   epoch: number;
 }
 
+/** A verified token: `sid` (its nonce) names this one session, so logging out can end just that */
+export interface VerifiedSession extends SessionClaims {
+  sid: string;
+  expiresAt: number;
+}
+
+/**
+ * The part of an address that rate limits count by: IPv4 whole, IPv6 by its /64, since one connection usually has a
+ * whole /64 to pick addresses from.
+ */
+export function limitKey(ip: string | undefined): string {
+  if (!ip) {
+    return "unknown";
+  }
+  // Also IPv4-mapped addresses (::ffff:1.2.3.4)
+  const v4 = ip.match(/\d+\.\d+\.\d+\.\d+$/);
+  if (v4) {
+    return v4[0];
+  }
+  if (!ip.includes(":")) {
+    return ip;
+  }
+  const [head, tail] = ip.toLowerCase().split("::");
+  const start = head ? head.split(":") : [];
+  const end = tail ? tail.split(":") : [];
+  const zeros = Array<string>(Math.max(0, 8 - start.length - end.length));
+  const groups =
+    tail === undefined ? start : [...start, ...zeros.fill("0"), ...end];
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
 function hmac(secret: string, payload: string) {
   return crypto
     .createHmac("sha256", secret)
@@ -42,7 +73,7 @@ export function verifySession(
   secret: string,
   token: string | undefined,
   now = Date.now(),
-): SessionClaims | null {
+): VerifiedSession | null {
   if (!token || token.length > 300) {
     return null;
   }
@@ -69,7 +100,7 @@ export function verifySession(
   ) {
     return null;
   }
-  return { userId: parts[1], epoch };
+  return { userId: parts[1], epoch, sid: parts[4], expiresAt };
 }
 
 /** Constant-time password comparison (hashing first makes the lengths equal). */
@@ -129,6 +160,13 @@ export function createRateLimiter(opts: { max: number; windowMs: number }) {
     },
     reset(key: string) {
       hits.delete(key);
+    },
+    /** Takes one attempt back: it succeeded, and only failures should count. Earlier failures stay. */
+    refund(key: string) {
+      const entry = hits.get(key);
+      if (entry && entry.count > 0) {
+        entry.count -= 1;
+      }
     },
     /**
      * For limiters that only count failures: whole seconds until the key may try again once it has used up all

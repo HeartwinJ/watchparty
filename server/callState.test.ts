@@ -336,3 +336,71 @@ describe("call state edge cases", () => {
     expect(c.sessionOf("nobody")).toBeNull();
   });
 });
+
+describe("CallMembership: hosts' actions and people who are reconnecting", () => {
+  const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const by = { id: "host", name: "Host" };
+  const live = { session: "abcdefgh", muted: false, camera: true };
+  const away = () => {
+    const c = new CallMembership({ graceMs: 1000 });
+    c.join(ID, "s1", live, 0);
+    c.disconnect(ID, "s1", 10);
+    return c;
+  };
+  const me = (c: CallMembership) => c.snapshot().members[0];
+
+  it("mute and camera-off wait for them, once", () => {
+    const c = away();
+    c.moderate(ID, { action: "mute", by }, 20);
+    c.moderate(ID, { action: "camera", by }, 20);
+    expect(me(c)).toMatchObject({ muted: true, camera: false });
+    expect(c.join(ID, "s2", live, 30)).toBe("rejoined");
+    expect(me(c)).toMatchObject({ muted: true, camera: false });
+    expect(c.takeModerations(ID).map((e) => e.action)).toEqual([
+      "mute",
+      "camera",
+    ]);
+    expect(c.takeModerations(ID)).toEqual([]);
+    c.setState(ID, "s2", { muted: false });
+    expect(me(c).muted).toBe(false);
+  });
+
+  it("also when they come back after the grace period", () => {
+    const c = away();
+    c.moderate(ID, { action: "mute", by }, 20);
+    expect(c.expire(5000)).toEqual([ID]);
+    expect(c.join(ID, "s2", live, 6000)).toBe("joined");
+    expect(me(c)).toMatchObject({ muted: true, camera: true });
+    expect(c.takeModerations(ID)).toHaveLength(1);
+  });
+
+  it("a removal refuses the automatic rejoin, not the next one", () => {
+    const c = away();
+    c.moderate(ID, { action: "remove", by }, 20);
+    expect(c.size).toBe(0);
+    expect(c.join(ID, "s2", live, 30)).toBe("removed");
+    expect(c.takeModerations(ID)).toEqual([{ action: "remove", by }]);
+    expect(c.join(ID, "s2", live, 40)).toBe("joined");
+    // Long ago: it's not an automatic rejoin any more
+    const d = away();
+    d.moderate(ID, { action: "remove", by }, 20);
+    expect(d.join(ID, "s2", live, 60 * 60 * 1000)).toBe("joined");
+  });
+
+  it("is given again after a connection that had silently died, unless they acted on it", () => {
+    const c = new CallMembership();
+    c.join(ID, "s1", live, 0);
+    c.moderate(ID, { action: "mute", by }, 10);
+    c.join(ID, "s2", live, 20);
+    expect(c.takeModerations(ID)).toHaveLength(1);
+    c.setState(ID, "s2", { muted: false });
+    c.moderate(ID, { action: "mute", by }, 30);
+    c.setState(ID, "s2", { muted: true });
+    c.join(ID, "s3", live, 40);
+    expect(me(c).muted).toBe(false);
+    expect(c.takeModerations(ID)).toEqual([]);
+    // A connected member who's removed may join again right away
+    c.moderate(ID, { action: "remove", by }, 50);
+    expect(c.join(ID, "s3", live, 60)).toBe("joined");
+  });
+});

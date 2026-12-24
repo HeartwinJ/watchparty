@@ -10,6 +10,7 @@ import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import defaultConfig from "./config.ts";
 import { createApp, type AppConfig } from "./app.ts";
 import { openDatabase } from "./utils/db.ts";
+import { createPasswordReset } from "./utils/passwordResets.ts";
 import { insertUser } from "./utils/users.ts";
 import { hashPasswordSync } from "./utils/passwords.ts";
 
@@ -147,5 +148,34 @@ describe("account settings on the real app", () => {
     expect((await post("/account/signOutOthers", here)).status).toBe(204);
     expect(await gone).toBe("io server disconnect");
     expect(mine.connected).toBe(true);
+  });
+
+  it("logging out ends that session everywhere, not the account's others", async () => {
+    await start();
+    const here = await login("sam", "sam-password");
+    const there = await login("sam", "sam-password");
+    const roomId = await createRoom(here);
+    const tab = await joinRoom(roomId, here);
+    const theirs = await joinRoom(roomId, there);
+    const gone = disconnected(tab);
+    expect((await post("/logout", here)).status).toBe(204);
+    expect(await gone).toBe("io server disconnect");
+    // A copy of the cookie is worthless
+    await expect(joinRoom(roomId, here)).rejects.toThrow("unauthorized");
+    expect(theirs.connected).toBe(true);
+  });
+
+  it("a password reset drops every socket of the account", async () => {
+    await start();
+    const stolen = await login("sam", "sam-password");
+    const roomId = await createRoom(stolen);
+    const thief = await joinRoom(roomId, stolen);
+    const gone = disconnected(thief);
+    const { token } = createPasswordReset(ctx!.db, "sam1");
+    const resp = await post(`/passwordReset/${token}`, "", {
+      password: "brand-new-pw",
+    });
+    expect(resp.status).toBe(200);
+    expect(await gone).toBe("io server disconnect");
   });
 });

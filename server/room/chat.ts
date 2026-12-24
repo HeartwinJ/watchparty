@@ -103,13 +103,30 @@ function sendChatMessage(room: Room, socket: Socket, raw: unknown) {
   });
 }
 
-function addReaction(room: Room, socket: Socket, raw: unknown) {
-  const data = raw as { value: string; msgId: string; msgTimestamp: string };
-  if (!data || !data.value || !data.msgId || !data.msgTimestamp) {
-    return;
+/** Different emoji on one message */
+const REACTIONS_MAX = 20;
+
+/** Only the known fields, as strings: the result is saved with the message and sent to everyone */
+function parseReaction(raw: unknown): Omit<Reaction, "user"> | null {
+  const { value, msgId, msgTimestamp } = (raw ?? {}) as Record<string, unknown>;
+  if (
+    typeof value !== "string" ||
+    typeof msgId !== "string" ||
+    typeof msgTimestamp !== "string" ||
+    !value ||
+    // Emojis can be multiple bytes
+    value.length > 8 ||
+    // "toString" and the like aren't free keys of msg.reactions
+    value in {}
+  ) {
+    return null;
   }
-  // Emojis can be multiple bytes
-  if (data.value.length > 8) {
+  return { value, msgId, msgTimestamp };
+}
+
+function addReaction(room: Room, socket: Socket, raw: unknown) {
+  const data = parseReaction(raw);
+  if (!data) {
     return;
   }
   const msg = room.chat.find(
@@ -119,6 +136,12 @@ function addReaction(room: Room, socket: Socket, raw: unknown) {
     return;
   }
   msg.reactions = msg.reactions || {};
+  if (
+    !msg.reactions[data.value] &&
+    Object.keys(msg.reactions).length >= REACTIONS_MAX
+  ) {
+    return;
+  }
   msg.reactions[data.value] = msg.reactions[data.value] || [];
 
   if (!msg.reactions[data.value].includes(socket.clientId)) {
@@ -129,12 +152,8 @@ function addReaction(room: Room, socket: Socket, raw: unknown) {
 }
 
 function removeReaction(room: Room, socket: Socket, raw: unknown) {
-  const data = raw as { value: string; msgId: string; msgTimestamp: string };
-  if (!data || !data.value || !data.msgId || !data.msgTimestamp) {
-    return;
-  }
-  // Emojis can be multiple bytes
-  if (data.value.length > 8) {
+  const data = parseReaction(raw);
+  if (!data) {
     return;
   }
   const msg = room.chat.find(
@@ -146,6 +165,10 @@ function removeReaction(room: Room, socket: Socket, raw: unknown) {
   msg.reactions[data.value] = msg.reactions[data.value].filter(
     (id) => id !== socket.clientId,
   );
+  if (!msg.reactions[data.value].length) {
+    // So it doesn't count towards REACTIONS_MAX
+    delete msg.reactions[data.value];
+  }
   const reaction: Reaction = { user: socket.clientId, ...data };
   room.io.of(room.roomId).emit("REC:removeReaction", reaction);
 }

@@ -688,7 +688,8 @@ Voice, plus an optional camera (see **Camera** below).
   blur releases it. Mute state updates are throttled to one per 200 ms.
 - **Reconnects**: a socket reconnect re-sends `join` with the same session (peer connections keep running); the
   server keeps us for 12 s. A reload rejoins from the `sessionStorage` marker `wp-call:<roomId>` (per tab) with the
-  previous mute state. `io server disconnect` (another tab took over, kicked) ends the call in this tab. Unmount /
+  previous mute state. After more than 2 minutes offline or asleep (`CALL_AWAY_MS`, by the clock) you're out of the
+  call instead, and the marker no longer counts, so nobody comes back to an open mic. `io server disconnect` (another tab took over, kicked) ends the call in this tab. Unmount /
   room change sends `leave` (layout effect, before the socket closes).
 - **UI**: `CallControl` in the top bar ("Voice" + call avatars with speaking rings; when joined a mic button, a camera
   button on desktop, and a warning dot while reconnecting) opens `CallPanel` (popover; bottom drawer on phones): members (speaking ring, muted
@@ -698,7 +699,8 @@ Voice, plus an optional camera (see **Camera** below).
   camera" and "Remove from call". `REC:callModerated` toasts "Alex muted you…" (you mute yourself) or "…removed you from the voice call".
 - **Camera** (`video.ts`, `videoStreams.ts`): off by default. `room.call.setCamera(on)` / `toggleCamera()` (V, the
   desktop top-bar camera button, the call panel) open `openCamera()` (720p ideal, the remembered `wp-call-camera` or the
-  front camera; a device that's gone falls back to the default). Before joining the panel's "Turn camera on" is a live
+  front camera). When the chosen camera is gone, the default one is only used in the preview; in the call the camera stays
+  off with a toast until you turn it on again (same camera under a new id: recognised by name, `wp-call-camera-name`). Before joining the panel's "Turn camera on" is a live
   mirrored preview and you join with it on (`join` carries `camera`); closing the panel turns it off. Off **stops**
   the track (camera light off) and `setLocalTrack("video", null)` (`replaceTrack(null)`); on, later toggles and
   device switches (`setCameraDevice`) are `replaceTrack` on the video sender every connection has from the start, so

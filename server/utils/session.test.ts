@@ -4,6 +4,7 @@ import {
   SESSION_TTL_MS,
   checkPassword,
   createRateLimiter,
+  limitKey,
   parseCookies,
   signSession,
   verifySession,
@@ -14,7 +15,11 @@ describe("session tokens", () => {
   const claims = { userId: "abc_DEF-1", epoch: 3 };
 
   it("verifies a freshly signed token and returns its account and epoch", () => {
-    expect(verifySession(secret, signSession(secret, claims))).toEqual(claims);
+    expect(verifySession(secret, signSession(secret, claims))).toEqual({
+      ...claims,
+      sid: expect.stringMatching(/^[\w-]{16}$/),
+      expiresAt: expect.any(Number),
+    });
   });
 
   it("refuses to sign bad claims", () => {
@@ -24,9 +29,9 @@ describe("session tokens", () => {
 
   it("expires after the TTL", () => {
     const token = signSession(secret, claims, 1000);
-    expect(verifySession(secret, token, 1000 + SESSION_TTL_MS - 1)).toEqual(
-      claims,
-    );
+    expect(
+      verifySession(secret, token, 1000 + SESSION_TTL_MS - 1),
+    ).toMatchObject(claims);
     expect(verifySession(secret, token, 1000 + SESSION_TTL_MS)).toBeNull();
   });
 
@@ -141,5 +146,30 @@ describe("createRateLimiter housekeeping", () => {
     expect(limiter.hit("fresh", 5000)).toBe(true);
     expect(limiter.hit("k1", 5000)).toBe(true);
     expect(limiter.hit("k1", 5000)).toBe(false);
+  });
+});
+
+describe("limitKey", () => {
+  it("keeps IPv4 whole and IPv6 by its /64", () => {
+    expect(limitKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(limitKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(limitKey("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(limitKey("2001:DB8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(limitKey("2001:db8::9")).toBe("2001:db8:0:0::/64");
+    expect(limitKey("::1")).toBe("0:0:0:0::/64");
+    expect(limitKey(undefined)).toBe("unknown");
+    expect(limitKey("weird")).toBe("weird");
+  });
+});
+
+describe("createRateLimiter refund", () => {
+  it("takes one attempt back, keeping earlier failures", () => {
+    const l = createRateLimiter({ max: 2, windowMs: 1000 });
+    l.refund("a");
+    l.hit("a", 0);
+    l.hit("a", 0);
+    l.refund("a");
+    expect(l.hit("a", 0)).toBe(true);
+    expect(l.hit("a", 0)).toBe(false);
   });
 });

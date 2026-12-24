@@ -14,6 +14,7 @@ import {
 } from "./callReducer";
 import { Ducker } from "./ducking";
 import {
+  CALL_AWAY_MS,
   CALL_PREFS,
   createDebouncedFlag,
   createStateThrottle,
@@ -37,6 +38,8 @@ import { CallVideo } from "./videoStreams";
 
 /** How long to wait for the server to list us after `join` */
 const JOIN_TIMEOUT_MS = 8000;
+/** How often we note that we're still here (CALL_AWAY_MS) */
+const ALIVE_TICK_MS = 5000;
 
 /** Mutable call state for this page: media and connections, not React state (state.call drives the UI) */
 interface CallSession {
@@ -47,11 +50,17 @@ interface CallSession {
   video: CallVideo;
   /** Bumped on every camera on/off so a slow camera open that was cancelled doesn't finish */
   camSeq: number;
+  /** Bumped whenever the mic is let go, so one that's still opening is closed again instead of staying on */
+  micReleases: number;
   audio: CallAudio | null;
   transport: CallTransport | null;
   ducker: Ducker;
   duckLevel: number;
   joinTimer: number | undefined;
+  /** In the call: notes the time while we're awake and online. By the clock, as timers stand still during sleep. */
+  aliveTimer: number | undefined;
+  aliveAt: number;
+  online: boolean;
   /** A reload rejoin was attempted on this page */
   rejoinTried: boolean;
   /** The pre-join panel is open (it holds the mic for the level meter) */
@@ -77,11 +86,15 @@ export function useCall(opts: {
     camStream: null,
     video: new CallVideo(),
     camSeq: 0,
+    micReleases: 0,
     audio: null,
     transport: null,
     ducker: new Ducker(),
     duckLevel: 1,
     joinTimer: undefined,
+    aliveTimer: undefined,
+    aliveAt: 0,
+    online: true,
     rejoinTried: false,
     previewing: false,
     seq: 0,
@@ -180,6 +193,7 @@ export function useCall(opts: {
     };
 
     const stopMic = () => {
+      session.micReleases++;
       session.micStream?.getTracks().forEach((t) => {
         t.onended = null;
         t.stop();
@@ -207,13 +221,29 @@ export function useCall(opts: {
       }
     };
 
+    /** openMic, or null when the mic was let go meanwhile (left, panel closed): then what it opened is closed again */
+    const openMicUnlessReleased = async (deviceId: string | null) => {
+      const releases = session.micReleases;
+      const result = await openMic(deviceId);
+      if (releases === session.micReleases) {
+        return result;
+      }
+      if (result.ok) {
+        result.stream.getTracks().forEach((t) => t.stop());
+      }
+      return null;
+    };
+
     /** Opens the remembered mic unless one is live; false and a micError when it can't */
     const ensureMic = async (): Promise<boolean> => {
       const current = micTrack();
       if (current && current.readyState === "live") {
         return true;
       }
-      const result = await openMic(readPref(CALL_PREFS.mic));
+      const result = await openMicUnlessReleased(readPref(CALL_PREFS.mic));
+      if (!result) {
+        return false;
+      }
       if (!result.ok) {
         dispatch({ type: "patch", patch: { micError: result.error } });
         return false;
@@ -228,7 +258,10 @@ export function useCall(opts: {
       if (!session.micStream) {
         return;
       }
-      const result = await openMic(null);
+      const result = await openMicUnlessReleased(null);
+      if (!result) {
+        return;
+      }
       if (result.ok) {
         adoptStream(result.stream);
         const label = result.stream.getAudioTracks()[0]?.label;
@@ -369,9 +402,29 @@ export function useCall(opts: {
         });
         return stillOn;
       }
+      const name = result.stream.getVideoTracks()[0]?.label ?? "";
+      if (
+        result.fallback &&
+        (!name || name !== readPref(CALL_PREFS.cameraName)) &&
+        (inCall(call()) || !session.previewing)
+      ) {
+        // Another camera may show something else, and there's no preview here: they have to ask for it
+        result.stream.getTracks().forEach((t) => t.stop());
+        writePref(CALL_PREFS.camera, null);
+        writePref(CALL_PREFS.cameraName, null);
+        await setCamera(false);
+        toast(
+          "The camera you chose isn't connected, so your camera is off. Turn it on again to use another one.",
+          { id: "wp-call-camera", tone: "warning", duration: 10000 },
+        );
+        return false;
+      }
       adoptCamera(result.stream);
       if (deviceId) {
         writePref(CALL_PREFS.camera, deviceId);
+      }
+      if (!result.fallback && readPref(CALL_PREFS.camera)) {
+        writePref(CALL_PREFS.cameraName, name || null);
       }
       const wasOn = call().camera;
       dispatch({
@@ -466,7 +519,10 @@ export function useCall(opts: {
     };
 
     const setDevice = async (deviceId: string) => {
-      const result = await openMic(deviceId);
+      const result = await openMicUnlessReleased(deviceId);
+      if (!result) {
+        return;
+      }
       if (!result.ok) {
         dispatch({ type: "patch", patch: { micError: result.error } });
         toast(MIC_ERROR_TEXT[result.error].title, {
@@ -492,6 +548,8 @@ export function useCall(opts: {
     const cleanup = () => {
       session.seq++;
       clearJoinTimer();
+      window.clearInterval(session.aliveTimer);
+      session.aliveTimer = undefined;
       stateThrottle.cancel();
       wantsVideoFlag.cancel();
       session.transport?.close();
@@ -507,6 +565,28 @@ export function useCall(opts: {
       dispatch({ type: "left" });
     };
 
+    /** Offline or asleep for too long (CALL_AWAY_MS): out of the call, rather than back on the air unasked */
+    const wasAway = () => Date.now() - session.aliveAt > CALL_AWAY_MS;
+    const leaveAway = () => {
+      leave();
+      toast(
+        "You were away or offline for too long, so you left the voice call.",
+        { id: "wp-call", tone: "warning", duration: 10000 },
+      );
+    };
+    const watchAlive = () => {
+      session.aliveAt = Date.now();
+      window.clearInterval(session.aliveTimer);
+      session.aliveTimer = window.setInterval(() => {
+        if (wasAway()) {
+          leaveAway();
+        } else if (session.online) {
+          session.aliveAt = Date.now();
+          writeRejoin(roomId, { muted: call().muted });
+        }
+      }, ALIVE_TICK_MS);
+    };
+
     const join = async (rejoin?: { muted: boolean }) => {
       const s = call();
       // Ghosts (GHOST_SPECTATE) are never in the call
@@ -516,6 +596,9 @@ export function useCall(opts: {
       const seq = ++session.seq;
       dispatch({ type: "patch", patch: { busy: true, micError: null } });
       await ensureAudio().start();
+      if (seq !== session.seq) {
+        return;
+      }
       const micOk = await ensureMic();
       if (store.get().ghost) {
         // Turned out to be a ghost while the mic opened (a reload's rejoin): close it again
@@ -539,6 +622,16 @@ export function useCall(opts: {
             },
           );
           writeRejoin(roomId, null);
+        } else if (!session.previewing) {
+          // Without the call panel, nothing else says why
+          toast(MIC_ERROR_TEXT[call().micError ?? "unknown"].title, {
+            id: "wp-call-mic",
+            tone: "danger",
+          });
+        }
+        if (!session.previewing) {
+          // The panel was closed meanwhile, so nothing would show that the camera is still on
+          stopPreview();
         }
         return;
       }
@@ -614,6 +707,7 @@ export function useCall(opts: {
       stateThrottle.reset(!on);
       wantsVideoFlag.reset(wants);
       writeRejoin(roomId, { muted: s.muted });
+      watchAlive();
     };
 
     const leave = () => {
@@ -703,6 +797,8 @@ export function useCall(opts: {
           toast(`${name} turned off your camera.`, { id: "wp-call-camera" });
         }
       } else if (event.action === "mute") {
+        // Also while push-to-talk is held: they have to press it again
+        dispatch({ type: "ptt", held: false });
         setMuted(true);
         toast(`${name} muted you in the call. Unmute when you're ready.`, {
           id: "wp-call",
@@ -719,8 +815,13 @@ export function useCall(opts: {
 
     /** Socket (re)connected: resume the call we're in, or rejoin after a reload of this tab */
     const onConnect = () => {
+      session.online = true;
       const s = call();
       if (inCall(s)) {
+        if (wasAway()) {
+          leaveAway();
+          return;
+        }
         dispatch({ type: "joining", session: callSession, muted: s.muted });
         sendJoin();
         return;
@@ -733,6 +834,7 @@ export function useCall(opts: {
     };
 
     const onDisconnect = (reason: string) => {
+      session.online = false;
       // The server closed us (another tab took over, kicked): this tab is out. Otherwise media keeps flowing
       // peer-to-peer while the socket reconnects, and onConnect rejoins.
       if (reason === "io server disconnect" && inCall(call())) {

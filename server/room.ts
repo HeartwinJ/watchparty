@@ -198,14 +198,15 @@ export class Room {
   public destroyed = false;
   /** Called after the room deleted itself (app.ts removes it from its `rooms` Map) */
   public static onDeleted: ((roomId: string) => void) | null = null;
-  public preventTSUpdate = false;
+  /** Counts host changes, so slow async work can tell that the room moved on meanwhile */
+  public hostChanges = 0;
   /**
    * "Ended" reports (CMD:playlistNext) for this URL are ignored until `until` (ms): a lagging report from before a
    * host change or an undone intro skip, when the room is now showing the same URL again (a different URL never
    * matches the current video anyway)
    */
   public ignoreEnded: { url: string | null; until: number } | null = null;
-  /** Positions reported before this time (ms) are ignored: they were sent before a seek reached the player */
+  /** Positions reported before this time (ms) are ignored: they were sent before a seek or a new video reached the player */
   public ignoreTsUntil = 0;
   public db: DatabaseSync;
   public subtitleOffsetChatTimer: NodeJS.Timeout | undefined = undefined;
@@ -799,6 +800,7 @@ export class Room {
     if ((data && data.length > 50000) || this.destroyed) {
       return;
     }
+    this.hostChanges++;
     this.history.beforeHostChange(this.historySnapshot());
     // A late "ended" for the previous video only matters when the new video is the same URL
     this.ignoreEnded = { url: this.video, until: Date.now() + 1000 };
@@ -831,8 +833,7 @@ export class Room {
     this.episodes.reset(data);
     applyReadyCheck(this, this.readyCheck.reset(Date.now()));
     this.tsMap = {};
-    this.preventTSUpdate = true;
-    setTimeout(() => (this.preventTSUpdate = false), 1000);
+    this.ignoreTsUntil = Date.now() + 1000;
     this.nextEpisode.reset();
     this.usage.play(this.roomId, data, meta, socket, auto?.name);
     this.io.of(this.roomId).emit("REC:tsMap", this.tsMap);

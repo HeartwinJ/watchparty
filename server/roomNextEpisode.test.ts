@@ -195,7 +195,7 @@ describe("Room next episode", () => {
       duration: 1200,
     });
     await settle();
-    // preventTSUpdate is on for 1 s after hosting
+    // Positions are ignored for 1 s after hosting (ignoreTsUntil)
     await settle(1000);
     const host = next<HostState>(t.b, "REC:host");
     const chat = next<ChatMessage>(t.b, "REC:chat", (m) => m.cmd !== "host");
