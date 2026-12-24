@@ -57,6 +57,7 @@ import { admitRoomSockets, createRoomAuth } from "./utils/roomAuth.ts";
 import {
   SESSION_COOKIE,
   createRateLimiter,
+  limitKey,
   parseCookies,
 } from "./utils/session.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
@@ -338,7 +339,7 @@ export function createApp(
     windowMs: 10 * 60 * 1000,
   });
   app.post("/subtitle", requireMember, (req, res) => {
-    const ip = req.ip ?? "unknown";
+    const ip = limitKey(req.ip);
     if (!uploadLimiter.hit(ip, Date.now())) {
       const retryAfter = Math.max(
         1,
