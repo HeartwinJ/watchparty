@@ -102,6 +102,8 @@ export function micConstraints(
 export const CALL_PREFS = {
   mic: "wp-call-mic",
   camera: "wp-call-camera",
+  /** Its name: some browsers give the same camera a new id */
+  cameraName: "wp-call-camera-name",
   ducking: "wp-call-ducking",
   pushToTalk: "wp-call-ptt",
   /** "1" hides the video tiles over the player */
@@ -130,7 +132,16 @@ export function writePref(key: string, value: string | null) {
   }
 }
 
-/** sessionStorage marker so a reload of this tab rejoins the call (per tab, unlike localStorage) */
+/**
+ * Offline or asleep for longer than this, you're out of the call: nobody should come back to an open mic hours later.
+ * Longer than hidden tabs' timers are slowed down to (one a minute) and than a server restart.
+ */
+export const CALL_AWAY_MS = 2 * 60 * 1000;
+
+/**
+ * sessionStorage marker so a reload of this tab rejoins the call (per tab, unlike localStorage). It counts for
+ * CALL_AWAY_MS after we were last in the call: browsers also bring it back when a closed tab is restored.
+ */
 export const rejoinKey = (roomId: string) => `wp-call:${roomId}`;
 
 export function readRejoin(roomId: string): { muted: boolean } | null {
@@ -139,8 +150,12 @@ export function readRejoin(roomId: string): { muted: boolean } | null {
     if (!raw) {
       return null;
     }
-    const v = JSON.parse(raw) as { muted?: unknown };
-    return { muted: v?.muted === true };
+    const v = JSON.parse(raw) as { muted?: unknown; at?: unknown } | null;
+    if (typeof v?.at !== "number" || Date.now() - v.at > CALL_AWAY_MS) {
+      window.sessionStorage.removeItem(rejoinKey(roomId));
+      return null;
+    }
+    return { muted: v.muted === true };
   } catch {
     return null;
   }
@@ -149,7 +164,10 @@ export function readRejoin(roomId: string): { muted: boolean } | null {
 export function writeRejoin(roomId: string, value: { muted: boolean } | null) {
   try {
     if (value) {
-      window.sessionStorage.setItem(rejoinKey(roomId), JSON.stringify(value));
+      window.sessionStorage.setItem(
+        rejoinKey(roomId),
+        JSON.stringify({ ...value, at: Date.now() }),
+      );
     } else {
       window.sessionStorage.removeItem(rejoinKey(roomId));
     }

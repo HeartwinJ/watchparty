@@ -257,12 +257,27 @@ interface Member {
   socketId: string | null;
   /** When the grace period ends (only while socketId is null) */
   graceUntil: number | null;
+  /** A host's mute / camera-off that their client hasn't acted on yet: given to it again when it rejoins */
+  pending: Pending;
 }
 
-export type JoinOutcome = "joined" | "rejoined" | "full";
+type Pending = Partial<Record<CallModeration["action"], CallModeratedEvent>>;
+
+/**
+ * How long a host's action waits for someone who was reconnecting. Clients come back into the call by themselves for up to
+ * 2 minutes (CALL_AWAY_MS in the client).
+ */
+const MISSED_TTL_MS = 3 * 60 * 1000;
+
+export type JoinOutcome = "joined" | "rejoined" | "full" | "removed";
 
 export class CallMembership {
   private members = new Map<string, Member>();
+  /**
+   * What hosts did to people who were reconnecting and aren't members any more. Their client joins again by itself:
+   * after a removal that join is refused once, otherwise they come back muted / without a camera.
+   */
+  private missed = new Map<string, { events: Pending; until: number }>();
   private graceMs: number;
   private maxMembers: number;
 
@@ -289,30 +304,91 @@ export class CallMembership {
   ): JoinOutcome {
     const camera = cmd.camera === true;
     const wantsVideo = cmd.wantsVideo !== false;
+    const missed = this.missed.get(clientId);
+    const late = missed && missed.until > now ? missed.events : {};
+    if (late.remove) {
+      return "removed";
+    }
     const existing = this.members.get(clientId);
     if (existing) {
       existing.socketId = socketId;
       existing.graceUntil = null;
       existing.session = cmd.session;
-      existing.muted = cmd.muted;
-      existing.camera = camera;
+      existing.muted = cmd.muted || Boolean(existing.pending.mute);
+      existing.camera = camera && !existing.pending.camera;
       existing.wantsVideo = wantsVideo;
       return "rejoined";
     }
     if (this.members.size >= this.maxMembers) {
       return "full";
     }
+    this.missed.delete(clientId);
     this.members.set(clientId, {
       clientId,
       session: cmd.session,
-      muted: cmd.muted,
-      camera,
+      muted: cmd.muted || Boolean(late.mute),
+      camera: camera && !late.camera,
       wantsVideo,
       joinedAt: now,
       socketId,
       graceUntil: null,
+      pending: late,
     });
     return "joined";
+  }
+
+  /**
+   * A host's mute, camera-off or removal. It's up to the member's own client to act on it, so one that's away gets it
+   * when it comes back (`takeModerations`).
+   */
+  moderate(clientId: string, event: CallModeratedEvent, now: number) {
+    const m = this.members.get(clientId);
+    if (!m) {
+      return;
+    }
+    const away = m.socketId === null;
+    if (event.action === "remove") {
+      this.members.delete(clientId);
+      if (away) {
+        this.keepMissed(clientId, { remove: event }, now);
+      }
+      return;
+    }
+    // Nothing to wait for from a connected client that's already muted or has no camera on
+    if (away || (event.action === "mute" ? !m.muted : m.camera)) {
+      m.pending[event.action] = event;
+    }
+    if (away) {
+      if (event.action === "mute") {
+        m.muted = true;
+      } else {
+        m.camera = false;
+      }
+    }
+  }
+
+  private keepMissed(clientId: string, events: Pending, now: number) {
+    for (const [id, m] of this.missed) {
+      if (m.until <= now) {
+        this.missed.delete(id);
+      }
+    }
+    this.missed.set(clientId, { events, until: now + MISSED_TTL_MS });
+  }
+
+  /** What a client that just joined has missed (see `moderate`), once */
+  takeModerations(clientId: string): CallModeratedEvent[] {
+    const removal = this.missed.get(clientId)?.events.remove;
+    if (removal) {
+      this.missed.delete(clientId);
+      return [removal];
+    }
+    const m = this.members.get(clientId);
+    const events = Object.values(m?.pending ?? {});
+    if (m) {
+      m.pending = {};
+    }
+    return events;
   }
 
   /** Removes a member (leave, removed by an owner, kicked from the room). Returns whether they were in the call. */
@@ -338,6 +414,13 @@ export class CallMembership {
     const m = this.members.get(clientId);
     if (!m || m.socketId !== socketId) {
       return false;
+    }
+    // Their client has said what it does now, so a host's request has arrived
+    if (patch.muted !== undefined) {
+      delete m.pending.mute;
+    }
+    if (patch.camera !== undefined) {
+      delete m.pending.camera;
     }
     let changed = false;
     for (const key of STATE_FLAGS) {
@@ -367,6 +450,9 @@ export class CallMembership {
     for (const m of this.members.values()) {
       if (m.graceUntil !== null && m.graceUntil <= now) {
         gone.push(m.clientId);
+        if (Object.keys(m.pending).length) {
+          this.keepMissed(m.clientId, m.pending, now);
+        }
       }
     }
     for (const id of gone) {

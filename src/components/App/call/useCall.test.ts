@@ -306,9 +306,9 @@ describe("voice call", () => {
       },
     ]);
     // Reload marker for this tab
-    expect(window.sessionStorage.getItem("wp-call:call-room")).toBe(
-      '{"muted":false}',
-    );
+    expect(
+      JSON.parse(window.sessionStorage.getItem("wp-call:call-room")!),
+    ).toEqual({ muted: false, at: expect.any(Number) });
   });
 
   it("follows an owner's mute request and removal", async () => {

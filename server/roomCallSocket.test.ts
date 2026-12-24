@@ -231,6 +231,36 @@ describe("Room voice call", () => {
     ]);
   });
 
+  it("a host's mute or removal reaches someone who was reconnecting", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const host = await t.join();
+    const who = t.person(false);
+    const join = { action: "join", session: session(), muted: false };
+    for (const action of ["mute", "remove"] as const) {
+      const before = await t.join(who);
+      before.socket.emit("CMD:call", join);
+      await settle();
+      before.socket.disconnect();
+      await settle();
+      host.socket.emit("CMD:callModerate", { action, clientId: who.clientId });
+      await settle();
+      const back = await t.join(who);
+      const moderated: CallModeratedEvent[] = [];
+      back.socket.on("REC:callModerated", (e: CallModeratedEvent) =>
+        moderated.push(e),
+      );
+      back.socket.emit("CMD:call", join);
+      await settle();
+      expect(moderated.map((e) => e.action)).toEqual([action]);
+      expect(last(host.states).members.map((m) => m.muted)).toEqual(
+        action === "mute" ? [true] : [],
+      );
+      back.socket.disconnect();
+      await settle(400);
+    }
+  });
+
   it("relays signals only between call members, with validated fields", async () => {
     const t = await setup();
     cleanups.push(t.close);
