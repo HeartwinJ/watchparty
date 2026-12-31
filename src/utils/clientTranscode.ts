@@ -22,6 +22,8 @@
  *   while the host is paused, and memory use stays bounded).
  * - If the host seeks outside of what's buffered, the running conversion is cancelled and a new one starts at the
  *   seek target (output timestamps restart at 0, so the SourceBuffer's timestampOffset is set to the target).
+ * - Parts that will be skipped (setSkips: intros the room skips) aren't converted: once everything up to one is
+ *   buffered, the conversion moves on to its end, so the jump lands on data that's already there.
  */
 import type {
   Conversion,
@@ -47,6 +49,19 @@ const KEEP_BEHIND_SECONDS = 30;
 const MAX_TRANSCODE_HEIGHT = 1080;
 /** Wait this long after the last seeking event before restarting the conversion (ms). */
 const SEEK_DEBOUNCE_MS = 200;
+
+/** Convert this much (seconds) of a part that will be skipped: the room's skip arrives a moment after it starts */
+const SKIP_MARGIN_SECONDS = 3;
+/** Leaving out less than this (seconds) isn't worth restarting the conversion for */
+const MIN_SKIP_SECONDS = 5;
+/** After a seek, a buffer that ends sooner than this (seconds) with nothing converting after it is filled right away */
+const REFILL_SECONDS = 10;
+
+/** A part of the media (seconds) that playback is going to jump over */
+export interface SkipRange {
+  start: number;
+  end: number;
+}
 
 // Codec parameter strings used to probe MediaSource support for a candidate output codec before encoding with it.
 const VIDEO_CANDIDATES = [
@@ -243,6 +258,11 @@ export class ClientTranscoder {
   private sessionRunning = false;
   /** True while a (re)start is in progress, so stalls caused by the restart itself don't trigger another one */
   private beginning = false;
+  /** Where the running or starting conversion begins (set right away, unlike sessionStart) */
+  private target = 0;
+  private skips: readonly SkipRange[] = [];
+  /** The part the current conversion left out, while playback hasn't passed it yet */
+  private leftOut?: SkipRange;
   /** Generation whose output is currently being appended to the SourceBuffer */
   private readyGeneration = -1;
   /** Output chunks that arrived before the SourceBuffer existed (we need the first packets to know the codecs) */
@@ -362,6 +382,23 @@ export class ClientTranscoder {
     }
   }
 
+  /**
+   * The parts playback will jump over. When one that was already left out isn't skipped after all, the conversion goes
+   * back for it.
+   */
+  setSkips(skips: readonly SkipRange[]) {
+    this.skips = skips;
+    const out = this.leftOut;
+    const t = this.opts.video.currentTime;
+    if (
+      out &&
+      t < out.end &&
+      !skips.some((s) => s.start === out.start && s.end === out.end)
+    ) {
+      this.restartAt(t);
+    }
+  }
+
   private notifyAudioTracks() {
     this.opts.onAudioTracks?.(this.audioInfos, this.selectedAudioTrackId);
   }
@@ -431,11 +468,23 @@ export class ClientTranscoder {
   }
 
   /** Starts (or restarts) conversion at the given media time, in the source file's timeline. */
-  private async begin(startTime: number, flushAhead = false): Promise<void> {
+  private async begin(
+    startTime: number,
+    flushAhead = false,
+    leftOut?: SkipRange,
+  ): Promise<void> {
     const generation = ++this.generation;
+    this.target = startTime;
+    this.leftOut = leftOut;
     this.beginning = true;
     try {
       await this.beginInner(startTime, generation, flushAhead);
+    } catch (e) {
+      if (!this.stopped && generation !== this.generation) {
+        // Cancelled by a newer conversion, which mustn't be stopped for it
+        return;
+      }
+      throw e;
     } finally {
       if (generation === this.generation) {
         this.beginning = false;
@@ -633,16 +682,37 @@ export class ClientTranscoder {
     }
   }
 
-  /** Backpressure: hold off while we're already far enough ahead of the playhead. */
+  /**
+   * Backpressure: hold off while we're already far enough ahead of the playhead (or of the end of the part we left
+   * out). Reaching a part that will be skipped moves the conversion on to its end.
+   */
   private async waitForRoom(generation: number) {
     const video = this.opts.video;
     while (!this.isStale(generation)) {
-      const head = this.bufferedEndAt(video.currentTime);
-      if (head === undefined || head - video.currentTime < LOOKAHEAD_SECONDS) {
+      const t = video.currentTime;
+      const from = this.leftOut ? Math.max(t, this.leftOut.end) : t;
+      const head = this.bufferedEndAt(from);
+      const skip = head === undefined ? undefined : this.skipAt(head);
+      if (skip && t < skip.end) {
+        // Not awaited: it waits for this chunk, which is stale now
+        this.restartAt(skip.end, skip);
+        return;
+      }
+      if (head === undefined || head - from < LOOKAHEAD_SECONDS) {
         return;
       }
       await sleep(250);
     }
+  }
+
+  /** The part to be skipped that `head` (the end of what's buffered) has reached, if enough of it is left */
+  private skipAt(head: number): SkipRange | undefined {
+    return this.skips.find(
+      (s) =>
+        head >= s.start + SKIP_MARGIN_SECONDS &&
+        head < s.end - MIN_SKIP_SECONDS &&
+        !(this.duration > 0 && s.end >= this.duration - 1),
+    );
   }
 
   private async evictOldData() {
@@ -730,37 +800,70 @@ export class ClientTranscoder {
   }
 
   private onSeeking = () => {
-    const t = this.opts.video.currentTime;
     window.clearTimeout(this.seekTimeout);
-    if (this.bufferedEndAt(t) !== undefined) {
+    if (!this.needsData(this.opts.video.currentTime)) {
       // Already have it. If the conversion isn't producing data for this region, onWaiting will catch it.
       return;
     }
     this.seekTimeout = window.setTimeout(() => {
       // Data for the target may have arrived in the meantime (e.g. the start position after initial load)
       const now = this.opts.video.currentTime;
-      if (this.bufferedEndAt(now) === undefined) {
+      if (this.needsData(now)) {
         this.restartAt(now);
       }
     }, SEEK_DEBOUNCE_MS);
   };
 
+  /** Whether playing from `t` needs a new conversion */
+  private needsData(t: number): boolean {
+    const end = this.bufferedEndAt(t);
+    if (end === undefined) {
+      // Unless one is just starting there, e.g. the end of an intro that was skipped before it was ready
+      return !(this.beginning && Math.abs(this.target - t) < 0.5);
+    }
+    const reached = this.bufferedEndAt(this.target);
+    if (this.target < t && reached !== undefined && reached < t - 0.5) {
+      // The conversion is still busy with an earlier part (an intro someone wanted to watch, then skipped)
+      return true;
+    }
+    // The conversion is further on (it left out an intro that someone now wants to watch): don't wait for the stall
+    return (
+      t < this.target - 0.5 && end - t < REFILL_SECONDS && !this.skipAt(end)
+    );
+  }
+
   private onWaiting = () => {
     // Playback stalled. Normal if we're just at the head of the running conversion; otherwise nothing is
     // going to fill this gap (e.g. we seeked back into data that got evicted or was never converted).
     const t = this.opts.video.currentTime;
+    const out = this.leftOut;
+    if (
+      out &&
+      !this.opts.video.seeking &&
+      t >= out.start &&
+      t < out.end - 0.5
+    ) {
+      // We ran into the part we left out, so the skip isn't coming (e.g. we're offline): convert it after all
+      this.skips = this.skips.filter(
+        (s) => s.start !== out.start || s.end !== out.end,
+      );
+      this.restartAt(t);
+      return;
+    }
     const feeding = this.sessionRunning && t >= this.sessionStart - 0.5;
-    if (!this.beginning && !feeding && this.bufferedEndAt(t) === undefined) {
+    const end = this.bufferedEndAt(t);
+    const dry = end === undefined || (t < this.target - 0.5 && end - t < 0.5);
+    if (!this.beginning && !feeding && dry) {
       this.restartAt(t);
     }
   };
 
-  private restartAt(t: number) {
+  private restartAt(t: number, leftOut?: SkipRange) {
     if (this.stopped) {
       return;
     }
     const target = Math.max(0, Math.min(t, this.duration || t));
-    this.begin(target).catch((e) => {
+    this.begin(target, false, leftOut).catch((e) => {
       this.onConversionError(this.generation, e);
     });
   }

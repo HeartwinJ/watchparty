@@ -3,6 +3,7 @@ import {
   ClientTranscoder,
   describeAudioTracks,
   probeMedia,
+  type SkipRange,
 } from "../../../utils/clientTranscode";
 import {
   AUTO_CONVERT_KEY,
@@ -99,6 +100,8 @@ export function useConvert(opts: {
     gen: number;
     probe?: ProbeResult;
   } | null>(null);
+  // Parts of the video the room skips (useIntroPreload): the converter leaves them out
+  const skipsRef = useRef<readonly SkipRange[]>([]);
   // This page's last audio track pick, for the next plain link (logic/audioCarry.ts)
   const lastAudioRef = useRef<AudioPref | null>(null);
   const callbacksRef = useRef(opts);
@@ -155,6 +158,7 @@ export function useConvert(opts: {
         },
         onError,
       });
+      transcoder.setSkips(skipsRef.current);
       transcoderRef.current = transcoder;
       store.set({ convertProgress: 0 });
       return transcoder;
@@ -502,7 +506,13 @@ export function useConvert(opts: {
       store.set({ convertEnabled });
     };
 
+    const setSkips = (skips: readonly SkipRange[]) => {
+      skipsRef.current = skips;
+      transcoderRef.current?.setSkips(skips);
+    };
+
     return {
+      setSkips,
       stopConvert,
       isCurrent,
       createTranscoder,

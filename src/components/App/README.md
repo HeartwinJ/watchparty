@@ -144,6 +144,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/durationReport.ts`                 | When to send `CMD:duration` (watch history's finished flag): media change or every 30 s                                                                      |
 | `logic/readyCheck.ts`                     | Ready check: buffered-ahead readiness, stall tracking (`StallTracker`), pill/toast text                                                                      |
 | `nextEpisode/`                            | "Up next" card over the player, `useNextEpisode` (offers + toasts), pure logic                                                                               |
+| `logic/introPreload.ts`                   | When to load the part after an intro the room is about to skip (`hooks/useIntroPreload.ts`)                                                                  |
 | `episodes/`                               | The episode list in the player's drawer: `EpisodeList`, `useEpisodePlay` (plays/queues, follows the answer), pure `logic.ts`                                 |
 | `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows                                                |
 | `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                                                                |
@@ -397,6 +398,14 @@ unskipped}` (also on connect, and again once `CMD:duration` resolves credits tha
   notice hides while it's up) shows "Skipped intro (1:00) · Undo" for 8 s (no Undo for ghosts). Undo sends
   `CMD:episodeSkip {id, action: "undo"}`: unskipped (no more auto skips of it), `REC:episodeSkip null`, everyone back
   to its start with a normal seek chat line.
+- Preload: while the room skips an intro on its own, `useIntroPreload` has the part after it ready, so nobody buffers
+  after the skip. Converted files: `ClientTranscoder.setSkips` stops converting 3 s into the intro and continues at its
+  end; Undo, turning Skip intro off or running into the gap (the skip never came) converts the intro after all. Files the
+  browser plays itself: from 25 s before the intro, once the player has enough for itself, a second unattached
+  `<video>` on the same URL waits at the intro's end. Chromium and Firefox share downloads between videos on a page
+  (same URL and `crossorigin`); WebKit doesn't, so it's skipped there (`logic/introPreload.ts`). How much of the intro
+  a directly playing file loads before the skip is up to the browser. Playwright's request interception
+  (`context.route`) turns that sharing off.
 - `SeekBar` marks the episode segments (`episodeSegments` prop, `data-kind`, lighter than SponsorBlock's) and names
   them in the hover tip ("Intro", "Recap", "Credits").
 
