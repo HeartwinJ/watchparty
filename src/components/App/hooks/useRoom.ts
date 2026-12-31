@@ -477,6 +477,8 @@ export function useRoom(roomId: string) {
       "REC:readyCheck": readyCheck.onState,
       "REC:nextEpisode": (nextEpisode) =>
         store.set({ nextEpisode: { ...nextEpisode, at: Date.now() } }),
+      "REC:episodePlay": (result) =>
+        store.set({ episodePlay: { ...result, at: Date.now() } }),
       signalSS: share.handleSignal,
       "REC:callState": call.onState,
       "REC:callSignal": call.onSignal,

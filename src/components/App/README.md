@@ -144,6 +144,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/durationReport.ts`                 | When to send `CMD:duration` (watch history's finished flag): media change or every 30 s                                                                      |
 | `logic/readyCheck.ts`                     | Ready check: buffered-ahead readiness, stall tracking (`StallTracker`), pill/toast text                                                                      |
 | `nextEpisode/`                            | "Up next" card over the player, `useNextEpisode` (offers + toasts), pure logic                                                                               |
+| `episodes/`                               | The episode list in the player's drawer: `EpisodeList`, `useEpisodePlay` (plays/queues, follows the answer), pure `logic.ts`                                 |
 | `introSkip/`, `logic/introSkip.ts`        | "Skipped intro (1:30) · Watch from start" notice over the player; m:ss format, presets, when the notice shows                                                |
 | `subsync/`                                | Subtitle auto-sync: signal processing, worker, `useSubtitleSync`, the wand (`AutoSyncButton`)                                                                |
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                                                           |
@@ -337,6 +338,20 @@ url, time, duration})` every 5 s while this player is inside the card's window (
   Cancel (room-wide). `cancelled`/`starting`/`failed` become a toast + the player OSD; `failed` offers "Open picker"
   (on the next episode's streams when it's known). No Esc shortcut: Esc already exits fullscreen/menus.
 - The card never gets a URL: the server keeps the stream and hosts it with `withDisplayName` + `videoMeta`.
+
+## Episode list
+
+- The control bar's **Episodes** button shows while `state.videoMeta` is an episode (`listedEpisode`; not for ghosts). It
+  opens a `PlayerMenu` with `size="drawer"`: a panel as tall as the player (so it works in fullscreen), or the bottom
+  sheet on a phone. Opening it is local.
+- `EpisodeList` loads `getMeta` through the picker's `useLoad` cache and opens on the current episode. Watched / In
+  progress marks come from the account's series progress (`GET /history/series`, Home's `titleDetail.ts` rules: everything
+  before the account's episode counts as watched); guests have none. Unaired episodes can't be played.
+- Choosing an episode sends `cmd.episodePlay({id, mode})`; with more than one person in the room it asks first. The
+  server picks the stream (no URL reaches the list) and answers `state.episodePlay`. `useEpisodePlay` lives in
+  `ControlBar`, so a failure after the list was closed becomes a toast. "Choose stream" leaves fullscreen and opens the
+  source picker on the episode.
+- Kitsu lists each anime season as its own show, so only the current one's episodes are listed.
 
 ## Skip intro (fixed fallback)
 

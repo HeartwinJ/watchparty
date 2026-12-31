@@ -1,12 +1,13 @@
 /**
  * Next episode: finds the episode after the room's current one and picks a stream for it, so the room
- * can play it without anyone opening the picker. Used by the room (server/nextEpisode.ts), not by an HTTP route.
+ * can play it without anyone opening the picker. Used by the room (server/room/nextEpisode.ts), not by an HTTP route.
+ * The episode list (server/room/episodes.ts) picks a stream for any episode of the show the same way.
  *
  * The stream URL that comes back is an AIOStreams playback URL. It goes straight into the room's media (with a
  * readable name in the fragment, like the picker does) and is never logged.
  */
 import { NotFoundError, type Catalog, type Episode } from "./catalog.ts";
-import type { ContentType } from "./ids.ts";
+import { parseContentId, type ContentType } from "./ids.ts";
 import { rankStreams, type StreamDTO, type Tier } from "./streamParser.ts";
 
 export type NextEpisodeResult =
@@ -19,6 +20,19 @@ export type NextEpisodeResult =
 export type NextEpisodeResolver = (
   current: VideoMeta,
 ) => Promise<NextEpisodeResult>;
+
+export type EpisodeResult =
+  | { kind: "found"; meta: VideoMeta; name: string; url: string }
+  | {
+      kind: "failed";
+      reason: "not_found" | "not_aired" | "no_stream" | "unavailable";
+    };
+
+/** Finds episode `id` of the show `current` is from, and a stream for it */
+export type EpisodeResolver = (
+  current: VideoMeta,
+  id: string,
+) => Promise<EpisodeResult>;
 
 /** Tiers we'll pick automatically, best first ("unlikely" streams are only played when someone picks them) */
 const AUTO_TIERS: readonly Tier[] = [
@@ -104,12 +118,44 @@ export function isEpisodeMeta(meta: VideoMeta | null): meta is VideoMeta {
   );
 }
 
-export function createNextEpisodeResolver(opts: {
-  catalog: Pick<Catalog, "nextEpisode">;
+type StreamSource = {
   aio: { rawStreams: (type: ContentType, id: string) => Promise<unknown[]> };
   /** Gets fixed-string messages only (AddonError), already redacted by the caller */
   log?: (msg: string) => void;
-}): NextEpisodeResolver {
+};
+
+/** The stream to play for `episode` of the current show (null: none is playable, or the lookup failed) */
+async function streamFor(
+  opts: StreamSource,
+  current: VideoMeta,
+  episode: Episode,
+): Promise<{ meta: VideoMeta; name: string; url: string } | null> {
+  let stream: StreamDTO | null;
+  try {
+    const raw = await opts.aio.rawStreams(current.type, episode.id);
+    // No limit: the right bingeGroup may rank below the first 60
+    const { streams } = rankStreams(raw, {
+      bingeGroup: current.bingeGroup ?? undefined,
+      limit: Infinity,
+    });
+    stream = chooseNextStream(streams, current.bingeGroup);
+  } catch (e) {
+    (opts.log ?? console.warn)(
+      `[next-episode] streams failed: ${errorText(e)}`,
+    );
+    return null;
+  }
+  if (!stream) {
+    return null;
+  }
+  const meta = nextVideoMeta(current, episode, stream.bingeGroup);
+  const name = `${current.title} · ${episodeCode(meta.season, meta.episode)}`;
+  return { meta, name, url: withDisplayName(stream.url, name) };
+}
+
+export function createNextEpisodeResolver(
+  opts: StreamSource & { catalog: Pick<Catalog, "nextEpisode"> },
+): NextEpisodeResolver {
   const log = opts.log ?? console.warn;
   return async (current) => {
     if (!isEpisodeMeta(current)) {
@@ -129,34 +175,50 @@ export function createNextEpisodeResolver(opts: {
       return { kind: "none" };
     }
     const thumbnail = episode.thumbnail;
-    let stream: StreamDTO | null;
-    try {
-      const raw = await opts.aio.rawStreams(current.type, episode.id);
-      // No limit: the right bingeGroup may rank below the first 60
-      const { streams } = rankStreams(raw, {
-        bingeGroup: current.bingeGroup ?? undefined,
-        limit: Infinity,
-      });
-      stream = chooseNextStream(streams, current.bingeGroup);
-    } catch (e) {
-      log(`[next-episode] streams failed: ${errorText(e)}`);
-      stream = null;
-    }
-    if (!stream) {
+    const found = await streamFor(opts, current, episode);
+    if (!found) {
       return {
         kind: "failed",
         meta: nextVideoMeta(current, episode, null),
         thumbnail,
       };
     }
-    const meta = nextVideoMeta(current, episode, stream.bingeGroup);
-    const name = `${current.title} · ${episodeCode(meta.season, meta.episode)}`;
-    return {
-      kind: "found",
-      meta,
-      thumbnail,
-      url: withDisplayName(stream.url, name),
-    };
+    return { kind: "found", meta: found.meta, thumbnail, url: found.url };
+  };
+}
+
+/** For the episode list: like the next episode, but for the one someone chose */
+export function createEpisodeResolver(
+  opts: StreamSource & { catalog: Pick<Catalog, "meta"> },
+): EpisodeResolver {
+  const log = opts.log ?? console.warn;
+  return async (current, id) => {
+    const show = isEpisodeMeta(current) ? parseContentId(current.id) : null;
+    // Only episodes of the show that's playing
+    if (!show || parseContentId(id)?.base !== show.base) {
+      return { kind: "failed", reason: "not_found" };
+    }
+    let episode: Episode | undefined;
+    try {
+      const { seasons } = await opts.catalog.meta(current.type, show.base);
+      episode = seasons.flatMap((s) => s.episodes).find((e) => e.id === id);
+    } catch (e) {
+      if (e instanceof NotFoundError) {
+        return { kind: "failed", reason: "not_found" };
+      }
+      log(`[episodes] lookup failed: ${errorText(e)}`);
+      return { kind: "failed", reason: "unavailable" };
+    }
+    if (!episode) {
+      return { kind: "failed", reason: "not_found" };
+    }
+    if (episode.released && Date.parse(episode.released) > Date.now()) {
+      return { kind: "failed", reason: "not_aired" };
+    }
+    const found = await streamFor(opts, current, episode);
+    return found
+      ? { kind: "found", ...found }
+      : { kind: "failed", reason: "no_stream" };
   };
 }
 

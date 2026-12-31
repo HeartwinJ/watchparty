@@ -64,6 +64,8 @@ export interface ServerToClientEvents {
   "REC:roomDeleted": (info: RoomDeletedInfo) => void;
   /** The room-wide next-episode card (also sent on connect) */
   "REC:nextEpisode": (state: NextEpisodeState) => void;
+  /** How our CMD:episodePlay went (only to us) */
+  "REC:episodePlay": (result: EpisodePlayResult) => void;
   /** The new video started past its intro (skip intro, right after REC:host); null hides the notice */
   "REC:introSkip": (info: IntroSkipInfo | null) => void;
   /** SponsorBlock segments of the current YouTube video (connect, lookup, undo); null = none */
@@ -224,6 +226,8 @@ export interface ClientToServerEvents {
   "CMD:readyCheckSkip": () => void;
   /** Next-episode card: see server/nextEpisodeController.ts */
   "CMD:nextEpisode": (data: NextEpisodeCommand) => void;
+  /** Episode list: play (for everyone) or queue an episode of the current show; the server picks the stream */
+  "CMD:episodePlay": (data: EpisodePlayCommand) => void;
   signalSS: (data: {
     to: string;
     msg: SignalMessage;
@@ -341,6 +345,7 @@ export function createRoomCommands(
     }) => emit("CMD:readyState", data),
     skipReadyCheck: () => emit("CMD:readyCheckSkip"),
     nextEpisode: (data: NextEpisodeCommand) => emit("CMD:nextEpisode", data),
+    episodePlay: (data: EpisodePlayCommand) => emit("CMD:episodePlay", data),
     signal: (to: string, msg: SignalMessage, sharer?: boolean) =>
       emit("signalSS", { to, msg, sharer }),
     call: (cmd: CallCommand) => emit("CMD:call", cmd),

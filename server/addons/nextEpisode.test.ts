@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { AddonError } from "./http.ts";
-import { NotFoundError, type Episode } from "./catalog.ts";
+import { NotFoundError, type Episode, type Meta } from "./catalog.ts";
 import {
   chooseNextStream,
+  createEpisodeResolver,
   createNextEpisodeResolver,
   episodeCode,
   isEpisodeMeta,
@@ -227,6 +228,88 @@ describe("createNextEpisodeResolver", () => {
   });
 });
 
+describe("createEpisodeResolver", () => {
+  const FUTURE: Episode = {
+    ...EP3,
+    id: "tt0000001:2:1",
+    season: 2,
+    episode: 1,
+    released: new Date(Date.now() + 86_400_000).toISOString(),
+  };
+  function setup(opts: { meta?: Error; streams?: unknown[] } = {}) {
+    const logs: string[] = [];
+    const meta = vi.fn(async () => {
+      if (opts.meta) {
+        throw opts.meta;
+      }
+      return {
+        seasons: [
+          { season: 1, episodes: [EP3] },
+          { season: 2, episodes: [FUTURE] },
+        ],
+      } as unknown as Meta;
+    });
+    const rawStreams = vi.fn(async () => opts.streams ?? []);
+    const resolve = createEpisodeResolver({
+      catalog: { meta },
+      aio: { rawStreams },
+      log: (m) => logs.push(m),
+    });
+    return { resolve, logs, meta, rawStreams };
+  }
+
+  it("finds the chosen episode's stream, same release first", async () => {
+    const t = setup({
+      streams: [rawStream(1, "other"), rawStream(2, "aio|1080p|grp")],
+    });
+    expect(await t.resolve(current, EP3.id)).toEqual({
+      kind: "found",
+      name: "Example Show · S01E03",
+      url: "https://aio.example.com/api/v1/debrid/playback/opaque2/file2.mp4#wp-name=Example%20Show%20%C2%B7%20S01E03",
+      meta: {
+        ...current,
+        id: EP3.id,
+        episode: 3,
+        episodeTitle: "Third",
+      },
+    });
+    expect(t.meta).toHaveBeenCalledWith("series", "tt0000001");
+  });
+
+  it("only takes episodes of the current show", async () => {
+    const t = setup();
+    const notFound = { kind: "failed", reason: "not_found" };
+    expect(await t.resolve(current, "tt0000002:1:1")).toEqual(notFound);
+    expect(await t.resolve(current, "nonsense")).toEqual(notFound);
+    expect(
+      await t.resolve({ ...current, type: "movie", episode: null }, EP3.id),
+    ).toEqual(notFound);
+    expect(t.meta).not.toHaveBeenCalled();
+    expect(await t.resolve(current, "tt0000001:9:9")).toEqual(notFound);
+    expect(t.rawStreams).not.toHaveBeenCalled();
+  });
+
+  it("says when it hasn't aired, has no stream or can't be looked up", async () => {
+    const t = setup();
+    expect(await t.resolve(current, FUTURE.id)).toMatchObject({
+      reason: "not_aired",
+    });
+    expect(await t.resolve(current, EP3.id)).toMatchObject({
+      reason: "no_stream",
+    });
+    expect(
+      await setup({ meta: new NotFoundError() }).resolve(current, EP3.id),
+    ).toMatchObject({ reason: "not_found" });
+    const down = setup({ meta: new AddonError("cinemeta meta", "timeout") });
+    expect(await down.resolve(current, EP3.id)).toMatchObject({
+      reason: "unavailable",
+    });
+    expect(down.logs).toEqual([
+      "[episodes] lookup failed: cinemeta meta: timeout",
+    ]);
+  });
+});
+
 describe("createAddonServices", () => {
   it("has no next-episode resolver without AIOStreams", () => {
     const s = createAddonServices({
@@ -235,11 +318,13 @@ describe("createAddonServices", () => {
       fetchFn: vi.fn(),
     });
     expect(s.nextEpisode).toBeNull();
+    expect(s.episode).toBeNull();
     const t = createAddonServices({
       manifestUrl: "https://aio.example.com/stremio/u/c/manifest.json",
       subtitleLangs: "en",
       fetchFn: vi.fn(),
     });
     expect(typeof t.nextEpisode).toBe("function");
+    expect(typeof t.episode).toBe("function");
   });
 });

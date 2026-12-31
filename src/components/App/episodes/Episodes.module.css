@@ -1,0 +1,257 @@
+/* The episode list fills the player's drawer (or phone sheet); only the list itself scrolls */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wp-sp-2);
+  padding: var(--wp-sp-4) var(--wp-sp-3) var(--wp-sp-3) var(--wp-sp-4);
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.headText h3 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--wp-fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headText span,
+.sub {
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-xs);
+}
+
+.seasons {
+  display: flex;
+  flex: none;
+  gap: var(--wp-sp-2);
+  padding: 2px var(--wp-sp-4) var(--wp-sp-3);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.season {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--wp-border);
+  border-radius: var(--wp-r-full);
+  background: var(--wp-surface-2);
+  color: var(--wp-text-2);
+  font: inherit;
+  font-size: var(--wp-fs-sm);
+  cursor: pointer;
+}
+
+.season[aria-pressed="true"] {
+  border-color: var(--wp-accent);
+  background: var(--wp-accent-soft);
+  color: var(--wp-accent-text);
+}
+
+.season:focus-visible,
+.main:focus-visible,
+.icon:focus-visible {
+  outline: 2px solid var(--wp-accent-text);
+  outline-offset: -2px;
+}
+
+.notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wp-sp-3);
+  margin: 0 var(--wp-sp-3) var(--wp-sp-3);
+  padding: var(--wp-sp-2) var(--wp-sp-3);
+  border-radius: var(--wp-r-md);
+  background: var(--wp-surface-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.notice button {
+  flex: none;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wp-sp-2);
+  padding: 0 var(--wp-sp-3) var(--wp-sp-3);
+}
+
+.empty {
+  margin: 0;
+  padding: 0 var(--wp-sp-4) var(--wp-sp-4);
+  color: var(--wp-text-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.list {
+  /* offsetTop of the rows is measured from here */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--wp-sp-2) var(--wp-sp-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: var(--wp-r-md);
+}
+
+.row:hover {
+  background: var(--wp-surface-2);
+}
+
+.row[data-status="playing"] {
+  background: var(--wp-accent-soft);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--wp-sp-3);
+  min-width: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--wp-r-md);
+  background: none;
+  color: var(--wp-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.main:disabled {
+  cursor: default;
+}
+
+.row[data-status="unaired"] .main {
+  opacity: 0.5;
+}
+
+.still {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--wp-r-sm);
+  background: var(--wp-surface-3);
+  color: var(--wp-on-video);
+}
+
+.still img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.still > :not(img) {
+  position: relative;
+}
+
+.row[data-status="watched"] .still img {
+  opacity: 0.5;
+}
+
+.play {
+  opacity: 0;
+  transition: opacity var(--wp-dur-fast) var(--wp-ease);
+}
+
+.main:hover .play,
+.main:focus-visible .play {
+  opacity: 1;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--wp-fs-sm);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sub {
+  display: flex;
+  gap: var(--wp-sp-2);
+}
+
+.accent {
+  color: var(--wp-accent-text);
+}
+
+.watched {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--wp-success);
+}
+
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wp-r-md);
+  background: none;
+  color: var(--wp-text-2);
+  cursor: pointer;
+}
+
+.icon:hover:not(:disabled) {
+  background: var(--wp-surface-3);
+  color: var(--wp-text);
+}
+
+.icon:disabled {
+  cursor: default;
+}
+
+.confirm {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: var(--wp-sp-2);
+  padding: 2px var(--wp-sp-2) var(--wp-sp-2);
+  font-size: var(--wp-fs-sm);
+}
+
+.confirm span:first-child {
+  margin-right: auto;
+}

@@ -524,6 +524,7 @@ export function createApp(
   );
   // Rooms resolve the next episode with the same clients/caches (null without AIOStreams)
   Room.nextEpisodeResolver = addonServices.nextEpisode;
+  Room.episodeResolver = addonServices.episode;
   // Which room videos are AIOStreams streams ("Download video" only serves those)
   Room.isAioStream = addonServices.isAioStream;
   // Pick together's catalogs and episode lookups (keyless public addons)

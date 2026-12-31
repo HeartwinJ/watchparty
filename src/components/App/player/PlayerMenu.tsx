@@ -15,7 +15,8 @@ export function PlayerMenu(props: {
   sheet: boolean;
   label: string;
   id: string;
-  size?: "small";
+  /** "drawer": as tall as the player, and its content scrolls itself (the episode list) */
+  size?: "small" | "drawer";
   trigger?: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
 }) {
