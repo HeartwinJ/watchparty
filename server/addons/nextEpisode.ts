@@ -6,6 +6,7 @@
  * The stream URL that comes back is an AIOStreams playback URL. It goes straight into the room's media (with a
  * readable name in the fragment, like the picker does) and is never logged.
  */
+import type { AnimeSeasons } from "./animeSeasons.ts";
 import { NotFoundError, type Catalog, type Episode } from "./catalog.ts";
 import { parseContentId, type ContentType } from "./ids.ts";
 import { rankStreams, type StreamDTO, type Tier } from "./streamParser.ts";
@@ -189,19 +190,41 @@ export function createNextEpisodeResolver(
 
 /** For the episode list: like the next episode, but for the one someone chose */
 export function createEpisodeResolver(
-  opts: StreamSource & { catalog: Pick<Catalog, "meta"> },
+  opts: StreamSource & {
+    catalog: Pick<Catalog, "meta">;
+    /** An anime's other seasons are shows of their own at Kitsu */
+    animeSeasons: AnimeSeasons;
+  },
 ): EpisodeResolver {
   const log = opts.log ?? console.warn;
   return async (current, id) => {
     const show = isEpisodeMeta(current) ? parseContentId(current.id) : null;
-    // Only episodes of the show that's playing
-    if (!show || parseContentId(id)?.base !== show.base) {
+    const wanted = parseContentId(id)?.base;
+    if (!show || !wanted) {
       return { kind: "failed", reason: "not_found" };
     }
+    let from = current;
     let episode: Episode | undefined;
     try {
-      const { seasons } = await opts.catalog.meta(current.type, show.base);
-      episode = seasons.flatMap((s) => s.episodes).find((e) => e.id === id);
+      // Only episodes of the show that's playing, or of its other seasons
+      if (
+        wanted !== show.base &&
+        !(await opts.animeSeasons(show.base)).some((s) => s.id === wanted)
+      ) {
+        return { kind: "failed", reason: "not_found" };
+      }
+      const meta = await opts.catalog.meta(current.type, wanted);
+      episode = meta.seasons
+        .flatMap((s) => s.episodes)
+        .find((e) => e.id === id);
+      if (wanted !== show.base) {
+        from = {
+          ...current,
+          title: meta.name.slice(0, 300),
+          poster: meta.poster,
+          imdbId: meta.imdbId,
+        };
+      }
     } catch (e) {
       if (e instanceof NotFoundError) {
         return { kind: "failed", reason: "not_found" };
@@ -215,7 +238,7 @@ export function createEpisodeResolver(
     if (episode.released && Date.parse(episode.released) > Date.now()) {
       return { kind: "failed", reason: "not_aired" };
     }
-    const found = await streamFor(opts, current, episode);
+    const found = await streamFor(opts, from, episode);
     return found
       ? { kind: "found", ...found }
       : { kind: "failed", reason: "no_stream" };

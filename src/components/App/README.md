@@ -352,7 +352,9 @@ url, time, duration})` every 5 s while this player is inside the card's window (
   server picks the stream (no URL reaches the list) and answers `state.episodePlay`. `useEpisodePlay` lives in
   `ControlBar`, so a failure after the list was closed becomes a toast. "Choose stream" leaves fullscreen and opens the
   source picker on the episode.
-- Kitsu lists each anime season as its own show, so only the current one's episodes are listed.
+- Kitsu lists each anime season as its own show. `getAnimeSeasons` (`GET /addon/seasons`) finds the others, shown as
+  chips above the list (`seasonLabels` drops the words their names share); choosing one loads that show's episodes. When
+  the lookup fails, only the current season is listed.
 
 ## Skip intro (fixed fallback)
 

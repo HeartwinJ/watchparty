@@ -33,6 +33,8 @@
 }
 
 .seasons {
+  /* offsetLeft of the buttons is measured from here */
+  position: relative;
   display: flex;
   flex: none;
   gap: var(--wp-sp-2);
@@ -43,6 +45,10 @@
 
 .season {
   flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 4px 12px;
   border: 1px solid var(--wp-border);
   border-radius: var(--wp-r-full);
@@ -252,6 +258,10 @@
   font-size: var(--wp-fs-sm);
 }
 
-.confirm span:first-child {
+.confirm > span:first-child {
   margin-right: auto;
+}
+
+.confirm > button {
+  flex: none;
 }

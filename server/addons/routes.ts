@@ -7,6 +7,7 @@
  */
 import express, { type RequestHandler, type Response } from "express";
 import { createAioStreams } from "./aiostreams.ts";
+import { createAnimeSeasons } from "./animeSeasons.ts";
 import { TtlCache } from "./cache.ts";
 import { createCatalog, NotFoundError } from "./catalog.ts";
 import { createDiscover } from "./discover.ts";
@@ -79,6 +80,11 @@ export function createAddonServices(opts: AddonServiceOptions) {
     preferredLangs: parseLangList(opts.subtitleLangs || "en"),
     timeoutMs: opts.timeoutMs,
   });
+  const animeSeasons = createAnimeSeasons({
+    fetchFn: opts.fetchFn,
+    cache: new TtlCache<unknown>({ maxEntries: 1000 }),
+    timeoutMs: opts.timeoutMs,
+  });
   // Playback URLs AIOStreams handed out (hashes only), see streamRegistry.ts
   const aioUrls = createStreamRegistry();
   const aio = configured
@@ -122,12 +128,13 @@ export function createAddonServices(opts: AddonServiceOptions) {
     : null;
   /** The room's episode list: a stream for any episode of the current show (null without AIOStreams) */
   const episode: EpisodeResolver | null = aio
-    ? createEpisodeResolver({ catalog, aio, log })
+    ? createEpisodeResolver({ catalog, animeSeasons, aio, log })
     : null;
   return {
     configured,
     log,
     catalog,
+    animeSeasons,
     discover,
     subtitles,
     aio,
@@ -145,7 +152,7 @@ export function createAddonRouter(
   services: AddonServices = createAddonServices(opts),
 ) {
   const router = express.Router();
-  const { configured, log, catalog, subtitles, aio } = services;
+  const { configured, log, catalog, animeSeasons, subtitles, aio } = services;
 
   router.use("/addon", opts.requireAuth);
 
@@ -213,6 +220,19 @@ export function createAddonRouter(
       res.json(await catalog.meta(type, parseContentId(id)!.base));
     } catch (e) {
       fail(res, "meta", e);
+    }
+  });
+
+  // An anime's seasons, each a show of its own at Kitsu (empty for anything else)
+  router.get("/addon/seasons/:type/:id", validParams, async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.json(
+        await animeSeasons(parseContentId(req.params.id as string)!.base),
+      );
+    } catch (e) {
+      res.removeHeader("Cache-Control");
+      fail(res, "seasons", e);
     }
   });
 

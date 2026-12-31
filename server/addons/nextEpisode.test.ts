@@ -236,11 +236,21 @@ describe("createEpisodeResolver", () => {
     episode: 1,
     released: new Date(Date.now() + 86_400_000).toISOString(),
   };
-  function setup(opts: { meta?: Error; streams?: unknown[] } = {}) {
+  function setup(
+    opts: { meta?: Error; streams?: unknown[]; seasons?: string[] } = {},
+  ) {
     const logs: string[] = [];
-    const meta = vi.fn(async () => {
+    const meta = vi.fn(async (_type: string, id: string) => {
       if (opts.meta) {
         throw opts.meta;
+      }
+      if (id === "kitsu:2") {
+        return {
+          name: "Example Anime 2",
+          poster: "https://images.example/2.jpg",
+          imdbId: "tt0000009",
+          seasons: [{ season: 1, episodes: [{ ...EP3, id: "kitsu:2:3" }] }],
+        } as unknown as Meta;
       }
       return {
         seasons: [
@@ -252,6 +262,13 @@ describe("createEpisodeResolver", () => {
     const rawStreams = vi.fn(async () => opts.streams ?? []);
     const resolve = createEpisodeResolver({
       catalog: { meta },
+      animeSeasons: async () =>
+        (opts.seasons ?? []).map((id) => ({
+          id,
+          name: id,
+          year: null,
+          poster: null,
+        })),
       aio: { rawStreams },
       log: (m) => logs.push(m),
     });
@@ -287,6 +304,33 @@ describe("createEpisodeResolver", () => {
     expect(t.meta).not.toHaveBeenCalled();
     expect(await t.resolve(current, "tt0000001:9:9")).toEqual(notFound);
     expect(t.rawStreams).not.toHaveBeenCalled();
+  });
+
+  it("takes episodes of an anime's other seasons, under that season's name", async () => {
+    const anime: VideoMeta = {
+      ...current,
+      type: "anime",
+      id: "kitsu:1:3",
+      title: "Example Anime",
+    };
+    const t = setup({
+      streams: [rawStream(1, "aio|1080p|grp")],
+      seasons: ["kitsu:1", "kitsu:2"],
+    });
+    expect(await t.resolve(anime, "kitsu:2:3")).toMatchObject({
+      kind: "found",
+      name: "Example Anime 2 · S01E03",
+      meta: {
+        id: "kitsu:2:3",
+        title: "Example Anime 2",
+        poster: "https://images.example/2.jpg",
+        imdbId: "tt0000009",
+      },
+    });
+    expect(await t.resolve(anime, "kitsu:3:1")).toEqual({
+      kind: "failed",
+      reason: "not_found",
+    });
   });
 
   it("says when it hasn't aired, has no stream or can't be looked up", async () => {
