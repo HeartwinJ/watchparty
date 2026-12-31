@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   IconArrowsMaximize,
   IconArrowsMinimize,
@@ -16,6 +16,7 @@ import {
   IconCheck,
   IconHeadphones,
   IconMessage,
+  IconStack2,
 } from "@tabler/icons-react";
 import { formatTimestamp } from "../../../utils/utils";
 import type { Room } from "../hooks/useRoom";
@@ -25,6 +26,10 @@ import { episodeSegmentsFor } from "../logic/episodeSegments";
 import { PlayerMenu } from "./PlayerMenu";
 import { SubtitlesMenu } from "./SubtitlesMenu";
 import { AudioMenu, hasAudioMenu } from "./AudioMenu";
+import { EpisodeList } from "../episodes/EpisodeList";
+import { listedEpisode } from "../episodes/logic";
+import { useEpisodePlay } from "../episodes/useEpisodePlay";
+import { baseContentId } from "../picker/pickerLogic";
 import { SyncIndicator } from "./SyncIndicator";
 import type { PlaybackState } from "./usePlaybackState";
 import type { SubtitleStyle } from "./useSubtitleStyle";
@@ -35,7 +40,7 @@ import styles from "./Player.module.css";
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
-export type MenuName = "subtitles" | "audio" | "speed";
+export type MenuName = "subtitles" | "audio" | "speed" | "episodes";
 
 /** The overlay control bar: seek bar, then play/±10 s/volume/time … sync/chat/CC/audio/speed/loop/PiP/fullscreen. */
 export function ControlBar(props: {
@@ -62,6 +67,24 @@ export function ControlBar(props: {
   const ccRef = useRef<HTMLButtonElement>(null);
   const speedRef = useRef<HTMLButtonElement>(null);
   const audioRef = useRef<HTMLButtonElement>(null);
+  const episodesRef = useRef<HTMLButtonElement>(null);
+  // An episode from the source picker is playing: its show's episodes can be listed
+  const episode = listedEpisode(state);
+  const closeMenu = useCallback(() => setMenu(null), [setMenu]);
+  const episodePlay = useEpisodePlay(room, {
+    open: menu === "episodes",
+    onPlayed: () => {
+      if (menu === "episodes") {
+        closeMenu();
+      }
+    },
+  });
+  useEffect(() => {
+    if (menu === "episodes" && !episode) {
+      // The room moved on to something without episodes
+      closeMenu();
+    }
+  }, [menu, episode, closeMenu]);
   const seekable = player.hasDuration() && !player.isWebRTCShare();
   const pauseDisabled = player.isPauseDisabled();
   const youtube = player.usingYoutube();
@@ -230,6 +253,20 @@ export function ControlBar(props: {
             )}
           </button>
         )}
+        {episode && (
+          <button
+            ref={episodesRef}
+            className={styles.btn}
+            aria-label="Episodes"
+            title="Episodes"
+            aria-haspopup="dialog"
+            aria-expanded={menu === "episodes"}
+            aria-controls="wp-menu-episodes"
+            onClick={() => toggleMenu("episodes")}
+          >
+            <IconStack2 size={22} />
+          </button>
+        )}
         <button
           ref={ccRef}
           className={styles.btn}
@@ -328,6 +365,26 @@ export function ControlBar(props: {
         </button>
       </div>
 
+      <PlayerMenu
+        open={menu === "episodes" && Boolean(episode)}
+        onClose={closeMenu}
+        target={props.container}
+        sheet={sheet}
+        label="Episodes"
+        id="wp-menu-episodes"
+        size="drawer"
+        trigger={episodesRef}
+      >
+        {episode && (
+          <EpisodeList
+            key={baseContentId(episode.id)}
+            room={room}
+            current={episode}
+            play={episodePlay}
+            onClose={closeMenu}
+          />
+        )}
+      </PlayerMenu>
       <PlayerMenu
         open={menu === "subtitles"}
         onClose={() => setMenu(null)}

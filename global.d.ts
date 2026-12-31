@@ -487,6 +487,31 @@ type NextEpisodeState =
   /** It couldn't be found or has no playable stream (`next` is set when the episode itself is known) */
   | { state: "failed"; next: NextEpisodeInfo | null };
 
+/** CMD:episodePlay: play an episode of the current show for everyone, or add it to the queue (server/room/episodes.ts) */
+interface EpisodePlayCommand {
+  /** The catalog's episode id, "tt0903747:1:2" or "kitsu:11:5" */
+  id: string;
+  mode: "play" | "queue";
+}
+
+/** REC:episodePlay: how that went, only to who asked. Never a URL. */
+type EpisodePlayResult = EpisodePlayCommand &
+  (
+    | { status: "done" }
+    | {
+        status: "failed";
+        /** `changed`: the room's video changed (or someone chose another episode) during the lookup */
+        reason:
+          | "not_found"
+          | "not_aired"
+          | "no_stream"
+          | "unavailable"
+          | "busy"
+          | "queue_full"
+          | "changed";
+      }
+  );
+
 /** Someone in the room's voice call (REC:callState). Call membership is separate from the roster. */
 interface CallMember {
   clientId: string;

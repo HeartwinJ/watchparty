@@ -79,6 +79,8 @@ export interface RoomState {
   readyCheck: ReadyCheckState | null;
   /** The latest REC:nextEpisode, with a receive timestamp (see nextEpisode/) */
   nextEpisode: NextEpisodeState & { at: number };
+  /** The latest REC:episodePlay (how our own pick in the episode list went), with a receive timestamp */
+  episodePlay: (EpisodePlayResult & { at: number }) | null;
   /** Pick together (pick/): the latest REC:pick */
   pick: PickState;
   /** Our own Pick together cards (REC:pickDeck), for session `id`; `done` = no more will come */
@@ -252,6 +254,7 @@ export function createInitialRoomState(): RoomState {
     playbackIssue: undefined,
     readyCheck: null,
     nextEpisode: { state: "none", at: 0 },
+    episodePlay: null,
     pick: { status: "none" },
     pickDeck: { id: null, cards: [], done: false },
     pickOpen: false,

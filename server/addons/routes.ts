@@ -13,7 +13,9 @@ import { createDiscover } from "./discover.ts";
 import { AddonError, createRedactor, type FetchFn } from "./http.ts";
 import { isContentId, isContentType, parseContentId } from "./ids.ts";
 import {
+  createEpisodeResolver,
   createNextEpisodeResolver,
+  type EpisodeResolver,
   type NextEpisodeResolver,
 } from "./nextEpisode.ts";
 import { rankStreams } from "./streamParser.ts";
@@ -118,6 +120,10 @@ export function createAddonServices(opts: AddonServiceOptions) {
   const nextEpisode: NextEpisodeResolver | null = aio
     ? createNextEpisodeResolver({ catalog, aio, log })
     : null;
+  /** The room's episode list: a stream for any episode of the current show (null without AIOStreams) */
+  const episode: EpisodeResolver | null = aio
+    ? createEpisodeResolver({ catalog, aio, log })
+    : null;
   return {
     configured,
     log,
@@ -126,6 +132,7 @@ export function createAddonServices(opts: AddonServiceOptions) {
     subtitles,
     aio,
     nextEpisode,
+    episode,
     aioOrigin,
     isAioStream,
   };

@@ -22,7 +22,10 @@ import {
   normalizeRoomSettings,
 } from "./roomSettings.ts";
 import { ReadyCheck } from "./readyCheck.ts";
-import type { NextEpisodeResolver } from "./addons/nextEpisode.ts";
+import type {
+  EpisodeResolver,
+  NextEpisodeResolver,
+} from "./addons/nextEpisode.ts";
 import { IntroSkipTracker, introSkipStart } from "./introSkip.ts";
 import {
   SponsorSkipTracker,
@@ -89,6 +92,10 @@ import {
   readyCheckContext,
   registerReadyCheckHandlers,
 } from "./room/readyCheck.ts";
+import {
+  EPISODE_PLAY_LIMIT,
+  registerEpisodeHandlers,
+} from "./room/episodes.ts";
 import { createPickController, registerPickHandlers } from "./room/pick.ts";
 import { callSocketGone, registerCallHandlers } from "./room/call.ts";
 import {
@@ -270,6 +277,14 @@ export class Room {
   public quiet = false;
   /** Next-episode lookups (set by app.ts when AIOStreams is configured) */
   public static nextEpisodeResolver: NextEpisodeResolver | null = null;
+  /** The episode list's stream lookups (set by app.ts when AIOStreams is configured) */
+  public static episodeResolver: EpisodeResolver | null = null;
+  public episodePlayLimiter = createWindowLimiter(
+    EPISODE_PLAY_LIMIT.max,
+    EPISODE_PLAY_LIMIT.windowMs,
+  );
+  /** Counts the episode list's plays: only the latest one still being looked up starts */
+  public episodePlays = 0;
   /**
    * Whether a URL is an AIOStreams stream (handed out by AIOStreams recently; see addons/routes.ts). Set by
    * app.ts; without it (tests, no AIOStreams) nothing is.
@@ -492,6 +507,7 @@ export class Room {
       registerScreenShareHandlers(this, handlers);
       registerRoomControlHandlers(this, handlers);
       registerNextEpisodeHandlers(this, handlers);
+      registerEpisodeHandlers(this, handlers);
       registerReadyCheckHandlers(this, handlers);
       registerPickHandlers(this, handlers);
       registerCallHandlers(this, handlers);
