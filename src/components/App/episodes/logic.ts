@@ -1,6 +1,6 @@
-import type { Episode, Meta } from "../../../api/addons";
+import type { AnimeSeason, Episode, Meta } from "../../../api/addons";
 import { episodeState, orderedEpisodes } from "../../Home/titleDetail";
-import { episodeCode, isFuture } from "../picker/pickerLogic";
+import { baseContentId, episodeCode, isFuture } from "../picker/pickerLogic";
 import type { RoomState } from "../roomState";
 
 /** The episode list's logic (pure) */
@@ -53,14 +53,61 @@ export function rowStatuses(
   );
 }
 
-/** The metadata the source picker needs to open on `ep`'s streams */
-export const metaForEpisode = (current: VideoMeta, ep: Episode): VideoMeta => ({
+/** What to call each season of an anime: its name without what they all start with ("Season 2", "The Final Season") */
+export function seasonLabels(seasons: readonly AnimeSeason[]): string[] {
+  const words = seasons.map((s) => s.name.split(/\s+/));
+  // "Attack on Titan: The Final Season" and "Attack on Titan Season 2" share all of "Attack on Titan"
+  const bare = (w: string | undefined) => w?.replace(/[:,\-–—]+$/, "");
+  let shared = 0;
+  while (
+    words.length > 1 &&
+    bare(words[0][shared]) !== undefined &&
+    words.every((w) => bare(w[shared]) === bare(words[0][shared]))
+  ) {
+    shared++;
+  }
+  const labels = words.map((w, i) => {
+    const rest = w
+      .slice(shared)
+      .join(" ")
+      .replace(/^[\s:,\-–—]+/, "");
+    if (/^\d{1,2}$/.test(rest)) {
+      return `Season ${rest}`;
+    }
+    return rest || (i === 0 ? "Season 1" : seasons[i].name);
+  });
+  return labels.map((label, i) =>
+    labels.indexOf(label) !== labels.lastIndexOf(label) && seasons[i].year
+      ? `${label} (${seasons[i].year})`
+      : label,
+  );
+}
+
+/** The metadata the source picker needs to open on `ep`'s streams (`ep` may be from another season of an anime) */
+export const metaForEpisode = (
+  current: VideoMeta,
+  ep: Episode,
+  seasons: readonly AnimeSeason[] = [],
+): VideoMeta => ({
   ...current,
+  ...otherSeason(current, ep, seasons),
   id: ep.id,
   season: ep.season,
   episode: ep.episode,
   episodeTitle: ep.title,
 });
+
+function otherSeason(
+  current: VideoMeta,
+  ep: Episode,
+  seasons: readonly AnimeSeason[],
+): Partial<VideoMeta> {
+  const showId = baseContentId(ep.id);
+  const season = seasons.find((s) => s.id === showId);
+  return season && showId !== baseContentId(current.id)
+    ? { title: season.name, poster: season.poster, imdbId: null }
+    : {};
+}
 
 /** Why an episode didn't start; null when there's nothing to say (someone else changed the video meanwhile) */
 export function failureText(

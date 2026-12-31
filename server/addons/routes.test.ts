@@ -274,6 +274,7 @@ describe("addon routes: guards", () => {
       "/addon/streams/movie/tt0111161",
       "/addon/subtitles/movie/tt0111161",
       "/addon/next/series/tt0903747:1:1",
+      "/addon/seasons/anime/kitsu:11",
     ]) {
       expect((await get(path, false)).status).toBe(401);
     }
@@ -730,5 +731,49 @@ describe("unexpected failures", () => {
     const { get } = await start({ subtitleLangs: "" });
     const r = await get("/addon/subtitles/movie/tt0111161");
     expect(r.body[0].lang).toBe("en");
+  });
+});
+
+describe("addon routes: anime seasons", () => {
+  const show = (id: string, name: string, startDate: string) => ({
+    type: "anime",
+    id,
+    attributes: { canonicalTitle: name, subtype: "TV", startDate },
+  });
+  it("lists them, and has none for other shows", async () => {
+    const { get, fetchFn } = await start({
+      handler: (url) => {
+        const from = url.includes("/anime/11/") ? "12" : "11";
+        return json({
+          data: [
+            {
+              attributes: { role: from === "12" ? "sequel" : "prequel" },
+              relationships: {
+                destination: { data: { type: "anime", id: from } },
+              },
+            },
+          ],
+          included: [
+            from === "12"
+              ? show("12", "Naruto 2", "2007-01-01")
+              : show("11", "Naruto", "2002-10-03"),
+          ],
+        });
+      },
+    });
+    expect((await get("/addon/seasons/series/tt0903747")).body).toEqual([]);
+    expect(fetchFn).not.toHaveBeenCalled();
+    const r = await get("/addon/seasons/anime/kitsu:11:5");
+    expect(r.body.map((s: { id: string }) => s.id)).toEqual([
+      "kitsu:11",
+      "kitsu:12",
+    ]);
+  });
+
+  it("answers 502 when Kitsu is down", async () => {
+    const { get } = await start({ handler: () => json({}, 500) });
+    const r = await get("/addon/seasons/anime/kitsu:11");
+    expect(r.status).toBe(502);
+    expect(r.body).toEqual({ error: "upstream_error" });
   });
 });

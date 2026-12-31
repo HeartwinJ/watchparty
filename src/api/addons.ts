@@ -55,6 +55,15 @@ export type Meta = {
   seasons: { season: number; episodes: Episode[] }[];
 };
 
+/** One season of an anime: a show of its own at Kitsu */
+export type AnimeSeason = {
+  /** "kitsu:7442" */
+  id: string;
+  name: string;
+  year: number | null;
+  poster: string | null;
+};
+
 export type Tier = "direct" | "convert-light" | "convert-heavy" | "unlikely";
 export const TIERS: readonly Tier[] = [
   "direct",
@@ -329,6 +338,16 @@ export async function getMeta(
   signal?: AbortSignal,
 ): Promise<Meta> {
   return toMeta(await getJson(`/addon/meta/${type}/${enc(id)}`, signal));
+}
+
+/** Every season of the anime `id` is one of, oldest first; empty when there's only the one */
+export async function getAnimeSeasons(
+  id: string,
+  signal?: AbortSignal,
+): Promise<AnimeSeason[]> {
+  return arr<AnimeSeason>(
+    await getJson(`/addon/seasons/anime/${enc(id)}`, signal),
+  );
 }
 
 export async function getStreams(

@@ -24,7 +24,14 @@ import { useSubtitleStyle } from "../player/useSubtitleStyle";
 import { useTextTracks } from "../player/useTextTracks";
 import * as toasts from "../ui/toast";
 import { useRoomUi } from "../ui/RoomUi";
-import { failureText, listedEpisode, rowStatuses, seasonOf } from "./logic";
+import {
+  failureText,
+  listedEpisode,
+  metaForEpisode,
+  rowStatuses,
+  seasonLabels,
+  seasonOf,
+} from "./logic";
 
 const ep = (season: number, episode: number, over: Partial<Episode> = {}) => ({
   id: `tt1:${season}:${episode}`,
@@ -174,6 +181,138 @@ describe("episode list logic", () => {
     expect(failureText("not_aired", e)).toBe("S01E04 hasn't aired yet.");
     expect(failureText("no_stream", e)).toContain("S01E04");
     expect(failureText("unavailable", e)).toBe("Couldn't look up S01E04.");
+  });
+});
+
+const season = (id: number, name: string, year: number | null = null) => ({
+  id: `kitsu:${id}`,
+  name,
+  year,
+  poster: `https://images.example/${id}.jpg`,
+});
+
+describe("anime seasons logic", () => {
+  it("labels seasons by what sets them apart", () => {
+    const labels = (...names: string[]) =>
+      seasonLabels(names.map((n, i) => season(i, n, 2010 + i)));
+    expect(
+      labels(
+        "Attack on Titan",
+        "Attack on Titan Season 2",
+        "Attack on Titan: The Final Season",
+      ),
+    ).toEqual(["Season 1", "Season 2", "The Final Season"]);
+    expect(labels("My Hero", "My Hero 2", "My Hero: More")).toEqual([
+      "Season 1",
+      "Season 2",
+      "More",
+    ]);
+    // Nothing in common, and names that can't be told apart
+    expect(labels("Bakemonogatari", "Nisemonogatari")).toEqual([
+      "Bakemonogatari",
+      "Nisemonogatari",
+    ]);
+    expect(labels("Show", "Show OVA", "Show OVA")).toEqual([
+      "Season 1",
+      "OVA (2011)",
+      "OVA (2012)",
+    ]);
+    expect(labels("Show OVA", "Show")).toEqual(["OVA", "Show"]);
+    expect(seasonLabels([])).toEqual([]);
+  });
+
+  it("opens the picker with the other season's name and poster", () => {
+    const anime = { ...current, id: "kitsu:1:3", title: "Anime" };
+    const shows = [season(1, "Anime"), season(2, "Anime 2")];
+    const e = (id: string) => ep(1, 1, { id });
+    expect(metaForEpisode(anime, e("kitsu:2:1"), shows)).toMatchObject({
+      id: "kitsu:2:1",
+      title: "Anime 2",
+      poster: "https://images.example/2.jpg",
+      imdbId: null,
+    });
+    expect(metaForEpisode(anime, e("kitsu:1:1"), shows)).toMatchObject({
+      title: "Anime",
+      imdbId: "tt1",
+    });
+  });
+});
+
+describe("EpisodeList: an anime's other seasons", () => {
+  const anime: VideoMeta = {
+    ...current,
+    type: "anime",
+    id: "kitsu:1:2",
+    episode: 2,
+    title: "Anime",
+  };
+  const metaOf = (id: string, name: string) =>
+    ({
+      id,
+      type: "series",
+      name,
+      seasons: [
+        {
+          season: 1,
+          episodes: [1, 2].map((n) =>
+            ep(1, n, { id: `${id}:${n}`, title: `${name} ep ${n}` }),
+          ),
+        },
+      ],
+    }) as unknown as Meta;
+  const names: Record<string, string> = {
+    "kitsu:1": "Anime",
+    "kitsu:2": "Anime 2",
+    "kitsu:9": "Other",
+  };
+  let getSeasons: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    getMeta.mockImplementation(async (_type: unknown, id: unknown) =>
+      metaOf(id as string, names[id as string]),
+    );
+    getSeasons = vi
+      .spyOn(addons, "getAnimeSeasons")
+      .mockImplementation(async (id) =>
+        id === "kitsu:9" ? [] : [season(1, "Anime"), season(2, "Anime 2")],
+      );
+  });
+
+  it("switches between them and plays from another one, naming it", async () => {
+    const r = setup({ state: { videoMeta: anime, participants: people(2) } });
+    fireEvent.click(btn("Episodes"));
+    await screen.findByText("2. Anime ep 2");
+    const first = await screen.findByRole("button", { name: "Season 1" });
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(btn("Season 2"));
+    await screen.findByText("2. Anime 2 ep 2");
+    // Same number as the one playing, but it isn't
+    expect(document.querySelector('[data-status="playing"]')).toBeNull();
+    expect(screen.getByText(/Now playing Anime S01E02/)).toBeTruthy();
+    fireEvent.click(btn(/^Play S01E02/));
+    expect(screen.getByText(/Play Anime 2 S01E02 for everyone/)).toBeTruthy();
+    fireEvent.click(btn("Play"));
+    expect(r.socket.emits("CMD:episodePlay")).toEqual([
+      [{ id: "kitsu:2:2", mode: "play" }],
+    ]);
+  });
+
+  it("follows the room to another show", async () => {
+    const r = setup({ state: { videoMeta: anime } });
+    fireEvent.click(btn("Episodes"));
+    fireEvent.click(await screen.findByRole("button", { name: "Season 2" }));
+    await screen.findByText("1. Anime 2 ep 1");
+    r.setState({ videoMeta: { ...anime, id: "kitsu:9:1", title: "Other" } });
+    await screen.findByText("1. Other ep 1");
+    expect(screen.queryByRole("button", { name: "Season 2" })).toBeNull();
+  });
+
+  it("still lists the current season when the others can't be looked up", async () => {
+    getSeasons.mockRejectedValue(new Error("down"));
+    setup({ state: { videoMeta: anime } });
+    fireEvent.click(btn("Episodes"));
+    await screen.findByText("1. Anime ep 1");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Season 1" })).toBeNull();
   });
 });
 

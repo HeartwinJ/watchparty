@@ -7,7 +7,13 @@ import {
   IconPlaylistAdd,
   IconX,
 } from "@tabler/icons-react";
-import { getMeta, type Episode, type Meta } from "../../../api/addons";
+import {
+  getAnimeSeasons,
+  getMeta,
+  type AnimeSeason,
+  type Episode,
+  type Meta,
+} from "../../../api/addons";
 import { fetchSeriesProgress } from "../../../utils/history";
 import { useAuth } from "../../AuthGate/AuthGate";
 import { progressFor } from "../../Home/titleDetail";
@@ -20,7 +26,13 @@ import {
 import { Img } from "../picker/RootViews";
 import { useLoad } from "../picker/useLoad";
 import { useRoomUi } from "../ui/RoomUi";
-import { metaForEpisode, rowStatuses, seasonOf, type RowStatus } from "./logic";
+import {
+  metaForEpisode,
+  rowStatuses,
+  seasonLabels,
+  seasonOf,
+  type RowStatus,
+} from "./logic";
 import type { EpisodePlay } from "./useEpisodePlay";
 import styles from "./Episodes.module.css";
 
@@ -42,7 +54,18 @@ export function EpisodeList({
   onClose: () => void;
 }) {
   const ui = useRoomUi();
-  const showId = baseContentId(current.id);
+  const playingId = baseContentId(current.id);
+  // Kitsu lists each season of an anime as its own show; the list can switch between them
+  const { data: shows = NO_SHOWS } = useLoad<AnimeSeason[]>(
+    playingId.startsWith("kitsu:") ? `seasons:${playingId}` : null,
+    (signal) => getAnimeSeasons(playingId, signal),
+  );
+  const labels = useMemo(() => seasonLabels(shows), [shows]);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Back to what's playing when the room moves on to another show
+  const showId = shows.some((s) => s.id === picked) ? picked! : playingId;
+  const other =
+    showId === playingId ? undefined : shows.find((s) => s.id === showId);
   const {
     data: meta,
     error,
@@ -91,9 +114,19 @@ export function EpisodeList({
     }
     ui.openPickerAt({
       kind: "streams",
-      videoMeta: metaForEpisode(current, ep),
+      videoMeta: metaForEpisode(current, ep, shows),
     });
   };
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A long franchise's seasons don't all fit: start at the one that's playing
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (tabs && tab) {
+      tabs.scrollLeft =
+        tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2;
+    }
+  }, [shows]);
   const episodes = meta?.seasons.find((s) => s.season === season)?.episodes;
 
   return (
@@ -101,9 +134,10 @@ export function EpisodeList({
     <div className={styles.root} data-no-shortcuts>
       <header className={styles.head}>
         <div className={styles.headText}>
-          <h3>{meta?.name ?? current.title}</h3>
+          <h3>{meta?.name ?? other?.name ?? current.title}</h3>
           <span>
-            Now playing {episodeCode(current.season, current.episode)}
+            Now playing {other ? `${current.title} ` : ""}
+            {episodeCode(current.season, current.episode)}
           </span>
         </div>
         <button
@@ -115,6 +149,31 @@ export function EpisodeList({
           <IconX size={18} />
         </button>
       </header>
+      {shows.length > 1 && (
+        <div
+          className={styles.seasons}
+          role="group"
+          aria-label="Seasons of this anime"
+          ref={tabsRef}
+        >
+          {shows.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              className={styles.season}
+              aria-pressed={s.id === showId}
+              title={s.name}
+              onClick={() => {
+                setPicked(s.id);
+                setChosen(null);
+                setConfirming(null);
+              }}
+            >
+              {labels[i]}
+            </button>
+          ))}
+        </div>
+      )}
       {meta && meta.seasons.length > 1 && (
         <div className={styles.seasons} role="group" aria-label="Season">
           {meta.seasons.map((s) => (
@@ -166,6 +225,7 @@ export function EpisodeList({
             <EpisodeRow
               key={ep.id}
               episode={ep}
+              showName={other?.name}
               status={statuses?.get(ep.id) ?? "unwatched"}
               queued={queued.has(ep.id)}
               pending={
@@ -187,6 +247,8 @@ export function EpisodeList({
     </div>
   );
 }
+
+const NO_SHOWS: AnimeSeason[] = [];
 
 /** The account's place in this show, for the watched marks (guests have none) */
 function useProgress(showId: string): SeriesProgressItem | null {
@@ -223,6 +285,8 @@ const STATUS_LABEL: Record<RowStatus, string> = {
 
 function EpisodeRow(props: {
   episode: Episode;
+  /** Set for another season than the one playing: its episodes have the same numbers */
+  showName?: string;
   status: RowStatus;
   queued: boolean;
   pending: EpisodePlayCommand["mode"] | null;
@@ -324,7 +388,10 @@ function EpisodeRow(props: {
           role="group"
           aria-label={`Play ${code}`}
         >
-          <span>Play {code} for everyone?</span>
+          <span>
+            Play {props.showName ? `${props.showName} ` : ""}
+            {code} for everyone?
+          </span>
           <Button size="compact-sm" autoFocus onClick={props.onConfirm}>
             Play
           </Button>

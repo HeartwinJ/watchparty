@@ -3,6 +3,7 @@ import { serverPath } from "../utils/api";
 import {
   AddonApiError,
   createDebouncedSearch,
+  getAnimeSeasons,
   getMeta,
   getNextEpisode,
   getStreams,
@@ -212,6 +213,15 @@ describe("addon endpoints", () => {
     );
     const err = await getMeta("movie", "tt1").catch((e) => e);
     expect(err.code).toBe("network");
+  });
+
+  it("gets an anime's seasons", async () => {
+    const fetchMock = vi.fn(async (_url: string) => json([{ id: "kitsu:7" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await getAnimeSeasons("kitsu:7")).toEqual([{ id: "kitsu:7" }]);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "/addon/seasons/anime/kitsu",
+    );
   });
 
   it("searches YouTube through the server", async () => {
