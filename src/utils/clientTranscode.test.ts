@@ -926,6 +926,134 @@ describe("ClientTranscoder", () => {
     });
   });
 
+  describe("parts that will be skipped", () => {
+    const INTRO = { start: 40, end: 130 };
+    /** Playing with everything up to `head`, 23 s on, converted, and a chunk waiting to be added */
+    async function converting(head: number, skip = INTRO) {
+      mb.executeResult = "hold";
+      onSourceBuffer = (b) => {
+        b.ranges = [[0, head]];
+      };
+      const t = setup();
+      t.video.currentTime = head - 23;
+      t.transcoder.setSkips([skip]);
+      await t.transcoder.start();
+      return t;
+    }
+    const jumped = async () => {
+      await waitFor(() => created.conversions.length === 2);
+      expect(lastConversion().opts.trim).toEqual({ start: 130 });
+      await waitFor(() => sb().timestampOffset === 130);
+    };
+
+    it("moves on to the end of the intro once everything before it is there", async () => {
+      const { transcoder } = await converting(43);
+      await jumped();
+      expect(created.conversions[0].cancel).toHaveBeenCalled();
+      // Not again
+      await new Promise((r) => setTimeout(r, 30));
+      expect(created.conversions).toHaveLength(2);
+      transcoder.stop();
+    });
+
+    it("converts normally before the intro, near its end and when it runs to the end of the file", async () => {
+      for (const [head, skip] of [
+        [42, INTRO],
+        [126, INTRO],
+        [43, { start: 40, end: 600 }],
+      ] as const) {
+        created.conversions.length = 0;
+        mediaSources.length = 0;
+        const { transcoder } = await converting(head, skip);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(created.conversions).toHaveLength(1);
+        transcoder.stop();
+      }
+    });
+
+    it("jumping to the prepared part keeps its conversion, also while it's just starting", async () => {
+      const { transcoder, video } = await converting(43);
+      await jumped();
+      sb().ranges = [
+        [0, 43],
+        [130, 150],
+      ];
+      video.currentTime = 130;
+      video.dispatchEvent(new Event("seeking"));
+      video.dispatchEvent(new Event("waiting"));
+      await new Promise((r) => setTimeout(r, 250));
+      expect(created.conversions).toHaveLength(2);
+      transcoder.stop();
+    });
+
+    it("goes back for the intro when it isn't skipped after all", async () => {
+      const { transcoder, video } = await converting(43);
+      await jumped();
+      video.currentTime = 30;
+      transcoder.setSkips([INTRO]);
+      expect(created.conversions).toHaveLength(2);
+      transcoder.setSkips([]);
+      await waitFor(() => created.conversions.length === 3);
+      expect(lastConversion().opts.trim).toEqual({ start: 30 });
+      transcoder.stop();
+    });
+
+    it("Undo converts the intro right away, before the buffer runs out", async () => {
+      const { transcoder, video } = await converting(43);
+      await jumped();
+      sb().ranges = [
+        [0, 43],
+        [130, 150],
+      ];
+      video.currentTime = 132;
+      transcoder.setSkips([]);
+      video.currentTime = 40;
+      video.dispatchEvent(new Event("seeking"));
+      await waitFor(() => created.conversions.length === 3);
+      expect(lastConversion().opts.trim).toEqual({ start: 40 });
+      // Skipping it again while that's still busy with the intro continues from the prepared part
+      video.currentTime = 131;
+      video.dispatchEvent(new Event("seeking"));
+      await waitFor(() => created.conversions.length === 4);
+      expect(lastConversion().opts.trim).toEqual({ start: 131 });
+      transcoder.stop();
+    });
+
+    it("converts the intro when playback runs into it and no skip comes", async () => {
+      const { transcoder, video } = await converting(43);
+      await jumped();
+      video.currentTime = 43;
+      video.dispatchEvent(new Event("waiting"));
+      await waitFor(() => created.conversions.length === 3);
+      expect(lastConversion().opts.trim).toEqual({ start: 43 });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(created.conversions).toHaveLength(3);
+      transcoder.stop();
+    });
+  });
+
+  it("a conversion cancelled by a newer one doesn't stop the newer one", async () => {
+    mb.executeResult = "hold";
+    const { transcoder, onError } = setup();
+    await transcoder.start();
+    // The first restart fails because the second one cancels it while it's being set up
+    const inner = transcoder as unknown as {
+      beginInner: () => Promise<void>;
+      restartAt: (t: number) => void;
+    };
+    const real = inner.beginInner;
+    let fail: (e: Error) => void = () => {};
+    inner.beginInner = () => new Promise<void>((_, reject) => (fail = reject));
+    inner.restartAt(310);
+    inner.beginInner = real;
+    inner.restartAt(320);
+    fail(new Error("Output has been canceled."));
+    await waitFor(() => lastConversion().opts.trim?.start === 320);
+    await waitFor(() => sb().timestampOffset === 320);
+    expect(onError).not.toHaveBeenCalled();
+    transcoder.stop();
+  });
+
   it("keeps going when endOfStream throws (local file source)", async () => {
     mb.chunks = [new Uint8Array([1])];
     const { transcoder } = setup({ source: new File(["x"], "movie.mkv") });

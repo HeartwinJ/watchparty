@@ -23,6 +23,7 @@ import { getMediaDisplayName } from "../logic/media";
 import { useStore } from "./useStore";
 import { useSponsorBlock } from "./useSponsorBlock";
 import { useEpisodeSegments } from "./useEpisodeSegments";
+import { useIntroPreload } from "./useIntroPreload";
 import { getJoinSeekTarget } from "../logic/sync";
 import { useRoomSocket, type RoomSocketHandlers } from "./useRoomSocket";
 import { usePlayer } from "./usePlayer";
@@ -151,6 +152,7 @@ export function useRoom(roomId: string) {
   const pick = usePickTogether({ store, cmd, clientId });
   useSponsorBlock({ state, store, cmd, player });
   useEpisodeSegments({ state, store, cmd, player });
+  useIntroPreload({ state, store, player, setSkips: convertApi.setSkips });
 
   const actions = useMemo(() => {
     const updateName = (name: string) => {

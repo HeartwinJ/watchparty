@@ -13,6 +13,7 @@ class FakeTranscoder {
   opts: any;
   start = vi.fn(async () => {});
   stop = vi.fn();
+  setSkips = vi.fn();
   selectAudioTrack = vi.fn(async (_id: number) => {});
   constructor(opts: any) {
     this.opts = opts;
