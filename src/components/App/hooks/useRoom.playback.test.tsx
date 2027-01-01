@@ -290,6 +290,18 @@ describe("looking into a link first", () => {
     expect(r.video.el.paused).toBe(true);
   });
 
+  it("the late answer for an old video doesn't bring back the sound of a muted later one", async () => {
+    const finish = slowProbe();
+    const r = await openRoom({ others: [] });
+    await r.receive("REC:host", host({ video: MOVIE }));
+    await r.receive("REC:host", host({ video: NEXT }));
+    await act(async () => r.video.ready());
+    await r.does((room) => room.player.localSetMute(true));
+    await finish();
+    expect(r.video.el.src).toBe(NEXT);
+    expect(r.video.el.muted).toBe(true);
+  });
+
   it("switching to YouTube meanwhile ends the look", async () => {
     const finish = slowProbe();
     const r = await openRoom();
