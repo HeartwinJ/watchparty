@@ -428,7 +428,10 @@ describe("safeFetch: bodies without a Content-Length", () => {
   it("stops reading past the limit", async () => {
     const body = stubBody(200);
     const resp = await get(10 * CHUNK);
-    await expect(resp.arrayBuffer()).rejects.toThrow("Response too large");
+    // Only the length: a failing test would print the whole buffer, which takes gigabytes
+    await expect(
+      resp.arrayBuffer().then((buffer) => buffer.byteLength),
+    ).rejects.toThrow("Response too large");
     expect(body.sent).toBeLessThan(20);
   });
 
