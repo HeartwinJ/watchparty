@@ -82,6 +82,7 @@ function setup(media = "") {
       convert: convert as any,
       session,
       showError,
+      cancelLoad: () => {},
     });
     return { state, store, share };
   });

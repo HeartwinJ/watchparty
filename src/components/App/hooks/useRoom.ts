@@ -147,6 +147,7 @@ export function useRoom(roomId: string) {
     reportIssue: cmd.reportPlaybackIssue,
     onConvertStart: notifyConvertStart,
   });
+  const cancelLoad = useCallback(() => void loadRef.current++, []);
   const share = useShare({
     store,
     cmd,
@@ -155,6 +156,7 @@ export function useRoom(roomId: string) {
     convert: convertApi,
     session: shareSession,
     showError,
+    cancelLoad,
   });
   const chat = useChat({ store, chatRef });
   const playlist = usePlaylist({ store, cmd });

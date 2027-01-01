@@ -59,8 +59,11 @@ export function useShare(opts: {
   convert: ConvertApi;
   session: ShareSession;
   showError: (message: string) => void;
+  /** The <video> is ours now: a room video that's still loading into it must not touch it anymore */
+  cancelLoad: () => void;
 }) {
-  const { store, cmd, clientId, player, convert, session, showError } = opts;
+  const { store, cmd, clientId, player, convert, session } = opts;
+  const { showError, cancelLoad } = opts;
 
   return useMemo(() => {
     const setLocalStream = (
@@ -176,8 +179,11 @@ export function useShare(opts: {
       }
       convert.stopConvert();
       stopStream();
+      cancelLoad();
       player.current().clearState();
       const video = player.html().getVideoEl();
+      // Else a video that hadn't loaded yet leaves its start position to ours
+      video.currentTime = 0;
       if (options.convert) {
         const transcoder = convert.createTranscoder(
           source,
@@ -407,7 +413,7 @@ export function useShare(opts: {
       setupRTCConnections,
       handleSignal,
     };
-  }, [store, cmd, clientId, player, convert, session, showError]);
+  }, [store, cmd, clientId, player, convert, session, showError, cancelLoad]);
 }
 
 export type ShareApi = ReturnType<typeof useShare>;

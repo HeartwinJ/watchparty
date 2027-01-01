@@ -2,9 +2,14 @@
 // HLS, DASH, YouTube), following play/pause/seek/speed, staying in sync, skipped intros and the end of a video.
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoplay } from "../../../test/browserFakes";
+import { autoplay, FakeStream, FakeTrack } from "../../../test/browserFakes";
 import { sockets } from "../../../test/fakeSocket";
-import { hostState, MOVIE, openRoom } from "../../../test/roomHarness";
+import {
+  hostState,
+  MOVIE,
+  openRoom,
+  type OpenRoom,
+} from "../../../test/roomHarness";
 
 // Probing reads the media with mediabunny; tests decide what it finds (default: unreadable, so it plays directly)
 const unreadable = async (_url: string): Promise<unknown> => {
@@ -67,6 +72,22 @@ afterEach(() => {
 
 const host = (patch: Partial<HostState>) => hostState(patch);
 
+/** The next file dialog: `picked()` chooses a file, which our <video> plays and captures */
+function pickFile(r: OpenRoom) {
+  const stream = new FakeStream([new FakeTrack("video")]);
+  (r.video.el as any).captureStream = () => stream;
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+  const create = vi.spyOn(document, "createElement");
+  const picked = () => {
+    const at = create.mock.calls.findIndex(([tag]) => tag === "input");
+    const input = create.mock.results[at].value as HTMLInputElement;
+    const files = [new File(["x"], "a.mp4")];
+    Object.defineProperty(input, "files", { value: files });
+    input.dispatchEvent(new Event("change"));
+  };
+  return { stream, picked };
+}
+
 describe("loading the room's video", () => {
   it("shows loading, then starts where the room is", async () => {
     const r = await openRoom();
@@ -114,6 +135,14 @@ describe("loading the room's video", () => {
     await r.receive("REC:playbackRate", 2);
     await act(async () => r.video.ready());
     expect(r.video.el.playbackRate).toBe(2);
+  });
+
+  it("joining while someone holds Space, who lets go before it has loaded: the normal speed", async () => {
+    const r = await openRoom();
+    await r.receive("REC:host", host({ video: MOVIE, playbackRate: 2 }));
+    await r.receive("REC:playbackRate", 1);
+    await act(async () => r.video.ready());
+    expect(r.video.el.playbackRate).toBe(1);
   });
 
   it("joins once: buffering later doesn't jump back to where the video started", async () => {
@@ -300,6 +329,81 @@ describe("looking into a link first", () => {
     await finish();
     expect(r.video.el.src).toBe(NEXT);
     expect(r.video.el.muted).toBe(true);
+  });
+
+  it("Stop video meanwhile: nothing plays, also once the answer comes, and the next video is normal", async () => {
+    const finish = slowProbe();
+    const r = await openRoom({ others: [] });
+    await r.receive("REC:host", host({ video: MOVIE, videoTS: 90 }));
+    // Someone holds Space while it loads (2x for everyone), and someone stops the video
+    await r.receive("REC:playbackRate", 2);
+    await r.receive("REC:host", host({ video: "" }));
+    await finish();
+    expect(r.video.el.src).toBe("");
+    expect(r.video.el.paused).toBe(true);
+    expect(r.state()).toMatchObject({ roomMedia: "", loading: false });
+    await r.receive("REC:host", host({ video: NEXT, videoTS: 5 }));
+    await act(async () => r.video.ready());
+    expect(r.video.el.playbackRate).toBe(1);
+    expect(r.video.el.currentTime).toBeLessThan(7);
+    expect(r.video.el.paused).toBe(false);
+  });
+
+  it.each([
+    ["while it's looked into", false],
+    ["while it loads", true],
+  ])(
+    "our own file started %s plays from its start, at its own speed",
+    async (_when, answered) => {
+      const finish = slowProbe();
+      const r = await openRoom({ others: [] });
+      await r.receive(
+        "REC:host",
+        host({ video: MOVIE, videoTS: 90, playbackRate: 2 }),
+      );
+      if (answered) {
+        await finish();
+        expect(r.video.el.src).toBe(MOVIE);
+      }
+      const { picked, stream } = pickFile(r);
+      const sharing = r.does((room) => room.share.startFileShare());
+      await act(async () => picked());
+      await sharing;
+      expect(r.video.el.src).toBe("blob:file");
+      if (!answered) {
+        await finish();
+      }
+      await act(async () => r.video.ready());
+      expect(r.video.el.src).toBe("blob:file");
+      expect(r.video.el.currentTime).toBeLessThan(2);
+      expect(r.video.el.playbackRate).toBe(1);
+      await r.receive("REC:host", host({ video: `fileshare://${r.me}` }));
+      expect(r.video.el.src).toBe("blob:file");
+      expect(r.state()).toMatchObject({ isPublishing: true, loading: false });
+      // Replaced by a video for everyone: that one starts where and how the room says
+      await r.receive("REC:host", host({ video: NEXT, videoTS: 30 }));
+      expect(stream.tracks[0].readyState).toBe("ended");
+      await r.receive("REC:playbackRate", 2);
+      await act(async () => r.video.ready());
+      expect(r.video.el.src).toBe(NEXT);
+      expect(r.video.el.currentTime).toBeGreaterThanOrEqual(30);
+      expect(r.video.el.playbackRate).toBe(2);
+    },
+  );
+
+  it("someone's screen meanwhile: its picture isn't sought or sped up like the old video", async () => {
+    const r = await openRoom();
+    await r.receive(
+      "REC:host",
+      host({ video: MOVIE, videoTS: 90, playbackRate: 2 }),
+    );
+    await r.receive("REC:host", host({ video: "screenshare://bob" }));
+    r.video.el.srcObject = new MediaStream();
+    // Streams have no start position to keep
+    r.video.el.currentTime = 0;
+    await act(async () => r.video.ready(100));
+    expect(r.video.el.currentTime).toBe(0);
+    expect(r.video.el.playbackRate).toBe(1);
   });
 
   it("switching to YouTube meanwhile ends the look", async () => {
