@@ -122,3 +122,96 @@ describe("quick adds", () => {
     expect(names().at(-1)).toBe("Video a");
   });
 });
+
+describe("two people using the same item", () => {
+  const url = (n: string) => `https://example.com/${n}.mp4`;
+  const meta = {
+    source: "aiostreams",
+    type: "movie",
+    id: "tt0111161",
+    imdbId: "tt0111161",
+    season: null,
+    episode: null,
+    title: "The Movie",
+    episodeTitle: null,
+    poster: null,
+    bingeGroup: null,
+  };
+  const queue = () =>
+    guest.last<PlaylistVideo[]>("playlist")!.map((v) => v.url);
+
+  beforeEach(async () => {
+    owner.emit("CMD:playlistAdd", { url: url("a"), name: "A", meta });
+    for (const n of ["b", "c", "d"]) {
+      owner.emit("CMD:playlistAdd", url(n));
+    }
+    await app.settle();
+    guest.clear();
+  });
+
+  it("both pressing Play now plays it once and leaves the next one", async () => {
+    owner.emit("CMD:playlistPlay", { index: 0, url: url("a") });
+    guest.emit("CMD:playlistPlay", { index: 0, url: url("a") });
+    await app.settle();
+    expect(queue()).toEqual([url("b"), url("c"), url("d")]);
+    expect(guest.got("REC:host")).toHaveLength(1);
+    expect(guest.last("REC:host")).toMatchObject({
+      video: url("a"),
+      paused: false,
+    });
+    expect(guest.last("REC:videoMeta")).toMatchObject({ title: "The Movie" });
+    const lines = guest.got<ChatMessage>("REC:chat");
+    expect(lines).toMatchObject([{ cmd: "host", msg: url("a") }]);
+    expect([owner.clientId, guest.clientId]).toContain(lines[0].id);
+  });
+
+  it("both removing it leaves the next one", async () => {
+    owner.emit("CMD:playlistDelete", { index: 1, url: url("b") });
+    guest.emit("CMD:playlistDelete", { index: 1, url: url("b") });
+    await app.settle();
+    expect(queue()).toEqual([url("a"), url("c"), url("d")]);
+  });
+
+  it("a move of something that isn't there anymore is refused", async () => {
+    owner.emit("CMD:playlistDelete", { index: 0, url: url("a") });
+    await app.settle();
+    guest.emit("CMD:playlistMove", { index: 0, toIndex: 2, url: url("a") });
+    await app.settle();
+    expect(queue()).toEqual([url("b"), url("c"), url("d")]);
+    guest.emit("CMD:playlistMove", { index: 0, toIndex: 2, url: url("b") });
+    await app.settle();
+    expect(queue()).toEqual([url("c"), url("d"), url("b")]);
+  });
+
+  it("still takes what older pages send: a bare index", async () => {
+    owner.emit("CMD:playlistDelete", 0);
+    owner.emit("CMD:playlistMove", { index: 0, toIndex: 2 });
+    await app.settle();
+    expect(queue()).toEqual([url("c"), url("d"), url("b")]);
+  });
+
+  it("ignores malformed commands", async () => {
+    const a = url("a");
+    for (const bad of [
+      null,
+      0,
+      "0",
+      {},
+      { index: 0 },
+      { url: a },
+      { index: 0, url: 5 },
+      { index: "0", url: a },
+      { index: -1, url: a },
+      { index: 0.5, url: a },
+      { index: 9, url: a },
+    ]) {
+      owner.emit("CMD:playlistPlay", bad);
+    }
+    for (const bad of [{}, { url: a }, { index: 0, url: 5 }, { index: 9 }]) {
+      owner.emit("CMD:playlistDelete", bad);
+      owner.emit("CMD:playlistMove", { toIndex: 1, ...bad });
+    }
+    await app.settle();
+    expect(guest.log.filter((e) => e.event !== "REC:tsMap")).toEqual([]);
+  });
+});

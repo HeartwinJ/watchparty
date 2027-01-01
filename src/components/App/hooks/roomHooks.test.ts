@@ -48,8 +48,9 @@ describe("createRoomCommands", () => {
     cmd.playlistNext("https://x/a.mp4");
     cmd.playlistAdd("https://x/b.mp4");
     cmd.playlistAddItem({ url: "https://x/c.mp4", name: "C" });
-    cmd.playlistMove(0, 2);
-    cmd.playlistDelete(1);
+    cmd.playlistPlay(0, "https://x/b.mp4");
+    cmd.playlistMove(0, 2, "https://x/b.mp4");
+    cmd.playlistDelete(1, "https://x/c.mp4");
     cmd.setVideoMeta("https://x/a.mp4", meta);
     cmd.reportPlaybackIssue("no audio");
     cmd.setRoomSettings({ title: "Movie night" });
@@ -89,8 +90,9 @@ describe("createRoomCommands", () => {
       ["CMD:playlistNext", "https://x/a.mp4"],
       ["CMD:playlistAdd", "https://x/b.mp4"],
       ["CMD:playlistAdd", { url: "https://x/c.mp4", name: "C" }],
-      ["CMD:playlistMove", { index: 0, toIndex: 2 }],
-      ["CMD:playlistDelete", 1],
+      ["CMD:playlistPlay", { index: 0, url: "https://x/b.mp4" }],
+      ["CMD:playlistMove", { index: 0, toIndex: 2, url: "https://x/b.mp4" }],
+      ["CMD:playlistDelete", { index: 1, url: "https://x/c.mp4" }],
       ["CMD:videoMeta", { url: "https://x/a.mp4", meta }],
       ["CMD:playbackIssue", { reason: "no audio" }],
       ["CMD:roomSettings", { title: "Movie night" }],
@@ -111,8 +113,7 @@ describe("createRoomCommands", () => {
 describe("usePlaylist", () => {
   function setup(playlist: PlaylistVideo[]) {
     const cmd = {
-      setMedia: vi.fn(),
-      setVideoMeta: vi.fn(),
+      playlistPlay: vi.fn(),
       playlistDelete: vi.fn(),
       playlistAdd: vi.fn(),
       playlistAddItem: vi.fn(),
@@ -124,38 +125,36 @@ describe("usePlaylist", () => {
     });
     return { p: result.current, cmd };
   }
-  const meta = { source: "aiostreams", title: "Spring" } as any;
+  const two = [
+    { url: "https://x/a.mp4", name: "A" } as PlaylistVideo,
+    { url: "https://x/b.mp4", name: "B" } as PlaylistVideo,
+  ];
 
-  it("plays an item now, restoring its metadata, and removes it", () => {
-    const { p, cmd } = setup([
-      { url: "https://x/a.mp4", name: "A" } as PlaylistVideo,
-      { url: "https://x/b.mp4", name: "B", meta } as PlaylistVideo,
-    ]);
-    p.play(0);
-    expect(cmd.setMedia).toHaveBeenLastCalledWith("https://x/a.mp4");
-    expect(cmd.setVideoMeta).not.toHaveBeenCalled();
-    expect(cmd.playlistDelete).toHaveBeenLastCalledWith(0);
+  it("plays an item now, saying which one it means", () => {
+    const { p, cmd } = setup(two);
     p.play(1);
-    expect(cmd.setVideoMeta).toHaveBeenCalledWith("https://x/b.mp4", meta);
     // Out of range: nothing
-    cmd.setMedia.mockClear();
     p.play(5);
-    expect(cmd.setMedia).not.toHaveBeenCalled();
+    expect(cmd.playlistPlay.mock.calls).toEqual([[1, "https://x/b.mp4"]]);
+    // The server takes it out of the queue
+    expect(cmd.playlistDelete).not.toHaveBeenCalled();
   });
 
   it("adds, moves and removes", () => {
-    const { p, cmd } = setup([]);
+    const { p, cmd } = setup(two);
     p.add("https://x/a.mp4");
     p.addItem({ url: "https://x/b.mp4", name: "B" });
     p.move(1, 0);
+    p.move(2, 0);
+    p.remove(0);
     p.remove(2);
     expect(cmd.playlistAdd).toHaveBeenCalledWith("https://x/a.mp4");
     expect(cmd.playlistAddItem).toHaveBeenCalledWith({
       url: "https://x/b.mp4",
       name: "B",
     });
-    expect(cmd.playlistMove).toHaveBeenCalledWith(1, 0);
-    expect(cmd.playlistDelete).toHaveBeenCalledWith(2);
+    expect(cmd.playlistMove.mock.calls).toEqual([[1, 0, "https://x/b.mp4"]]);
+    expect(cmd.playlistDelete.mock.calls).toEqual([[0, "https://x/a.mp4"]]);
   });
 });
 

@@ -6,27 +6,24 @@ import type { PlaylistAddItem, RoomCommands } from "../socketEvents";
 export function usePlaylist(opts: { store: RoomStore; cmd: RoomCommands }) {
   const { store, cmd } = opts;
   return useMemo(() => {
-    const remove = (index: number) => cmd.playlistDelete(index);
+    // Commands say which item they mean, so they can't hit another one when the queue changed meanwhile
+    const withUrl = (index: number, send: (url: string) => void) => {
+      const item = store.get().playlist[index];
+      if (item) {
+        send(item.url);
+      }
+    };
     return {
-      /** Plays an item now and removes it from the playlist */
-      play: (index: number) => {
-        const item = store.get().playlist[index];
-        if (!item) {
-          return;
-        }
-        cmd.setMedia(item.url);
-        if (item.meta) {
-          // Queued AIOStreams items keep their metadata (next episode, "Pick another", ...)
-          cmd.setVideoMeta(item.url, item.meta);
-        }
-        remove(index);
-      },
+      /** Plays an item now and removes it from the playlist (the server restores its metadata) */
+      play: (index: number) =>
+        withUrl(index, (url) => cmd.playlistPlay(index, url)),
       add: (url: string) => cmd.playlistAdd(url),
       /** Adds an item with a readable name (and AIOStreams metadata) */
       addItem: (item: PlaylistAddItem) => cmd.playlistAddItem(item),
       move: (index: number, toIndex: number) =>
-        cmd.playlistMove(index, toIndex),
-      remove,
+        withUrl(index, (url) => cmd.playlistMove(index, toIndex, url)),
+      remove: (index: number) =>
+        withUrl(index, (url) => cmd.playlistDelete(index, url)),
     };
   }, [store, cmd]);
 }

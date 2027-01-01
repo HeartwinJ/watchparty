@@ -439,6 +439,7 @@ describe("useRoom", () => {
       result.current.store.set({
         playlist: [
           { url: "https://h/1.mp4", name: "1", duration: 0, type: "file" },
+          { url: "https://h/2.mp4", name: "2", duration: 0, type: "file" },
         ],
       });
     });
@@ -450,9 +451,8 @@ describe("useRoom", () => {
       result.current.updateName("Sam");
     });
     expect(socket.emitted).toEqual([
-      ["CMD:host", "https://h/1.mp4"],
-      ["CMD:playlistDelete", 0],
-      ["CMD:playlistMove", { index: 1, toIndex: 0 }],
+      ["CMD:playlistPlay", { index: 0, url: "https://h/1.mp4" }],
+      ["CMD:playlistMove", { index: 1, toIndex: 0, url: "https://h/2.mp4" }],
       ["CMD:playbackRate", 2],
       ["CMD:loop", true],
       ["CMD:name", "Sam"],
@@ -633,7 +633,7 @@ describe("useRoom", () => {
     ]);
   });
 
-  it("restores queued metadata when playing a playlist item", async () => {
+  it("leaves playing a queue item, with its metadata, to the server", async () => {
     const { result, socket } = await setup();
     const meta = { source: "aiostreams", type: "movie", id: "tt1", title: "X" };
     act(() => {
@@ -650,8 +650,8 @@ describe("useRoom", () => {
       });
     });
     act(() => result.current.playlist.play(0));
-    expect(socket.emits("CMD:videoMeta")).toEqual([
-      [{ url: "https://h/1.mkv#wp-name=X", meta }],
+    expect(socket.emitted).toEqual([
+      ["CMD:playlistPlay", { index: 0, url: "https://h/1.mkv#wp-name=X" }],
     ]);
   });
 

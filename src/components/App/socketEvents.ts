@@ -188,8 +188,17 @@ export interface ClientToServerEvents {
   }) => void;
   "CMD:playlistNext": (endedUrl: string) => void;
   "CMD:playlistAdd": (item: string | PlaylistAddItem) => void;
-  "CMD:playlistMove": (data: { index: number; toIndex: number }) => void;
-  "CMD:playlistDelete": (index: number) => void;
+  /**
+   * Plays a queue item for the room and takes it out of the queue. `url` is the item's: the server does nothing when
+   * another one is at `index` by now (also for a move or delete)
+   */
+  "CMD:playlistPlay": (data: { index: number; url: string }) => void;
+  "CMD:playlistMove": (data: {
+    index: number;
+    toIndex: number;
+    url: string;
+  }) => void;
+  "CMD:playlistDelete": (data: { index: number; url: string }) => void;
   /** History tab: send REC:history now and on every change (a read; ghosts may send it) */
   "CMD:historyList": () => void;
   /** Host this history entry for the room (where it was left off, or from 0 when finished) */
@@ -316,9 +325,12 @@ export function createRoomCommands(
     playlistNext: (endedUrl: string) => emit("CMD:playlistNext", endedUrl),
     playlistAdd: (url: string) => emit("CMD:playlistAdd", url),
     playlistAddItem: (item: PlaylistAddItem) => emit("CMD:playlistAdd", item),
-    playlistMove: (index: number, toIndex: number) =>
-      emit("CMD:playlistMove", { index, toIndex }),
-    playlistDelete: (index: number) => emit("CMD:playlistDelete", index),
+    playlistPlay: (index: number, url: string) =>
+      emit("CMD:playlistPlay", { index, url }),
+    playlistMove: (index: number, toIndex: number, url: string) =>
+      emit("CMD:playlistMove", { index, toIndex, url }),
+    playlistDelete: (index: number, url: string) =>
+      emit("CMD:playlistDelete", { index, url }),
     historyList: () => emit("CMD:historyList"),
     historyPlay: (id: number) => emit("CMD:historyPlay", { id }),
     historyQueue: (id: number) => emit("CMD:historyQueue", { id }),

@@ -172,6 +172,7 @@ describe("ghost spectate", () => {
     s.emit("CMD:subtitleSync", { action: "claim", video: VIDEO, key: "k" });
     s.emit("CMD:playlistNext", VIDEO);
     s.emit("CMD:playlistAdd", "https://e.com/3.mp4");
+    s.emit("CMD:playlistPlay", { index: 0, url: "https://e.com/1.mp4" });
     s.emit("CMD:playlistMove", { index: 0, toIndex: 1 });
     s.emit("CMD:playlistDelete", 0);
     s.emit("CMD:videoMeta", { url: VIDEO, meta: null });

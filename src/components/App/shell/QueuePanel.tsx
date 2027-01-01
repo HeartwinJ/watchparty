@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActionIcon, Button, Menu, SegmentedControl } from "@mantine/core";
 import {
   IconArrowDown,
@@ -34,6 +34,8 @@ export const QueuePanel = ({ room }: { room: Room }) => {
   const [chosenView, setView] = useState<QueueView>("next");
   const view: QueueView = canSave ? chosenView : "next";
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  /** What's being dragged: the queue may change meanwhile, and then its index is another item's */
+  const dragUrl = useRef("");
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const items = state.playlist;
   // Ghost spectate: the queue is view only
@@ -44,7 +46,11 @@ export const QueuePanel = ({ room }: { room: Room }) => {
   );
 
   const onDrop = (to: number) => {
-    if (dragIndex !== null && dragIndex !== to) {
+    if (
+      dragIndex !== null &&
+      dragIndex !== to &&
+      items[dragIndex]?.url === dragUrl.current
+    ) {
       api.move(dragIndex, to);
     }
     setDragIndex(null);
@@ -163,6 +169,7 @@ export const QueuePanel = ({ room }: { room: Room }) => {
                   draggable={!readOnly}
                   onDragStart={(e) => {
                     setDragIndex(index);
+                    dragUrl.current = item.url;
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(index));
                   }}

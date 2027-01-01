@@ -1,4 +1,4 @@
-// The queue (playlist): CMD:playlistNext/Add/Move/Delete, and Pick together's "Play now" for a queued item.
+// The queue (playlist): CMD:playlistNext/Add/Play/Move/Delete, and Pick together's "Play now" for a queued item.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
 import {
@@ -56,6 +56,9 @@ export function registerQueueHandlers(
   on("CMD:playlistAdd", (data: unknown) => {
     playlistAddCommand(room, socket, data);
   });
+  on("CMD:playlistPlay", (data: unknown) => {
+    playlistPlay(room, socket, data);
+  });
   on("CMD:playlistMove", (data: unknown) => {
     playlistMove(room, data);
   });
@@ -70,15 +73,45 @@ export function playQueueItem(room: Room, url: string, by: string): boolean {
   if (index === -1) {
     return false;
   }
+  playAt(room, index, room.socketOf(by) ?? null);
+  return true;
+}
+
+/**
+ * CMD:playlistPlay {index, url}: takes an item out of the queue and plays it, in one step: when two people press Play
+ * now on it, the second one finds another item at `index` and changes nothing.
+ */
+function playlistPlay(room: Room, socket: Socket, raw: unknown) {
+  const { index, url } = (raw ?? {}) as Record<string, unknown>;
+  if (url !== undefined && isItemAt(room, index, url)) {
+    playAt(room, index, socket);
+  }
+}
+
+/**
+ * Whether `index` is a valid queue index, and still that of the item the sender meant: the queue may have changed
+ * before the command arrived. Older pages don't send the `url`.
+ */
+function isItemAt(room: Room, index: unknown, url: unknown): index is number {
+  // splice() treats NaN as 0 and negatives as offsets from the end, so be strict
+  return (
+    typeof index === "number" &&
+    Number.isInteger(index) &&
+    index >= 0 &&
+    index < room.playlist.length &&
+    (url === undefined || room.playlist[index].url === url)
+  );
+}
+
+function playAt(room: Room, index: number, socket: Socket | null) {
   const [item] = room.playlist.splice(index, 1);
   room.io.of(room.roomId).emit("playlist", room.playlist);
-  room.cmdHost(room.socketOf(by) ?? null, item.url, item.meta ?? null, {
+  room.cmdHost(socket, item.url, item.meta ?? null, {
     via: "queue",
     name: item.name,
     duration: item.duration,
   });
   room.history.setHint(item.url, item);
-  return true;
 }
 
 /** `data`: the URL that just ended; null (or "") advances whatever is playing */
@@ -189,35 +222,22 @@ async function addInTurn(
   }
 }
 
-function playlistDelete(room: Room, index: unknown) {
-  // splice() treats NaN as 0 and negatives as offsets from the end, so be strict
-  if (
-    typeof index !== "number" ||
-    !Number.isInteger(index) ||
-    index < 0 ||
-    index >= room.playlist.length
-  ) {
+/** CMD:playlistDelete {index, url}, or a bare index (older pages) */
+function playlistDelete(room: Room, raw: unknown) {
+  const { index, url } = (
+    typeof raw === "number" ? { index: raw } : (raw ?? {})
+  ) as Record<string, unknown>;
+  if (!isItemAt(room, index, url)) {
     return;
   }
   room.playlist.splice(index, 1);
   room.io.of(room.roomId).emit("playlist", room.playlist);
 }
 
+/** CMD:playlistMove {index, toIndex, url} (older pages: without the url) */
 function playlistMove(room: Room, raw: unknown) {
-  const data = raw as { index: number; toIndex: number } | null;
-  if (!data) {
-    return;
-  }
-  const { index, toIndex } = data;
-  const len = room.playlist.length;
-  if (
-    !Number.isInteger(index) ||
-    !Number.isInteger(toIndex) ||
-    index < 0 ||
-    index >= len ||
-    toIndex < 0 ||
-    toIndex >= len
-  ) {
+  const { index, toIndex, url } = (raw ?? {}) as Record<string, unknown>;
+  if (!isItemAt(room, index, url) || !isItemAt(room, toIndex, undefined)) {
     return;
   }
   const [item] = room.playlist.splice(index, 1);
