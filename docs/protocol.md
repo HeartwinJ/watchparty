@@ -161,7 +161,7 @@ A kicked guest or member stays out until the host changes the password or turns 
 
 ## Deleting a room
 
-**Deleting a room**: `CMD:deleteRoom` (room controls) and `DELETE /rooms/:roomId` (the host or the platform owner, else `403 {error:"forbidden"}`) both call `Room.deleteRoom(by)`: it deletes the room row and its `history` rows (`deleteRoomData`), emits `REC:roomDeleted {by: PlaybackActor|null}` (`RoomDeletedInfo`), disconnects every socket, `destroy()`s the Room (after which `saveRoom`, host changes and late async work are no-ops, so nothing recreates the namespace) and calls `Room.onDeleted` (app.ts removes it from `rooms`). The link then 404s like any unknown room.
+**Deleting a room**: `CMD:deleteRoom` (room controls) and `DELETE /rooms/:roomId` (the host or the platform owner, else `403 {error:"forbidden"}`) both call `Room.deleteRoom(by)`: it deletes the room row and its `history` rows (`deleteRoomData`), emits `REC:roomDeleted {by: PlaybackActor|null}` (`RoomDeletedInfo`), disconnects every socket, `destroy()`s the Room (after which `saveRoom`, host changes and late async work are no-ops, so nothing recreates the namespace) and calls `Room.onDeleted` (app.ts removes it from `rooms`). The link then 404s like any unknown room. A room whose saved JSON is corrupt can't be loaded (its link 404s), but both `DELETE` routes still delete it straight from the database (`deleteStoredRoom`), with the same permissions (`rooms.hostUserId`).
 
 ## Voice/video call (`server/room/call.ts`, `server/callState.ts`)
 

@@ -1,6 +1,10 @@
 import defaultConfig from "./config.ts";
 import fs from "node:fs";
-import express from "express";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import compression from "compression";
 import cors from "cors";
 import https from "node:https";
@@ -29,6 +33,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   countHostedRooms,
   getRoom,
+  getRoomHost,
   getSubtitle,
   insertRoom,
   openDatabase,
@@ -91,6 +96,7 @@ import {
 } from "./utils/accountRooms.ts";
 import {
   parseMaxIdleDays,
+  deleteStoredRoom,
   persistRooms,
   sweepInactiveRooms,
 } from "./roomLifecycle.ts";
@@ -197,7 +203,12 @@ export function createApp(
         }
       }
     } catch (e) {
-      console.warn("failed to load room %s:", key, e);
+      // Not the message: JSON.parse quotes the stored data, which has the room's password and video URL
+      console.warn(
+        "failed to load room %s:",
+        key,
+        e instanceof Error ? e.name : "error",
+      );
     }
     return room;
   }
@@ -951,6 +962,16 @@ export function createApp(
     res.json({ name });
   });
 
+  /** Deletes a room that can't be loaded. False when that fails. */
+  function deleteUnloadable(roomId: string, actorId: string | null): boolean {
+    try {
+      return deleteStoredRoom(db, roomId, { actorId });
+    } catch (e) {
+      console.warn("failed to delete room %s:", roomId, e);
+      return false;
+    }
+  }
+
   // The host or the platform owner: delete a room for good (Home's room lists). The room page uses the
   // CMD:deleteRoom socket command.
   app.delete("/rooms/:roomId", requireAccount, (req, res) => {
@@ -959,17 +980,20 @@ export function createApp(
       res.status(400).json({ error: "invalid_params" });
       return;
     }
-    const room = loadRoom("/" + raw);
-    if (!room) {
+    const roomId = "/" + raw;
+    const room = loadRoom(roomId);
+    // A room whose saved data is corrupt can't be loaded, but its host can still delete it
+    const hostUserId = room ? room.hostUserId : getRoomHost(db, roomId);
+    if (hostUserId === undefined) {
       res.status(404).json({ error: "not_found" });
       return;
     }
     const user: Account = res.locals.user;
-    if (!user.platformOwner && room.hostUserId !== user.id) {
+    if (!user.platformOwner && hostUserId !== user.id) {
       res.status(403).json({ error: "forbidden" });
       return;
     }
-    if (!room.deleteRoom(null)) {
+    if (!(room ? room.deleteRoom(null) : deleteUnloadable(roomId, user.id))) {
       res.status(500).json({ error: "delete_failed" });
       return;
     }
