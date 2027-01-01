@@ -272,7 +272,12 @@ export function useShare(opts: {
           (err) => {
             // Conversion failed mid-share
             showError(`Conversion failed: ${err.message}`);
+            const { announced } = session;
             stopPublishing();
+            if (!announced) {
+              // No share for the server to end, so it won't send what the room plays by itself
+              cmd.askHost();
+            }
           },
         );
         try {
@@ -286,6 +291,8 @@ export function useShare(opts: {
                 ? err.message
                 : "Unable to convert this file",
             );
+            // The file took the player: load what the room plays again
+            cmd.askHost();
           }
           return false;
         }
@@ -316,6 +323,7 @@ export function useShare(opts: {
           showError(
             "This browser can't play that file. Try converting it while sharing.",
           );
+          cmd.askHost();
           return false;
         }
       }

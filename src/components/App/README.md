@@ -101,7 +101,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   stopped offline) ends it at once (`endLostShare`); with someone else's share or another video, `leaveShare` closes the
   connections and gives our stream back. The server ends a share whose sharer stays away for 10 s. A
   share that's refused (`REC:shareRefused`, `onRefused`) or loses a race against someone else's (`yieldTo`) gives the
-  capture back too, and a file the player as well (`cmd.askHost`).
+  capture back too, and a file the player as well (`cmd.askHost`); so does a file that can't be played or converted here.
 
 ## Files
 

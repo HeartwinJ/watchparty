@@ -247,7 +247,7 @@ describe("useShare publishing", () => {
     expect(cmd.joinScreenShare).not.toHaveBeenCalled();
   });
 
-  it("shows the converter's error when it can't start", async () => {
+  it("shows the converter's error when it can't start, and the room's video again", async () => {
     openFileSelector.mockResolvedValueOnce([new File(["x"], "a.mkv")]);
     const { result, convert, showError, cmd } = setup();
     convert.createTranscoder.mockImplementationOnce(() => {
@@ -263,6 +263,7 @@ describe("useShare publishing", () => {
     await act(() => result.current.share.startFileShare({ convert: true }));
     expect(showError).toHaveBeenCalledWith("No decoder for DTS");
     expect(cmd.joinScreenShare).not.toHaveBeenCalled();
+    expect(cmd.askHost).toHaveBeenCalledTimes(1);
   });
 
   it("uses a generic message for non-Error failures", async () => {
@@ -294,6 +295,24 @@ describe("useShare publishing", () => {
     await act(() => result.current.share.startFileShare({ convert: true }));
     expect(showError).not.toHaveBeenCalled();
     expect(cmd.joinScreenShare).not.toHaveBeenCalled();
+    // What replaced it has the player
+    expect(cmd.askHost).not.toHaveBeenCalled();
+  });
+
+  it("a conversion that fails before the room knows about the share brings the room's video back", async () => {
+    openFileSelector.mockResolvedValueOnce([new File(["x"], "a.mkv")]);
+    const { result, convert, showError, cmd } = setup();
+    stream.tracks = [];
+    await act(
+      async () => void result.current.share.startFileShare({ convert: true }),
+    );
+    const onError = convert.createTranscoder.mock.calls[0][3];
+    await act(async () => onError(new Error("decoder crashed")));
+    expect(showError).toHaveBeenCalledWith(
+      "Conversion failed: decoder crashed",
+    );
+    expect(result.current.state.isPublishing).toBe(false);
+    expect(cmd.askHost).toHaveBeenCalledTimes(1);
   });
 
   it("stops publishing when the conversion fails mid-share", async () => {
@@ -307,6 +326,8 @@ describe("useShare publishing", () => {
     );
     expect(cmd.leaveScreenShare).toHaveBeenCalled();
     expect(result.current.state.isPublishing).toBe(false);
+    // Ending the share already makes the server send what plays next
+    expect(cmd.askHost).not.toHaveBeenCalled();
   });
 
   it("a converted file the server refuses stops converting, and the room's video comes back", async () => {

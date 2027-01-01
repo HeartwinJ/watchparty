@@ -550,3 +550,28 @@ describe("a share the server refuses", () => {
     expect(tracks[0].readyState).toBe("live");
   });
 });
+
+it("a file this browser can't play gives the player back to the room's video, where the room is by now", async () => {
+  const r = await openRoom();
+  await r.play({ videoTS: 50 });
+  const { stream, picked } = pickFile(r.video.el);
+  stream.tracks = [];
+  await r.does((room) => {
+    void room.share.startFileShare();
+    picked();
+  });
+  expect(r.video.el.src).toBe("blob:file");
+  await act(async () => void r.video.el.dispatchEvent(new Event("error")));
+  expect(r.state()).toMatchObject({
+    isPublishing: false,
+    errorMessage:
+      "This browser can't play that file. Try converting it while sharing.",
+  });
+  expect(r.sent("CMD:joinScreenShare")).toEqual([]);
+  expect(r.sent("CMD:leaveScreenShare")).toEqual([]);
+  expect(r.sent("CMD:askHost")).toHaveLength(1);
+  await r.receive("REC:host", hostState({ video: MOVIE, videoTS: 60 }));
+  await act(async () => r.video.ready());
+  expect(r.video.el.src).toBe(MOVIE);
+  expect(r.video.el.currentTime).toBeGreaterThanOrEqual(60);
+});
