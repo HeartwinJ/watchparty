@@ -65,6 +65,22 @@ describe("QuickChat", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("Enter that confirms an input method's candidate doesn't submit", () => {
+    render(<QuickChat onSend={() => {}} onClose={() => {}} />, {
+      wrapper: MantineProvider,
+    });
+    const input = screen.getByLabelText("Message everyone");
+    fireEvent.change(input, { target: { value: "にほん" } });
+    // fireEvent returns false when the default (submitting the form) was prevented
+    expect(fireEvent.keyDown(input, { key: "Enter", isComposing: true })).toBe(
+      false,
+    );
+    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(
+      false,
+    );
+    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })).toBe(true);
+  });
+
   it("Enter on whitespace just closes", () => {
     const onClose = vi.fn();
     const onSend = vi.fn();

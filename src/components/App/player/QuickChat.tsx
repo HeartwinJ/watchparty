@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ActionIcon } from "@mantine/core";
 import { IconMessage, IconMoodSmile } from "@tabler/icons-react";
 import { EmojiPicker } from "../../Chat/EmojiPicker";
+import { isComposingKey } from "../../../utils/ime";
 import { insertAtCaret } from "./insertText";
 import { recentConversation } from "./quickChatPreview";
 import {
@@ -200,7 +201,10 @@ export function QuickChat(props: {
           value={value}
           onChange={(e) => update(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
+            if (e.key === "Enter" && isComposingKey(e.nativeEvent)) {
+              // Confirms the input method's candidate: don't submit the form
+              e.preventDefault();
+            } else if (e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
               if (pickerOpen) {

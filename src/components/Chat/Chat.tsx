@@ -20,6 +20,7 @@ import {
   isEmojiString,
 } from "../../utils/utils";
 import type { RoomCommands } from "../App/socketEvents";
+import { isComposingKey } from "../../utils/ime";
 import { parseShareUrl } from "../App/logic/media";
 import {
   CSSTransition,
@@ -398,7 +399,11 @@ export class Chat extends React.Component<ChatProps> {
               ref={this.chatInputRef}
               size="md"
               aria-label="Message"
-              onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key === "Enter" && !isComposingKey(e.nativeEvent)) {
+                  this.sendChatMsg();
+                }
+              }}
               onChange={this.updateChatMsg}
               value={this.state.chatMsg}
               error={

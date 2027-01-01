@@ -101,6 +101,17 @@ describe("Chat: what Enter sends", () => {
     fireEvent.change(input(), { target: { value: " hi" } });
     expect(sendButton().disabled).toBe(false);
   });
+
+  it("Enter while an input method is composing doesn't send", () => {
+    const { cmd } = renderChat();
+    fireEvent.change(input(), { target: { value: "にほん" } });
+    fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input(), { key: "Enter", keyCode: 229 });
+    expect(cmd.sendChat).not.toHaveBeenCalled();
+    expect((input() as HTMLInputElement).value).toBe("にほん");
+    fireEvent.keyDown(input(), { key: "Enter", keyCode: 13 });
+    expect(cmd.sendChat).toHaveBeenCalledWith("にほん");
+  });
 });
 
 describe("composer", () => {
