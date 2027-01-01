@@ -95,6 +95,8 @@ export type HistoryRouterOptions = {
     name?: string | null;
     img?: string | null;
   }) => OpenRoomResult;
+  /** A room's history rows changed here: its open History tabs get the new list */
+  onChange?: (roomId: string) => void;
   /** The episode after `meta` from the catalog (null: none, or not aired yet). Without it `next` is always null. */
   nextEpisode?: (meta: VideoMeta) => Promise<SeriesProgressItem["next"]>;
   /** Picks a stream for the next episode (Room.nextEpisodeResolver; null without AIOStreams) */
@@ -135,7 +137,7 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
     name: string | null,
   ): string | undefined => {
     const roomId = chosenRoomOf(req);
-    return answerOpenRoom(
+    const started = answerOpenRoom(
       res,
       opts.createRoom({
         user: res.locals.user,
@@ -146,6 +148,10 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
         name,
       }),
     );
+    if (started) {
+      opts.onChange?.(started);
+    }
+    return started;
   };
 
   const lookupNext = async (
@@ -194,14 +200,16 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
     const user: Account = res.locals.user;
     const found = deleteSeriesProgress(db, user.id, seriesId);
     // Its entries in the caller's rooms would bring it back to Continue watching
-    const hosted = Number(
-      db
-        .prepare(
-          `DELETE FROM history WHERE groupKey = ? AND roomId IN (SELECT roomId FROM rooms WHERE hostUserId = ?)`,
-        )
-        .run(seriesId, scopeOf(user)).changes,
-    );
-    if (!found && !hosted) {
+    const hosted = db
+      .prepare(
+        `DELETE FROM history WHERE groupKey = ? AND roomId IN (SELECT roomId FROM rooms WHERE hostUserId = ?)
+           RETURNING roomId`,
+      )
+      .all(seriesId, scopeOf(user)) as { roomId: string }[];
+    for (const roomId of new Set(hosted.map((row) => row.roomId))) {
+      opts.onChange?.(roomId);
+    }
+    if (!found && !hosted.length) {
       res.status(404).json({ error: "not_found" });
       return;
     }
@@ -281,6 +289,7 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
       return;
     }
     deleteHistory(db, id);
+    opts.onChange?.(entry.roomId);
     res.status(204).end();
   });
 
@@ -319,6 +328,7 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
       });
       if (roomId !== entry.roomId) {
         deleteHistory(db, entry.id);
+        opts.onChange?.(entry.roomId);
       }
     } catch (e) {
       console.warn("[history] failed to move the entry:", e);

@@ -829,6 +829,7 @@ export function createApp(
           position,
           hint: { name: name ?? null, img: img ?? null },
         }),
+      onChange: (roomId) => rooms.get(roomId)?.historyChanged(),
       nextEpisode: async (meta) => {
         const ep = await addonServices.catalog.nextEpisode(meta.type, meta.id);
         return ep

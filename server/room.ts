@@ -695,6 +695,9 @@ export class Room {
   public kick = (clientId: string, actorId: string | null): boolean =>
     kickPerson(this, clientId, actorId);
 
+  /** This room's history was changed from outside (the /history routes): open History tabs get the new list */
+  public historyChanged = () => scheduleHistoryBroadcast(this);
+
   /** Applies a room password command for the admin page (a chat line without a person) */
   public applyPassword = (
     cmd: RoomPasswordCommand,
