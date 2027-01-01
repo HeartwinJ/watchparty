@@ -170,15 +170,41 @@ function removeReaction(room: Room, socket: Socket, raw: unknown) {
   room.io.of(room.roomId).emit("REC:removeReaction", reaction);
 }
 
+/**
+ * CMD:deleteChatMessages: `{}` is every message, `{author}` a person's and `{author, timestamp}` one. Anything else is
+ * null, so a malformed command never counts as "every message".
+ */
+function parseDeleteMessages(
+  raw: unknown,
+): { author?: string; timestamp?: string } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const { author, timestamp, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length) {
+    return null;
+  }
+  if (author === undefined && timestamp === undefined) {
+    return {};
+  }
+  // Lines without a person have the author ""
+  if (typeof author !== "string" || (!author && !timestamp)) {
+    return null;
+  }
+  if (timestamp === undefined) {
+    return { author };
+  }
+  return typeof timestamp === "string" && timestamp
+    ? { author, timestamp }
+    : null;
+}
+
 function deleteChatMessages(room: Room, raw: unknown) {
-  const data = raw as {
-    author: string;
-    timestamp: string | undefined;
-  };
+  const data = parseDeleteMessages(raw);
   if (!data) {
     return;
   }
-  if (!data.timestamp && !data.author) {
+  if (data.author === undefined) {
     room.chat.length = 0;
   } else {
     room.chat = room.chat.filter((msg) => {
