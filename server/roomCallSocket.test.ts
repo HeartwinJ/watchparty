@@ -77,6 +77,36 @@ describe("Room voice call", () => {
     }
   });
 
+  it("is full with eight people, and tells the ninth", async () => {
+    const t = await setup();
+    cleanups.push(t.close);
+    const people = [];
+    for (let i = 0; i < 9; i++) {
+      const p = await t.join();
+      const answered = new Promise<string | null>((resolve) => {
+        p.socket.once("errorMessage", resolve);
+        p.socket.on("REC:callState", (s: CallState) => {
+          if (s.members.some((m) => m.clientId === p.id)) {
+            resolve(null);
+          }
+        });
+      });
+      p.socket.emit("CMD:call", {
+        action: "join",
+        session: session(),
+        muted: true,
+      });
+      people.push({ ...p, answer: await answered });
+    }
+    expect(people.map((p) => p.answer)).toEqual([
+      ...Array(8).fill(null),
+      "The call is full (8 people).",
+    ]);
+    expect(people[8].states.at(-1)!.members.map((m) => m.clientId)).toEqual(
+      people.slice(0, 8).map((p) => p.id),
+    );
+  });
+
   it("sends the call state on connect and broadcasts joins, mute changes and leaves", async () => {
     const t = await setup();
     cleanups.push(t.close);

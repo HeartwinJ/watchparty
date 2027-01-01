@@ -80,6 +80,35 @@ describe("the room's one-second timer", () => {
     expect(row?.position).toBeGreaterThan(30);
   });
 
+  it("leaves the history alone once everyone left mid-play", async () => {
+    await play();
+    await app.advance(1100);
+    owner.emit("CMD:ts", 60);
+    await app.advance(40_000);
+    const rows = () =>
+      app.db.prepare("SELECT position, updatedAt FROM history").all();
+    await app.leave(guest);
+    await app.leave(owner);
+    const before = rows();
+    expect(before).toHaveLength(1);
+    await app.advance(70_000);
+    expect(rows()).toEqual(before);
+  });
+
+  it("counts a visit until they leave, not until the room unloads", async () => {
+    await play();
+    await app.advance(20_000);
+    await app.leave(guest);
+    const left = () =>
+      app.db
+        .prepare(
+          "SELECT leftAt IS NOT NULL AS gone FROM usage_sessions ORDER BY id",
+        )
+        .all()
+        .map((r) => r.gone);
+    expect(left()).toEqual([0, 1]);
+  });
+
   it("carries on by itself when a ready check times out", async () => {
     owner.emit("CMD:roomSettings", { readyCheck: true });
     await app.settle();

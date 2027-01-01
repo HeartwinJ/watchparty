@@ -2,7 +2,7 @@
 // which ids, and what the others see when someone reconnects, opens more tabs or leaves.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Room } from "./room.ts";
+import { claimClientId, Room } from "./room.ts";
 import {
   startApp,
   stopApps,
@@ -424,6 +424,39 @@ describe("who someone is", () => {
     }
     expect(await attempt({ sessionId: "x".repeat(16) })).toBe("in");
     expect(await attempt({ sessionId: "x".repeat(200) })).toBe("in");
+  });
+
+  it("an error while checking refuses them instead of leaving them waiting", async () => {
+    const room = app.room(roomId);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { roster } = room;
+    Object.defineProperty(room, "roster", {
+      configurable: true,
+      get: () => {
+        throw new Error("boom");
+      },
+    });
+    const answer = await attempt({});
+    Object.defineProperty(room, "roster", {
+      configurable: true,
+      writable: true,
+      value: roster,
+    });
+    error.mockRestore();
+    expect(answer).toBe("Internal error");
+    expect(await attempt({})).toBe("in");
+  });
+
+  it("who has which clientId is forgotten after a week, not before", () => {
+    const now = Date.now();
+    const old = now - 8 * 24 * 3600_000;
+    for (let i = 0; i < 50_000; i++) {
+      claimClientId(`sweep-${i}`, "s", old);
+    }
+    expect(claimClientId("sweep-new", "s", now)).toBe(true);
+    expect(claimClientId("sweep-1", "other", now)).toBe(true);
+    expect(claimClientId("sweep-new", "other", now)).toBe(false);
   });
 
   it("nobody else can connect with a clientId they saw in the room", async () => {

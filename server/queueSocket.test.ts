@@ -1,6 +1,8 @@
 // The queue when several things happen at once: quick adds with slow lookups, and two people using the same item.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setYoutubeClient } from "./utils/youtube.ts";
+import { QUEUE_MAX } from "./room/queue.ts";
+import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
+import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
 import {
   startApp,
   stopApps,
@@ -183,6 +185,27 @@ describe("two people using the same item", () => {
     expect(queue()).toEqual([url("c"), url("d"), url("b")]);
   });
 
+  it("only moves and removes what's at a real place in it", async () => {
+    for (const bad of [
+      null,
+      { index: 0, toIndex: 4 },
+      { index: 0, toIndex: -1 },
+      { index: -1, toIndex: 0 },
+      { index: 0.5, toIndex: 1 },
+      { index: "0", toIndex: 1 },
+    ]) {
+      owner.emit("CMD:playlistMove", bad);
+    }
+    for (const bad of [null, "0", -1, 4, 0.5]) {
+      owner.emit("CMD:playlistDelete", bad);
+    }
+    for (const bad of ["", 5, null, {}, { url: 5 }, { url: "" }]) {
+      owner.emit("CMD:playlistAdd", bad);
+    }
+    await app.settle();
+    expect(guest.heard()).toEqual([]);
+  });
+
   it("still takes what older pages send: a bare index", async () => {
     owner.emit("CMD:playlistDelete", 0);
     owner.emit("CMD:playlistMove", { index: 0, toIndex: 2 });
@@ -213,5 +236,197 @@ describe("two people using the same item", () => {
     }
     await app.settle();
     expect(guest.log.filter((e) => e.event !== "REC:tsMap")).toEqual([]);
+  });
+});
+
+it("an added video shows in the chat; one that starts by itself has nobody's name, and no link", async () => {
+  // Like a stream from AIOStreams: the link must stay out of the chat
+  const url = "https://aio.example.com/stream/blob/spring.mkv";
+  const named = (name: string): VideoMeta => ({
+    source: "aiostreams",
+    type: "movie",
+    id: "tt0111161",
+    imdbId: "tt0111161",
+    season: null,
+    episode: null,
+    title: name,
+    episodeTitle: null,
+    poster: null,
+    bingeGroup: null,
+  });
+  guest.clear();
+  owner.emit("CMD:playlistAdd", { url, name: "Spring", meta: named("Spring") });
+  await app.settle();
+  expect(guest.events()).toEqual(["playlist", "REC:chat"]);
+  expect(guest.lines()).toEqual([[owner.clientId, "playlistAdd", url]]);
+  await app.advance(1100);
+  guest.clear();
+  guest.emit("CMD:playlistNext", VIDEO);
+  await app.settle();
+  const [next] = owner.got<ChatMessage>("REC:chat").slice(-1);
+  expect(next).toMatchObject({ id: "", cmd: "nowPlaying" });
+  expect(JSON.parse(next.msg!)).toEqual({ via: "queue", title: "Spring" });
+  expect(JSON.stringify(next)).not.toContain("aio.example.com");
+
+  // In a room without a video, the first one added starts the same way
+  owner.emit("CMD:host", "");
+  guest.emit("CMD:playlistAdd", { url, name: "Spring", meta: named("Spring") });
+  await app.settle();
+  expect(app.room(roomId)).toMatchObject({ video: url, playlist: [] });
+  expect(guest.last<ChatMessage>("REC:chat")).toMatchObject({
+    id: "",
+    cmd: "nowPlaying",
+  });
+});
+
+describe("YouTube links", () => {
+  const yt = (c: string) => `https://www.youtube.com/watch?v=${vid(c)}`;
+  const LIST = "https://www.youtube.com/playlist?list=PLroad";
+  const room = () => app.room(roomId);
+  const urls = () => room().playlist.map((v) => v.url);
+  const page = (...letters: string[]) =>
+    playlistPageHtml(
+      "Road trip",
+      letters.map((c) => lockup(vid(c), c.toUpperCase())),
+    );
+  /** What YouTube answers; the test decides when with `release` */
+  let reply: () => Promise<Response>;
+  const answerWith = (html: string, status = 200) => {
+    reply = async () => new Response(html, { status });
+  };
+
+  beforeEach(() => {
+    answerWith(page("a", "b", "c"));
+    setYoutubeClient({
+      apiKey: "",
+      fetchFn: (() => reply()) as unknown as typeof fetch,
+    });
+    owner.clear();
+    guest.clear();
+  });
+  afterEach(() => clearPlaylistCache());
+
+  it("in every form play and queue as one kind of link", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    owner.emit("CMD:host", `https://m.youtube.com/watch?v=${vid("a")}`);
+    owner.emit(
+      "CMD:playlistAdd",
+      `https://youtube.com/shorts/${vid("b")}?si=share`,
+    );
+    await app.settle();
+    expect(guest.last("REC:host").video).toBe(yt("a"));
+    expect(urls()).toEqual([yt("b")]);
+    // The end of it, reported in yet another form
+    await app.advance(1100);
+    guest.emit("CMD:playlistNext", `https://youtu.be/${vid("a")}`);
+    await app.settle();
+    expect(room().video).toBe(yt("b"));
+  });
+
+  it("to a playlist: the first plays, the rest is queued, in one chat line", async () => {
+    owner.emit("CMD:host", LIST);
+    await app.settle();
+    expect(guest.last("REC:host").video).toBe(yt("a"));
+    expect(
+      guest.last<PlaylistVideo[]>("playlist")!.map((v) => [v.url, v.name]),
+    ).toEqual([
+      [yt("b"), "B"],
+      [yt("c"), "C"],
+    ]);
+    expect(guest.lines()).toEqual([
+      [owner.clientId, "host", yt("a")],
+      [
+        owner.clientId,
+        "playlistAddMany",
+        JSON.stringify({ count: 2, title: "Road trip" }),
+      ],
+    ]);
+    // A video within it starts there
+    owner.emit("CMD:host", `${yt("b")}&list=PLroad`);
+    await app.settle();
+    expect(room().video).toBe(yt("b"));
+    expect(urls()).toEqual([yt("b"), yt("c"), yt("c")]);
+  });
+
+  it("to a playlist, queued: after what's there, or at once in a room without a video", async () => {
+    guest.emit("CMD:playlistAdd", { url: LIST, name: "ignored" });
+    await app.settle();
+    expect(room().video).toBe(VIDEO);
+    expect(urls()).toEqual([yt("a"), yt("b"), yt("c")]);
+    for (let i = 0; i < 3; i++) {
+      owner.emit("CMD:playlistDelete", 0);
+    }
+    owner.emit("CMD:host", "");
+    guest.emit("CMD:playlistAdd", LIST);
+    await app.settle();
+    expect(room().video).toBe(yt("a"));
+    expect(urls()).toEqual([yt("b"), yt("c")]);
+  });
+
+  it("that can't play say so to whoever sent them, and the video stays", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    answerWith("", 404);
+    owner.emit("CMD:host", "https://www.youtube.com/@someone");
+    owner.emit("CMD:host", "https://www.youtube.com/playlist?list=RDx");
+    owner.emit("CMD:playlistAdd", "https://www.youtube.com/@someone");
+    await app.settle();
+    const errors = owner.got<string>("errorMessage").sort();
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toContain("Couldn't load");
+    expect(errors[1]).toContain("isn't a video");
+    expect(errors[2]).toContain("isn't a video");
+    expect(guest.heard()).toEqual([]);
+    expect(room().video).toBe(VIDEO);
+    // A video whose list can't load still plays, or is queued
+    owner.emit("CMD:host", `${yt("d")}&list=RDx`);
+    owner.emit("CMD:playlistAdd", `${yt("e")}&list=RDx`);
+    await app.settle();
+    expect(room().video).toBe(yt("d"));
+    expect(urls()).toEqual([yt("e")]);
+  });
+
+  it("to a playlist, when someone else chose a video while it loaded: theirs stays", async () => {
+    let release!: () => void;
+    reply = () =>
+      new Promise((r) => (release = () => r(new Response(page("a", "b")))));
+    owner.emit("CMD:host", LIST);
+    await app.settle();
+    const other = "https://example.com/other.mp4";
+    guest.emit("CMD:host", other);
+    await app.settle();
+    release();
+    await app.settle();
+    expect(room().video).toBe(other);
+    expect(urls()).toEqual([]);
+  });
+
+  it("fill the queue up to its limit, and then it's full for everyone", async () => {
+    room().playlist = Array.from({ length: QUEUE_MAX - 2 }, (_, i) => ({
+      name: "v" + i,
+      channel: "",
+      duration: 0,
+      url: "https://example.com/" + i,
+      type: "file",
+    }));
+    owner.emit("CMD:playlistAdd", LIST);
+    await app.settle();
+    expect(room().playlist).toHaveLength(QUEUE_MAX);
+    expect(guest.lines()).toEqual([
+      [
+        owner.clientId,
+        "playlistAddMany",
+        JSON.stringify({ count: 2, title: "Road trip" }),
+      ],
+    ]);
+    guest.clear();
+    guest.emit("CMD:playlistAdd", VIDEO);
+    owner.emit("CMD:playlistAdd", LIST);
+    await app.settle();
+    for (const p of [owner, guest]) {
+      expect(p.got("errorMessage")).toEqual([
+        `The queue is full (${QUEUE_MAX} videos)`,
+      ]);
+    }
+    expect(guest.got("playlist")).toEqual([]);
   });
 });
