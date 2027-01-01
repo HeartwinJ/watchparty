@@ -272,6 +272,15 @@ describe("SubtitlesMenu tracks", () => {
     );
   });
 
+  it("a file the server refuses says so and changes nothing for the room", async () => {
+    const r = setup();
+    openFileSelector.mockResolvedValue([new File(["x"], "a.srt")]);
+    apiFetch.mockResolvedValue(Response.json({}, { status: 413 }));
+    fireEvent.click(screen.getByRole("button", { name: /Load a .srt/ }));
+    await screen.findByText("Couldn't upload the subtitles");
+    expect(r.socket.emits("CMD:subtitle")).toEqual([]);
+  });
+
   it("a cancelled file dialog does nothing", async () => {
     const r = setup();
     openFileSelector.mockResolvedValue([]);

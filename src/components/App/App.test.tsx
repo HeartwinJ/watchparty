@@ -180,6 +180,19 @@ describe("the player's keys and buttons", () => {
     expect(r.socket().emitted).toHaveLength(sent);
   });
 
+  it("K held down pauses once, however long", async () => {
+    const r = await watching();
+    for (const repeat of [false, true, true, true]) {
+      await act(async () =>
+        fireEvent.keyDown(document.body, { key: "k", repeat }),
+      );
+    }
+    await act(async () => fireEvent.keyUp(document.body, { key: "k" }));
+    expect(r.sent("CMD:pause")).toHaveLength(1);
+    expect(r.sent("CMD:play")).toEqual([]);
+    expect(r.video.el.paused).toBe(true);
+  });
+
   it("typing in the chat doesn't control the film", async () => {
     const r = await watching();
     const input = screen.getByRole("textbox", { name: "Message" });

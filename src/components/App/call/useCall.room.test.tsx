@@ -149,6 +149,14 @@ describe("talking", () => {
     expect(r.devices.tracks[0].enabled).toBe(false);
   });
 
+  it("with push to talk joins silent, and the others see it that way", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.call.setPushToTalk(true));
+    await r.does((room) => room.call.join());
+    expect(joinOf(r).muted).toBe(true);
+    expect(r.devices.tracks[0].enabled).toBe(false);
+  });
+
   it("the camera reaches Bob while it's on, and is given back when off", async () => {
     const r = await inCall();
     await r.does((room) => room.call.setCamera(true));
@@ -171,6 +179,48 @@ describe("talking", () => {
     );
     await waitFor(() => expect(r.devices.tracks).toHaveLength(2));
     expect(bobGets().audio).toBe(r.devices.tracks[1]);
+  });
+
+  describe("a microphone that changes while nobody should hear us", () => {
+    const silenced: [string, (r: OpenRoom) => unknown, string][] = [
+      ["muted", (r) => r.does((room) => room.call.setMuted(true)), "m"],
+      [
+        "push to talk not held",
+        (r) => r.does((room) => room.call.setPushToTalk(true)),
+        "t",
+      ],
+    ];
+    const changes: [string, (r: OpenRoom) => unknown][] = [
+      [
+        "another one picked",
+        (r) => r.does((room) => room.call.setDevice("mic-2")),
+      ],
+      [
+        "the headset unplugged",
+        (r) => act(async () => r.devices.tracks[0].dispatch("ended")),
+      ],
+    ];
+    it.each(
+      silenced.flatMap(([how, silence, key]) =>
+        changes.map(
+          ([what, change]) => [how, what, silence, change, key] as const,
+        ),
+      ),
+    )("%s, %s: still silent", async (_how, _what, silence, change, key) => {
+      const r = await inCall();
+      await silence(r);
+      await change(r);
+      await waitFor(() => expect(r.devices.tracks).toHaveLength(2));
+      const [old, mic] = r.devices.tracks;
+      expect(bobGets().audio).toBe(mic);
+      expect(old.readyState).toBe("ended");
+      expect(mic.enabled).toBe(false);
+      // And it does work once we want it to
+      await r.does((room) =>
+        key === "m" ? room.call.setMuted(false) : room.call.pttDown(),
+      );
+      expect(mic.enabled).toBe(true);
+    });
   });
 
   it("the film gets quieter while Bob talks, and is back to normal after hanging up", async () => {
@@ -231,6 +281,36 @@ describe("hanging up", () => {
     expect(joins[1].session).toBe(joins[0].session);
     expect(states(r)).toEqual(["live"]);
   });
+
+  it("muted before the connection dropped: still muted when it's back, for everyone", async () => {
+    const r = await inCall();
+    await r.does((room) => room.call.toggleMute());
+    await r.drop();
+    await r.connect();
+    expect(joinOf(r).muted).toBe(true);
+    expect(r.devices.tracks[0].enabled).toBe(false);
+    expect(r.state().call.muted).toBe(true);
+    await r.does((room) => room.call.toggleMute());
+    expect(r.devices.tracks[0].enabled).toBe(true);
+  });
+
+  it.each([ways[0], ways[1], ways[2]])(
+    "%s while the browser still asks about the camera: allowing it then keeps it off",
+    async (_how, end) => {
+      const r = await inCall();
+      let allow!: (s: FakeStream) => void;
+      r.devices.getUserMedia.mockReturnValueOnce(
+        new Promise((resolve) => (allow = resolve)),
+      );
+      await act(async () => void r.room().call.setCamera(true));
+      await waitFor(() => expect(allow).toBeDefined());
+      await end(r);
+      const camera = new FakeTrack("video");
+      await act(async () => allow(new FakeStream([camera])));
+      expect(camera.readyState).toBe("ended");
+      expect(calls(r).filter((m) => m.camera === true)).toEqual([]);
+    },
+  );
 });
 
 describe("joining", () => {

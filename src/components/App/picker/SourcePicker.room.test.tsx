@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 async function picker(
-  opts: { role?: Role; http?: Record<string, Handler> } = {},
+  opts: { role?: Role; http?: Record<string, Handler>; open?: RegExp } = {},
 ) {
   const r = await openRoomPage({
     role: opts.role,
@@ -57,7 +57,12 @@ async function picker(
   });
   fakeVideo(document.getElementById("leftVideo") as HTMLVideoElement);
   r.clearSent();
-  await act(async () => void fireEvent.keyDown(document.body, { key: "/" }));
+  if (opts.open) {
+    fireEvent.click(screen.getByRole("tab", { name: /Queue/ }));
+    fireEvent.click(await screen.findByRole("button", { name: opts.open }));
+  } else {
+    await act(async () => void fireEvent.keyDown(document.body, { key: "/" }));
+  }
   const dialog = await screen.findByRole("dialog");
   const input = within(dialog).getByRole("combobox");
   return {
@@ -113,6 +118,35 @@ describe("playing something", () => {
     const sent = JSON.stringify(r.socket().emitted);
     expect(sent).toContain("CMD:playlistAdd");
     expect(sent).toContain('"id":"tt0000002:1:2"');
+  });
+
+  it.each(["Enter", "a click"])(
+    "opened from the queue, %s on a stream queues it and the film plays on",
+    async (how) => {
+      const r = await picker({ open: /Add to queue/ });
+      r.search("example");
+      fireEvent.click(await r.dialog.findByText("Example Movie"));
+      const row = await r.dialog.findByText("Direct.One.mp4");
+      if (how === "Enter") {
+        fireEvent.keyDown(r.input, { key: "Enter" });
+      } else {
+        fireEvent.click(row);
+      }
+      expect(r.sent("CMD:host")).toEqual([]);
+      expect(r.sent("CMD:playlistAdd")).toMatchObject([
+        [{ meta: { id: movie.id } }],
+      ]);
+    },
+  );
+
+  it("Enter that finishes a word in an input method doesn't pick anything", async () => {
+    const r = await picker();
+    r.search("https://media.example.com/holiday.mp4");
+    fireEvent.keyDown(r.input, { key: "Enter", isComposing: true });
+    expect(r.sent("CMD:host")).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(r.input, { key: "Enter" });
+    expect(r.sent("CMD:host")).toHaveLength(1);
   });
 
   it("a pasted link plays at once", async () => {

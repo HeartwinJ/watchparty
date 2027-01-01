@@ -389,6 +389,20 @@ describe("HTML player with volume boost", () => {
     expect(video.getAttribute("src")).toBeNull();
   });
 
+  it("Stop video during the check: the stopped video doesn't come back", async () => {
+    const p = new HTML("leftVideo");
+    p.boost.settings = { level: 2, night: false };
+    let resolve!: (ok: boolean) => void;
+    vi.spyOn(p.boost, "prepareLoad").mockReturnValue(
+      new Promise((r) => (resolve = r)),
+    );
+    const loading = p.setSrcAndTime("https://example.com/a.mp4", 0);
+    p.clearState();
+    resolve(true);
+    await loading;
+    expect(video.getAttribute("src")).toBe("");
+  });
+
   it("loads after a successful check, unless a newer load started", async () => {
     const p = new HTML("leftVideo");
     bind(p);
