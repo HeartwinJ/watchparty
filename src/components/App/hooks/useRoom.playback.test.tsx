@@ -1,10 +1,15 @@
 // What plays, through the real useRoom and a browser-like <video>: loading the room's video (links, converted ones,
 // HLS, DASH, YouTube), following play/pause/seek/speed, staying in sync, skipped intros and the end of a video.
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoplay, pickFile } from "../../../test/browserFakes";
+import { autoplay, fakeVideo, pickFile } from "../../../test/browserFakes";
 import { sockets } from "../../../test/fakeSocket";
-import { hostState, MOVIE, openRoom } from "../../../test/roomHarness";
+import {
+  hostState,
+  MOVIE,
+  openRoom,
+  openRoomPage,
+} from "../../../test/roomHarness";
 
 // Probing reads the media with mediabunny; tests decide what it finds (default: unreadable, so it plays directly)
 const unreadable = async (_url: string): Promise<unknown> => {
@@ -14,6 +19,18 @@ const probeMedia = vi.fn(unreadable);
 vi.mock("../../../utils/clientTranscode", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/clientTranscode")>()),
   probeMedia: (url: string) => probeMedia(url),
+  // What it plays is a blob: of its own, like the real one
+  ClientTranscoder: class {
+    opts: { video: HTMLVideoElement };
+    constructor(opts: { video: HTMLVideoElement }) {
+      this.opts = opts;
+    }
+    setSkips() {}
+    stop() {}
+    async start() {
+      this.opts.video.src = "blob:converted";
+    }
+  },
 }));
 
 const hlsPlayers: any[] = [];
@@ -40,7 +57,7 @@ const dash = {
   on: vi.fn((event: string, fn: () => void) => {
     dash.handlers[event] = fn;
   }),
-  initialize: vi.fn(),
+  initialize: vi.fn((el: HTMLVideoElement) => (el.src = "blob:dash")),
   destroy: vi.fn(),
   isDynamic: vi.fn(() => true),
 };
@@ -642,6 +659,120 @@ describe("the end of a video", () => {
     await act(async () => r.video.end());
     await r.does((room) => room.player.onVideoEnded(MOVIE));
     expect(r.sent("CMD:playlistNext")).toEqual([[MOVIE]]);
+  });
+
+  describe("on the page, whatever its <video> really plays", () => {
+    const FILE = "https://media.example.com/my film.mp4";
+    const AC3 = "https://media.example.com/ac3.mkv";
+    const DASH = "https://media.example.com/a.mpd";
+    const native = () => delete (window as any).MediaSource;
+    const converted = () =>
+      probeMedia.mockResolvedValue({
+        ...{ container: "matroska", containerNative: false, video: null },
+        ...{ transcodeSupported: true, encodeVideo: true, encodeAudio: true },
+        audio: [
+          {
+            ...{ id: 2, codec: "ac3", language: "eng", name: null },
+            ...{ channels: 6, default: true, original: false },
+            ...{ commentary: false, native: false, copy: false, decode: true },
+          },
+        ],
+      });
+    const ways: [string, string, string, (() => unknown)?][] = [
+      ["a file", FILE, FILE],
+      ["a converted file", AC3, "blob:converted", converted],
+      ["HLS", LIVE, "blob:hls"],
+      ["HLS on iPhones", LIVE, LIVE, native],
+      ["DASH", DASH, "blob:dash"],
+    ];
+
+    async function openPage() {
+      const r = await openRoomPage({
+        http: { "GET /addon/subtitles/*": [] },
+      });
+      const video = fakeVideo(
+        document.getElementById("leftVideo") as HTMLVideoElement,
+      );
+      return { ...r, video };
+    }
+    /** The room's video has loaded, and a moment of it played */
+    async function watching(url: string, src: string) {
+      const r = await openPage();
+      await r.receive("REC:host", host({ video: url }));
+      await waitFor(() => expect(r.video.el.src).toBe(src));
+      await act(async () => r.video.ready(100));
+      r.video.at(50);
+      r.clearSent();
+      return r;
+    }
+
+    it.each(ways)("%s: the queue moves on", async (_, url, src, before) => {
+      before?.();
+      const r = await watching(url, src);
+      await r.receive("playlist", queued);
+      await act(async () => r.video.end());
+      expect(r.sent("CMD:playlistNext")).toEqual([[url]]);
+    });
+
+    it.each(ways)("%s: the next episode", async (_, url, src, before) => {
+      before?.();
+      const r = await watching(url, src);
+      await r.receive("REC:videoMeta", { type: "series", id: "tt1:1:1" });
+      await act(async () => r.video.end());
+      expect(r.sent("CMD:nextEpisode")).toEqual([[{ action: "ended", url }]]);
+    });
+
+    it.each(ways)(
+      "%s: an end that comes late, while the next video loads or plays, doesn't skip that one",
+      async (_, url, src, before) => {
+        before?.();
+        const r = await watching(url, src);
+        await r.receive("playlist", queued);
+        const late = () =>
+          act(async () => r.video.el.dispatchEvent(new Event("ended")));
+        await r.receive("REC:host", host({ video: url + "?2" }));
+        await late();
+        await waitFor(() => expect(r.video.el.src).toMatch(/2$|^blob:/));
+        await act(async () => r.video.ready(100));
+        r.video.at(50);
+        await late();
+        expect(r.sent("CMD:playlistNext")).toEqual([]);
+        expect(r.video.el.paused).toBe(false);
+      },
+    );
+
+    it("a file I share: the queue moves on once the room shows it", async () => {
+      const r = await watching(MOVIE, MOVIE);
+      await r.receive("playlist", queued);
+      const { picked } = pickFile(r.video.el);
+      fireEvent.keyDown(document.body, { key: "/" });
+      fireEvent.click(await screen.findByText("Share a file"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Choose/ }));
+      await act(async () => picked());
+      await waitFor(() =>
+        expect(r.sent("CMD:joinScreenShare")).toEqual([[{ file: true }]]),
+      );
+      await act(async () => r.video.ready(100));
+      // The film isn't over because a very short file is
+      await act(async () => r.video.end());
+      expect(r.sent("CMD:playlistNext")).toEqual([]);
+
+      const mine = `fileshare://${r.me}`;
+      await r.receive("REC:host", host({ video: mine }));
+      await act(async () => r.video.end());
+      expect(r.sent("CMD:playlistNext")).toEqual([[mine]]);
+    });
+
+    it("someone else's file: only their player gets to its end", async () => {
+      const r = await openPage();
+      await r.receive("playlist", queued);
+      await r.receive("REC:host", host({ video: "fileshare://bob" }));
+      r.video.el.srcObject = new MediaStream();
+      await act(async () => r.video.ready(Infinity));
+      await act(async () => r.video.end());
+      expect(r.sent("CMD:playlistNext")).toEqual([]);
+      expect(r.sent("CMD:nextEpisode")).toEqual([]);
+    });
   });
 
   it("only positive intro skips are announced", async () => {

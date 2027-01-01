@@ -669,7 +669,9 @@ export function pickFile(el: HTMLVideoElement) {
   const create = vi.spyOn(document, "createElement");
   const picked = () => {
     const made = create.mock.results.map((r) => r.value as HTMLElement);
-    const input = made.findLast((e) => e.tagName === "INPUT")!;
+    const input = made.findLast(
+      (e) => e.tagName === "INPUT" && (e as HTMLInputElement).type === "file",
+    )!;
     const files = [new File(["x"], "a.mp4")];
     Object.defineProperty(input, "files", { value: files });
     input.dispatchEvent(new Event("change"));

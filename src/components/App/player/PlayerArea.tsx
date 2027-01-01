@@ -586,7 +586,7 @@ export const PlayerArea = ({
         style={{ display: native ? "block" : "none" }}
         id={VIDEO_ELEMENT_ID}
         className={styles.media}
-        onEnded={(e) => player.onVideoEnded(e.currentTarget.src)}
+        onEnded={player.onElementEnded}
         onWaiting={() => player.setWaiting(true)}
         onPlaying={() => player.setWaiting(false)}
         onCanPlay={() => player.setWaiting(false)}

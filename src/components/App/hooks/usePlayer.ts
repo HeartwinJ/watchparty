@@ -414,6 +414,15 @@ export function usePlayer(opts: {
       }
     };
 
+    /** The <video> got to its end */
+    const onElementEnded = () => {
+      const { media } = htmlRef.current;
+      // Else a file whose share is still starting: the room plays something else
+      if (media && media === store.get().roomMedia) {
+        onVideoEnded(media);
+      }
+    };
+
     /**
      * Drift correction, run on every REC:tsMap (~1 s): small drift nudges the playback rate (0.95–1.05× the room
      * speed), large drift seeks (see logic/sync.ts nextDriftAction). Updates the sync indicator.
@@ -598,6 +607,7 @@ export function usePlayer(opts: {
         }
       },
       onVideoEnded,
+      onElementEnded,
       loadYouTube,
     };
   }, [store, cmd, clientId, share]);

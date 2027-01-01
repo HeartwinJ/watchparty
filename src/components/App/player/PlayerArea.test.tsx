@@ -131,7 +131,7 @@ describe("PlayerArea states", () => {
     fireEvent(video, new Event("emptied"));
     expect(r.player.setWaiting).toHaveBeenCalledTimes(4);
     fireEvent(video, new Event("ended"));
-    expect(r.player.onVideoEnded).toHaveBeenCalled();
+    expect(r.player.onElementEnded).toHaveBeenCalled();
   });
 
   it("shows the YouTube iframe instead of the video for YouTube", () => {

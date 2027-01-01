@@ -531,6 +531,12 @@ describe("usePlayer when a video ends", () => {
       action: "ended",
       url: MEDIA,
     });
+    // The server compares it with its own, not with what a player calls it
+    await act(async () => api().onVideoEnded(`${MEDIA}?as-the-player-says-it`));
+    expect(cmd.nextEpisode).toHaveBeenLastCalledWith({
+      action: "ended",
+      url: MEDIA,
+    });
   });
 
   it("ignores ends while loading and videos shorter than the intro skip", async () => {
@@ -560,6 +566,10 @@ describe("usePlayer when a video ends", () => {
     await act(async () => api().onVideoEnded(MEDIA));
     expect(cmd.playlistNext).not.toHaveBeenCalled();
     expect(video.pause).not.toHaveBeenCalled();
+    // Someone sought back to the middle
+    time = duration / 2;
+    await act(async () => api().onVideoEnded(MEDIA));
+    expect(cmd.playlistNext).not.toHaveBeenCalled();
     time = duration;
     await act(async () => api().onVideoEnded(MEDIA));
     expect(cmd.playlistNext).toHaveBeenCalledWith(MEDIA);

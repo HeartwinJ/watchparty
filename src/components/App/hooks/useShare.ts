@@ -264,6 +264,7 @@ export function useShare(opts: {
       const video = player.html().getVideoEl();
       // Else a video that hadn't loaded yet leaves its start position to ours
       video.currentTime = 0;
+      player.html().media = `fileshare://${clientId}`;
       if (options.convert) {
         const transcoder = convert.createTranscoder(
           source,

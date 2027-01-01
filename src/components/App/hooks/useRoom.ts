@@ -299,6 +299,7 @@ export function useRoom(roomId: string) {
       const time = data.videoTS;
       roomPositionRef.current = { time, at: Date.now() };
       const onLive = (isLiveStream: boolean) => store.set({ isLiveStream });
+      player.html().media = player.usingNative() ? src : "";
       if (isDash(src)) {
         if (!(await playDash(video, src, onLive))) {
           return;

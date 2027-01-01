@@ -270,6 +270,25 @@ test("a shared file plays for everyone: pause, a late joiner, then a link instea
   await expect(option(sharer.page, /Stop sharing/)).toHaveCount(0);
 });
 
+test("when a shared file is over the queue goes on", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const sharer = await join(room, "Sharer");
+  const viewer = await join(room, "Viewer");
+  await shareFile(sharer, "short.webm");
+  await expectMoving(viewer);
+  await playUrl(viewer.page, LONG, { queue: true });
+  // A share has no seek bar: the sharer's player skips to the last seconds
+  await sharer.page.evaluate(() => {
+    document.querySelector<HTMLVideoElement>("#leftVideo")!.currentTime = 58;
+  });
+  for (const v of [sharer, viewer]) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays the link`);
+  }
+});
+
 test("a file share ends for the viewers when its sharer reloads", async ({
   join,
   baseURL,

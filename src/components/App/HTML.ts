@@ -45,6 +45,11 @@ export class HTML implements Player {
   onBoostBlocked: (() => void) | null = null;
   /** Bumped by every load, so a slow boost check never applies an outdated source */
   private loadGen = 0;
+  /**
+   * What this <video> plays, as the room knows it: its own `src` is a blob: for streams, converted videos and shared
+   * files. Empty for nothing, and for someone else's share (only the sharer's player gets to its end).
+   */
+  media = "";
   /** The selected track is "showing", so the browser draws its cues (see setNativeCues) */
   private nativeCues = false;
   /** The element last found by id: it's still ours while it plays in a document picture-in-picture window */
@@ -294,6 +299,7 @@ export class HTML implements Player {
 
   clearState = () => {
     this.loadGen++;
+    this.media = "";
     const leftVideo = this.getVideoEl();
 
     // Clear src and srcObject

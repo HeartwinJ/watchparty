@@ -86,6 +86,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   password" (top bar Invite menu and the People panel).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
+  What the `<video>` shows is often a `blob:` (streams, converted videos, shared files), so its end is reported as
+  `HTML.media`, the room's name for it: set wherever a video is loaded, empty for someone else's share.
   The YouTube player's own PLAYING/PAUSED are never sent to the room (nobody can click inside it: no YouTube
   controls, and the gesture layer covers it), so a player that pauses itself (autoplay blocked, background tab) can't
   pause everyone: one that starts on its own is paused again, one that pauses on its own shows "Press play to catch

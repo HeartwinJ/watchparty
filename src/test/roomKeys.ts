@@ -53,6 +53,7 @@ export const ROOM_KEYS = {
     "onTsMap",
     "roomSetPlaybackRate",
     "roomSetLoop",
+    "onElementEnded",
     "onVideoEnded",
     "loadYouTube",
   ]),

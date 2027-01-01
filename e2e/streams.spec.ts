@@ -70,6 +70,42 @@ for (const [kind, url] of [
   });
 }
 
+test("the queue moves on when a stream has played to its end", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  // The same player shows all three: each has to end by itself and hand over to the next one
+  const name = (url: string, title: string) => `${url}#wp-name=${title}`;
+  await playUrl(a.page, name(DASH, "First"));
+  for (const v of [a, b]) {
+    await expectMedia(v.page, streaming, `${v.label} plays the DASH stream`);
+  }
+  await playUrl(a.page, name(HLS, "Second"), { queue: true });
+  await playUrl(b.page, name(LONG, "Third"), { queue: true });
+  await a.page.getByRole("tab", { name: /Queue/ }).click();
+  const upNext = a.page.getByRole("list", { name: "Up next" });
+  await expect(upNext.getByRole("listitem")).toHaveText([/Second/, /Third/]);
+
+  await seekBarTo(b.page, 57);
+  await expect(upNext.getByRole("listitem")).toHaveText([/Third/]);
+  for (const v of [a, b]) {
+    await expectMedia(
+      v.page,
+      (m) => streaming(m) && m.time > 1 && m.time < 50,
+      `${v.label} plays the HLS stream`,
+    );
+  }
+
+  await seekBarTo(a.page, 57);
+  for (const v of [a, b]) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays the file`);
+  }
+  await expect(upNext.getByRole("listitem")).toHaveCount(0);
+});
+
 /**
  * The loudest frequency in what the video plays, in Hz (0: silence). Only for converted playback: browsers don't let a
  * page listen to a file from another host that it plays as it is.
