@@ -297,3 +297,66 @@ test("a movie plays in the release someone picked", async ({
   await expect(chatLog(a.page)).toContainText("Harbor Lights");
   expect(await leaks(a)).toEqual([]);
 });
+
+test("subtitles picked for one episode come back for the next, without the old one's timing", async ({
+  join,
+  baseURL,
+}) => {
+  const { a, b } = await start(join, await createRoom(baseURL!));
+  // OpenSubtitles' list for each episode, as the browsers get it from our server: one English file, with the episode's
+  // id as its only line
+  for (const v of [a, b]) {
+    await v.context.route("**/addon/subtitles/**", async (route) => {
+      const id = decodeURIComponent(
+        new URL(route.request().url()).pathname.split("/").pop()!,
+      );
+      const stored = await fetch(`${baseURL}/subtitle`, {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: `WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n${id}\n`,
+      });
+      const { hash } = (await stored.json()) as { hash: string };
+      await route.fulfill({
+        json: [
+          {
+            id,
+            lang: "en",
+            label: "English",
+            url: `${baseURL}/subtitle/${hash}`,
+          },
+        ],
+      });
+    });
+  }
+  const cues = (page: Page) => page.locator('[aria-live="off"]').first();
+  const offset = (page: Page) =>
+    page.evaluate(
+      () =>
+        [
+          ...document.querySelector<HTMLVideoElement>("#leftVideo")!.textTracks,
+        ].find((t) => t.mode !== "disabled")?.cues?.[0]?.startTime,
+    );
+  // Episode 2 is the first with the list above
+  await seekBarTo(a.page, 40);
+  await nextCard(a.page).getByRole("button", { name: "Play now" }).click();
+  await expectMedia(a.page, episode("S01E02"), "episode 2");
+  await showControls(a.page);
+  await a.page.getByRole("button", { name: "Subtitles", exact: true }).click();
+  await a.page.getByRole("menuitemradio", { name: /English/ }).click();
+  await a.page.keyboard.press("Escape");
+  for (const v of [a, b]) {
+    await expect(cues(v.page)).toHaveText("tt9000201:1:2");
+  }
+  // (Saved for this file by an earlier run of this test, which shares its server)
+  const saved = (await offset(b.page))!;
+  await shortcut(a.page, "]");
+  await expect.poll(() => offset(b.page)).toBeCloseTo(saved + 0.1, 3);
+
+  await seekBarTo(a.page, 40);
+  await nextCard(b.page).getByRole("button", { name: "Play now" }).click();
+  for (const v of [a, b]) {
+    await expectMedia(v.page, episode("S01E03"), `${v.label}: episode 3`);
+    await expect(cues(v.page)).toHaveText("tt9000201:1:3");
+    await expect.poll(() => offset(v.page)).toBe(0);
+  }
+});

@@ -360,7 +360,8 @@ export async function seekBarTo(page: Page, seconds: number) {
  * only unmutes. Click it away first, as a person would.
  */
 export async function dismissUnmute(page: Page) {
-  const scrim = page.locator('[class*="_unmute_"]');
+  // The control bar's Unmute button is an icon: only this one has the word on it
+  const scrim = page.locator("button", { hasText: /^Unmute$/ });
   if (await scrim.isVisible()) {
     await scrim.click();
     await expect(scrim).toHaveCount(0);
