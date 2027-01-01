@@ -143,7 +143,9 @@ describe("copyDocumentStyles", () => {
 
 describe("forwardPlayerKeys", () => {
   function setup() {
-    const from = new EventTarget() as Window;
+    const from = Object.assign(new EventTarget(), {
+      document,
+    }) as unknown as Window;
     const to = new EventTarget() as Window;
     const seen: string[] = [];
     const onKey = vi.fn((e: KeyboardEvent) => {

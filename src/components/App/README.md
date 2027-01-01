@@ -465,7 +465,8 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   `PlaybackActor`), **double-click** = fullscreen. Touch: tap = show/hide controls, double-tap left/right = ∓10 s with
   a ripple, centre = fullscreen. Speed and loop are room-wide (`CMD:playbackRate`, `CMD:loop`).
 - Keys (window listener, ignored while typing, in a modal or inside a `data-no-shortcuts` area such as the chat panel;
-  Esc always reaches it): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
+  Esc always reaches it; a control focused with the keyboard keeps its own Space, Enter and arrows, while after a mouse
+  click on it Space still plays/pauses, `trackControlFocus`): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
   sets the room to 2× via `CMD:playbackRate (2, {hold: true})` and restores the previous rate on release or window
   blur, `logic/spaceHold.ts`; hold changes post no chat line), ←/→, ↑/↓, m (the mic while in a voice call), v (the camera, only in a call), f, c
   (the open chat panel's input, else quick chat in fullscreen or with the sidebar collapsed, else

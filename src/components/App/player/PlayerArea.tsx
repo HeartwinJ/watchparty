@@ -14,7 +14,7 @@ import { VIDEO_ELEMENT_ID, YOUTUBE_ELEMENT_ID } from "../hooks/usePlayer";
 import { useRoomUi } from "../ui/RoomUi";
 import { IdleTimer, LEAVE_HIDE_MS } from "../logic/autoHide";
 import { TapDetector, getTapZone, seekForZone } from "../logic/gestures";
-import { resolveShortcut } from "../logic/shortcuts";
+import { resolveShortcut, trackControlFocus } from "../logic/shortcuts";
 import { SPACE_HOLD_RATE, SpaceHold } from "../logic/spaceHold";
 import { formatOffset } from "../logic/subtitles";
 import { ControlBar, type MenuName } from "./ControlBar";
@@ -344,6 +344,7 @@ export const PlayerArea = ({
     };
   }, [store, player, cmd, togglePlay, showOsd, idleTimer]);
 
+  useEffect(() => trackControlFocus(document), []);
   // Keyboard shortcuts (ignored while typing or in a modal; see logic/shortcuts.ts)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
