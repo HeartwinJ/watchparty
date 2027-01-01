@@ -5,7 +5,7 @@ import styles from "./Player.module.css";
 /**
  * A dark-glass player menu. Portalled into the player container (so it works in element fullscreen), or into the body
  * as a bottom sheet on a phone outside fullscreen (the inline player is too small there). Closes on Escape and on a
- * pointer down outside it (except on its own trigger, which toggles it).
+ * pointer down outside it (except on its own trigger, which toggles it); a sheet on a tap on its scrim.
  */
 export function PlayerMenu(props: {
   open: boolean;
@@ -16,12 +16,15 @@ export function PlayerMenu(props: {
   label: string;
   id: string;
   /** "drawer": as tall as the player, and its content scrolls itself (the episode list) */
-  size?: "small" | "drawer";
+  size?: "small" | "drawer" | "more";
   trigger?: React.RefObject<HTMLElement | null>;
+  /** Closing it by a tap on nothing in particular moves the focus back to the trigger, as Escape always does */
+  returnFocus?: boolean;
   children: React.ReactNode;
 }) {
-  const { open, onClose, trigger } = props;
+  const { open, onClose, trigger, returnFocus } = props;
   const ref = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
   // Callers pass a new function on every render; that mustn't run the effect again, which moves the focus
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -34,10 +37,31 @@ export function PlayerMenu(props: {
     }
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (ref.current?.contains(t) || trigger?.current?.contains(t)) {
+      if (
+        ref.current?.contains(t) ||
+        trigger?.current?.contains(t) ||
+        // Closes on the click: without the scrim, the rest of the tap would press what's under it
+        scrimRef.current === t
+      ) {
         return;
       }
       closeRef.current();
+      if (returnFocus) {
+        // After the tap, which takes the focus away from wherever it is now
+        const back = () => {
+          document.removeEventListener("pointerdown", stop, true);
+          if (document.activeElement === document.body) {
+            trigger?.current?.focus();
+          }
+        };
+        // No click came of it (a drag)
+        const stop = () => document.removeEventListener("click", back, true);
+        document.addEventListener("click", back, { capture: true, once: true });
+        document.addEventListener("pointerdown", stop, {
+          capture: true,
+          once: true,
+        });
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       // A field being edited reverts on Esc itself; the next Esc closes the menu
@@ -59,7 +83,7 @@ export function PlayerMenu(props: {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [open, trigger]);
+  }, [open, trigger, returnFocus]);
 
   if (!open) {
     return null;
@@ -67,7 +91,17 @@ export function PlayerMenu(props: {
   const sheet = props.sheet;
   const menu = (
     <>
-      {sheet && <div className={styles.sheetScrim} aria-hidden="true" />}
+      {sheet && (
+        <div
+          ref={scrimRef}
+          className={styles.sheetScrim}
+          aria-hidden="true"
+          onClick={() => {
+            onClose();
+            trigger?.current?.focus();
+          }}
+        />
+      )}
       <div
         ref={ref}
         id={props.id}
