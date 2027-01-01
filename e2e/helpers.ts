@@ -97,6 +97,7 @@ export const test = base.extend<
         });
         contexts.push(context);
         await noExternalIce(context);
+        await fakeEmojiData(context);
         if (initScript) {
           // Not on the blank page a context starts with, nor in frames that failed to load (no localStorage there)
           await context.addInitScript({
@@ -209,6 +210,29 @@ export async function hostRoom(page: Page, video?: string) {
   });
   expect(res.ok()).toBe(true);
   return ((await res.json()) as { name: string }).name;
+}
+
+/** The emoji picker gets its data from a CDN: one emoji of our own instead */
+async function fakeEmojiData(context: BrowserContext) {
+  await context.route("https://cdn.jsdelivr.net/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: {
+        categories: [{ id: "people", emojis: ["grinning"] }],
+        emojis: {
+          grinning: {
+            id: "grinning",
+            name: "Grinning Face",
+            keywords: ["smile"],
+            skins: [{ unified: "1f600", native: "\u{1F600}" }],
+            version: 1,
+          },
+        },
+        aliases: {},
+        sheet: { cols: 61, rows: 61 },
+      },
+    }),
+  );
 }
 
 /** Calls need ICE servers; hand out an unreachable local STUN server so tests never contact Cloudflare. */
