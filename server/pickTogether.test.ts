@@ -507,7 +507,7 @@ describe("PickSession", () => {
       result: { card: { id: "one" }, via: "shortlist", by: { id: "b" } },
     });
     // A shortlist pick can't "keep swiping"
-    expect(s.keepSwiping()).toBe(false);
+    expect(s.keepSwiping(0)).toBe(false);
     expect(s.choose("one", { id: "b" })).toBe(false);
   });
 
@@ -559,15 +559,15 @@ describe("PickSession", () => {
       s.swipe(p, "tt1", "yes", 2);
     }
     expect(s.status).toBe("matched");
-    expect(s.keepSwiping()).toBe(true);
-    expect(s.keepSwiping()).toBe(false);
+    expect(s.keepSwiping(0)).toBe(true);
+    expect(s.keepSwiping(0)).toBe(false);
     expect(s.status).toBe("active");
     expect(s.checkAll(2)).toBe(false);
     s.swipe("a", "tt2", "yes", 2);
     expect(s.swipe("b", "tt2", "yes", 2)).toBe("match");
     expect(s.picked?.card.id).toBe("tt2");
     // The earlier match isn't on a later shortlist
-    s.keepSwiping();
+    s.keepSwiping(0);
     s.toShortlist();
     expect(
       (s.snapshot() as Extract<PickState, { status: "shortlist" }>).shortlist,

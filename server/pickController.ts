@@ -432,7 +432,7 @@ export class PickController {
         }
         return;
       case "continue":
-        if (s.keepSwiping()) {
+        if (s.keepSwiping(this.now())) {
           this.dealAll();
           this.afterProgress();
         }
