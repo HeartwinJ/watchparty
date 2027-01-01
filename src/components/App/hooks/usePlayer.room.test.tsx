@@ -94,11 +94,11 @@ describe("what I press", () => {
   it("volume stays within 0..1, also once a call talks over it", async () => {
     const r = await playing();
     const { player } = r.room();
-    player.localSetVolume(3);
-    expect(r.video.el.volume).toBe(1);
     player.html().setDuck(0.25);
+    player.localSetVolume(3);
     expect(r.video.el.volume).toBe(0.25);
     player.html().setDuck(1);
+    expect(r.video.el.volume).toBe(1);
     player.localSetVolume(-1);
     expect(r.video.el.volume).toBe(0);
   });
