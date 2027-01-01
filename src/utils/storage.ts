@@ -4,10 +4,15 @@ const page = new Map<string, string>();
 
 export const deviceStorage = {
   getItem(key: string): string | null {
+    // One that couldn't be saved is newer than what storage still has
+    const unsaved = page.get(key);
+    if (unsaved !== undefined) {
+      return unsaved;
+    }
     try {
-      return window.localStorage.getItem(key) ?? page.get(key) ?? null;
+      return window.localStorage.getItem(key);
     } catch {
-      return page.get(key) ?? null;
+      return null;
     }
   },
   setItem(key: string, value: string) {
