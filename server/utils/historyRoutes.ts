@@ -7,7 +7,7 @@
  *   saved position, hosted by the caller (403 {error:"room_limit", limit} when they host too many), or with `roomId`
  *   one of the caller's rooms (they host it, or are the platform owner; 403 forbidden otherwise, 404 room_not_found),
  *   which switches to it there (see openRoom in app.ts). The entry moves to that room. Finished items restart from
- *   the beginning.
+ *   the beginning. A room whose people are playing that video already is left alone, and so is the entry.
  * Series progress (utils/seriesProgress.ts), only ever the caller's own:
  * - GET /history/series → SeriesProgressItem[] (newest first; `next` = the episode after a finished one, from the
  *   catalog; never any URL)
@@ -95,6 +95,12 @@ export type HistoryRouterOptions = {
     name?: string | null;
     img?: string | null;
   }) => OpenRoomResult;
+  /** Whether people in that room (untrusted id, no slash) are playing this video already: then createRoom changes nothing */
+  isWatching?: (
+    roomId: unknown,
+    video: string,
+    meta: VideoMeta | null,
+  ) => boolean;
   /** A room's history rows changed here: its open History tabs get the new list */
   onChange?: (roomId: string) => void;
   /** The episode after `meta` from the catalog (null: none, or not aired yet). Without it `next` is always null. */
@@ -306,8 +312,18 @@ export function createHistoryRouter(opts: HistoryRouterOptions) {
     }
     const position = entry.finished ? 0 : Math.max(0, entry.position);
     const name = [entry.title, entry.subtitle].filter(Boolean).join(" · ");
+    const watching = opts.isWatching?.(
+      chosenRoomOf(req),
+      entry.url,
+      entry.meta,
+    );
     const roomId = startRoom(req, res, entry.url, entry.meta, position, name);
     if (!roomId) {
+      return;
+    }
+    if (watching) {
+      // Nothing started there, so the room's own entry stays right and this one stays where it is
+      res.json({ roomId: roomId.replace(/^\//, "") });
       return;
     }
     // Move the entry to the new room, so Home shows one card and the new room keeps the known duration

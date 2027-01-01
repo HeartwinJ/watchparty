@@ -82,6 +82,7 @@ import {
   createHistoryRouter,
   type OpenRoomResult,
 } from "./utils/historyRoutes.ts";
+import { subtitleOffsetKey } from "./utils/subtitleOffset.ts";
 import { createWatchlistRouter } from "./utils/watchlistRoutes.ts";
 import { listWatchlist } from "./utils/watchlistStore.ts";
 import {
@@ -713,11 +714,33 @@ export function createApp(
   }
 
   /**
+   * Whether people in a room are playing this video already (the same episode counts, whatever its stream): resuming it
+   * there from Home leaves playback alone
+   */
+  function isWatching(
+    roomId: unknown,
+    video: string,
+    meta: VideoMeta | null,
+  ): boolean {
+    const room =
+      typeof roomId === "string" ? rooms.get("/" + roomId) : undefined;
+    const key = subtitleOffsetKey(video, meta);
+    return Boolean(
+      room?.roster.length &&
+      // Waiting for someone (ready check) isn't a pause
+      (!room.paused || room.readyCheck.getState().active) &&
+      key &&
+      key === subtitleOffsetKey(room.video, room.videoMeta),
+    );
+  }
+
+  /**
    * Home's Continue watching and Watch later: starts `video` (when given) in a new room hosted by `user` (paused at
    * `position`, 403 room_limit like /createRoom) or, with `roomId` (no slash, untrusted), in one of the caller's
    * rooms: fail closed, only the room's host and the platform owner (403 forbidden), 404 for an unknown room. In a room
    * with people in it the video starts for everyone at `position`, with a personless "Now playing … (started from
-   * Home)" chat line; an empty room gets it paused. Never logs or returns the URL.
+   * Home)" chat line; an empty room gets it paused. `resume`: a room that's watching it already is left alone. Never
+   * logs or returns the URL.
    */
   function openRoom(opts: {
     user: Account;
@@ -725,6 +748,7 @@ export function createApp(
     video: string | null;
     meta: VideoMeta | null;
     position: number;
+    resume?: boolean;
     hint: { name: string | null; img: string | null } | null;
   }): OpenRoomResult {
     const { user, video, meta, position, hint } = opts;
@@ -759,7 +783,7 @@ export function createApp(
     if (!user.platformOwner && room.hostUserId !== user.id) {
       return { status: 403, error: "forbidden" };
     }
-    if (video) {
+    if (video && !(opts.resume && isWatching(opts.roomId, video, meta))) {
       room.cmdHost(
         null,
         video,
@@ -829,8 +853,10 @@ export function createApp(
           video,
           meta,
           position,
+          resume: true,
           hint: { name: name ?? null, img: img ?? null },
         }),
+      isWatching,
       onChange: (roomId) => rooms.get(roomId)?.historyChanged(),
       nextEpisode: async (meta) => {
         const ep = await addonServices.catalog.nextEpisode(meta.type, meta.id);
