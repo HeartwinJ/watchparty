@@ -6,7 +6,7 @@ One SQLite file, `$DATA_DIR/watchparty.db` (default `./data`, gitignored, WAL mo
 
 `ended_sessions` (migration 12, `server/utils/endedSessions.ts`: sid, expiresAt) holds sessions that logged out, until their token would have expired.
 
-Schema changes go in `MIGRATIONS` in `server/utils/db.ts`, tracked with `PRAGMA user_version`; `SCHEMA_VERSION` is the latest one (the restore check compares backups with it). The server refuses to start on a database with a newer schema than it knows. The database file and the backups are only readable by the server's user (mode 0600). An entry is SQL or a list of steps, where a step may also be a function that moves data (migration 11); every step of one migration runs in the same transaction.
+Schema changes go in `MIGRATIONS` in `server/utils/db.ts`, tracked with `PRAGMA user_version`; `SCHEMA_VERSION` is the latest one (the restore check compares backups with it). A new migration also gets its version at the end of `server/test/schemas.sql`, a frozen copy of what each version made, which the upgrade tests start from. The server refuses to start on a database with a newer schema than it knows. The database file and the backups are only readable by the server's user (mode 0600). An entry is SQL or a list of steps, where a step may also be a function that moves data (migration 11); every step of one migration runs in the same transaction.
 
 ## Room persistence and lifetime
 
