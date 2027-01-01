@@ -14,9 +14,12 @@ export interface FakeRequest {
   /** The values of the route's `:params` */
   params: Record<string, string>;
 }
-/** A Response as is, anything else as 200 JSON; throw to have the request fail like a dead network */
-type Answer = unknown;
-export type Handler = Answer | ((req: FakeRequest) => Answer | Promise<Answer>);
+/** A Response as is, anything else as 200 JSON; a function may throw to have the request fail like a dead network */
+export type Handler =
+  | Response
+  | Record<string, unknown>
+  | readonly unknown[]
+  | ((req: FakeRequest) => unknown);
 
 export const status = (code: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), {
