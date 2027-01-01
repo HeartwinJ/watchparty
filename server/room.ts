@@ -855,6 +855,8 @@ export class Room {
     this.history.setIntroSkip(data, skipped);
     this.paused = false;
     this.subtitle = "";
+    // Not announced yet, and it was about the previous video
+    clearTimeout(this.subtitleOffsetChatTimer);
     this.loop = false;
     this.playbackRate = 1;
     setLoadedTiming(this, loadSubtitleTiming(this, data, meta));
