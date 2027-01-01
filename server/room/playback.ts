@@ -87,6 +87,9 @@ async function hostYouTubeList(room: Room, socket: Socket, data: string) {
 }
 
 function playVideo(room: Room, socket: Socket) {
+  if (!room.video) {
+    return;
+  }
   applyReadyCheck(room, room.readyCheck.cancel(Date.now()));
   room.introSkip.interact();
   socket.broadcast.emit("REC:play", room.video, room.getActor(socket));
@@ -100,6 +103,9 @@ function playVideo(room: Room, socket: Socket) {
 }
 
 function pauseVideo(room: Room, socket: Socket) {
+  if (!room.video) {
+    return;
+  }
   applyReadyCheck(room, room.readyCheck.cancel(Date.now()));
   room.introSkip.interact();
   socket.broadcast.emit("REC:pause", room.getActor(socket));
@@ -116,7 +122,7 @@ function pauseVideo(room: Room, socket: Socket) {
 export function seekVideo(room: Room, socket: Socket, data: unknown) {
   // Must be a real number: Number(null), Number("") etc. would silently become 0, and
   // NaN/Infinity serialize to null and break clients
-  if (typeof data !== "number" || !Number.isFinite(data)) {
+  if (!room.video || typeof data !== "number" || !Number.isFinite(data)) {
     return;
   }
   room.videoTS = data;

@@ -48,7 +48,7 @@ Clients identify themselves with a `clientId` (a UUID, in the handshake query) a
 
 `CMD:playbackIssue {reason}` (≤ 200 chars; ignored when no video is set; 1 per user per 10 s and 6 per room per minute) is broadcast as `REC:playbackIssue {userId, name, reason}`.
 
-**Seeking**: `CMD:seek <number>` sets the room time, clears `tsMap` (`REC:tsMap {}` to everyone) and ignores `CMD:ts` for 1 s, so drift correction doesn't pull the room back to the old position (`CMD:ts` otherwise only ever raises the room time, except negative live-stream times); it also ends an intro skip, may withdraw the next-episode card, posts a `seek` chat line, saves history and sends `REC:seek` to everyone else.
+**Seeking**: `CMD:seek <number>` sets the room time, clears `tsMap` (`REC:tsMap {}` to everyone) and ignores `CMD:ts` for 1 s, so drift correction doesn't pull the room back to the old position (`CMD:ts` otherwise only ever raises the room time, except negative live-stream times); it also ends an intro skip, may withdraw the next-episode card, posts a `seek` chat line, saves history and sends `REC:seek` to everyone else. `CMD:play`, `CMD:pause` and `CMD:seek` do nothing in a room without a video.
 
 `CMD:ts <seconds>` reports a player's position: it only ever raises the room time (a lagging viewer can't hold the room back), except negative live-stream times, and it's ignored for 1 s after a host change or a seek. `REC:tsMap` (everyone's normalized positions) goes to everyone every second while a video is set. `CMD:duration <seconds>` reports the current video's duration (history's finished flag, intro skip). `CMD:askHost` re-sends `REC:host` to that socket. `CMD:loop <boolean>` broadcasts `REC:loop`.
 
