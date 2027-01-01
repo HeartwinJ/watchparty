@@ -169,3 +169,26 @@ describe("RoomAccess", () => {
     expect(access.isRevoked(`guest-${MAX_REVOKED_GUESTS + 9}`)).toBe(true);
   });
 });
+
+describe("old and unusual data", () => {
+  it("stays locked when `enabled` is missing or isn't false", () => {
+    for (const enabled of [undefined, null, 0, "", "false", true]) {
+      const access = RoomAccess.from({ password: "movie", enabled, epoch: 3 });
+      expect([enabled, access.enabled, access.epoch]).toEqual([
+        enabled,
+        true,
+        3,
+      ]);
+      expect(access.checkPassword("wrong")).toBe(false);
+    }
+    expect(RoomAccess.from({ password: "movie", enabled: false }).enabled).toBe(
+      false,
+    );
+  });
+
+  it("counts characters, not UTF-16 units, in a password", () => {
+    expect(normalizeRoomPassword("🍿".repeat(64))).toBe("🍿".repeat(64));
+    expect(normalizeRoomPassword("🍿".repeat(65))).toBeUndefined();
+    expect(normalizeRoomPassword("🍿🍿")).toBeUndefined();
+  });
+});
