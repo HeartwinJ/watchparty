@@ -78,7 +78,8 @@ export default defineConfig({
       // As browsers ship: no sound before someone touches the page
       name: "autoplay",
       testMatch: SPECS.autoplay,
-      use: { ...open, launchOptions: { args: ARGS } },
+      // Tracing runs scripts in the page, which Chromium takes for someone touching it
+      use: { ...open, launchOptions: { args: ARGS }, trace: "off" },
     },
   ] satisfies PlaywrightTestConfig["projects"],
   webServer: [
