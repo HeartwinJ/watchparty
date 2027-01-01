@@ -29,6 +29,15 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Socket** (`socketEvents.ts`): `ServerToClientEvents`/`ClientToServerEvents` type every event. Names and payloads
   match `server/room.ts` and `server/room/*.ts` exactly (see `docs/protocol.md`). Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
   never emit raw strings. Child components get `cmd` (or one function from it), not the socket.
+- **Offline** (`useRoomSocket`, `createRoomCommands`): once the connection has dropped, commands aren't buffered for the
+  reconnect. What a person pressed shows a "You're offline" toast (and a line on the player) and only affects this
+  device; `REC:host` puts the player back on the room after reconnecting. Exceptions, sent once reconnected
+  (`SENT_AFTER_RECONNECT`): chat messages and the History tab's read. Commands from before the
+  first connection wait for it. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
+  starting something slow (a share).
+- **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
+  full-screen card is for a failed first connection and for refusals (room gone, opened in another tab). Guests get no
+  Go home on it.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.
@@ -49,7 +58,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   again. Signed-in people start with their username.
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
   `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
-  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop sharing").
+  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop
+  sharing"), unless the sharer isn't in the room (`canStopMedia`).
 - **Download video** (host and platform owner): ⋯ menu → "Download video", shown when `canDownloadVideo(state)`
   (`shell/download.ts`: `canControlRoom`, not a ghost, and `state.videoMeta.source === "aiostreams"` with a non-share
   video). `downloadRoomVideo(roomId)` asks `GET /rooms/:roomId/download?check=1` (a refusal is a toast), then clicks a
@@ -82,7 +92,9 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   ENDED (else `onVideoEnded` took the end for a stale one and the queue didn't advance), and `seekVideo` caps at the
   duration (YouTube restarts a video seeked well past its end).
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
-  state. `state.isPublishing` drives the UI.
+  state. `state.isPublishing` drives the UI. `REC:host` with our own share but no stream for it (a reload, or we
+  stopped offline) ends it at once (`endLostShare`); with someone else's share or another video, `leaveShare` closes the
+  connections and gives our stream back. The server ends a share whose sharer stays away for 10 s.
 
 ## Files
 
@@ -448,11 +460,16 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   which draws its own; it never takes clicks), the sync status, the drift controller backing off and the ready check.
 - Controls read the player through `usePlaybackState` (`<video>` events; YouTube polled every 250 ms). They auto-hide
   with the cursor after 2.5 s while playing (`IdleTimer`), and stay while paused, hovered, or a menu/quick chat is open.
+- The bar fits every player width (container queries in `Player.module.css`, `e2e/control-bar.spec.ts`): next to the
+  sidebar a narrow player drops the boost badge, then ±10 s (arrow keys, double-tap, seek bar), then the duration, and
+  shrinks the buttons; the volume slider takes the time's place while it's open. Never hide a control there that has no
+  other way in.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
   `PlaybackActor`), **double-click** = fullscreen. Touch: tap = show/hide controls, double-tap left/right = ∓10 s with
   a ripple, centre = fullscreen. Speed and loop are room-wide (`CMD:playbackRate`, `CMD:loop`).
 - Keys (window listener, ignored while typing, in a modal or inside a `data-no-shortcuts` area such as the chat panel;
-  Esc always reaches it): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
+  Esc always reaches it; a control focused with the keyboard keeps its own Space, Enter and arrows, while after a mouse
+  click on it Space still plays/pauses, `trackControlFocus`): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
   sets the room to 2× via `CMD:playbackRate (2, {hold: true})` and restores the previous rate on release or window
   blur, `logic/spaceHold.ts`; hold changes post no chat line), ←/→, ↑/↓, m (the mic while in a voice call), v (the camera, only in a call), f, c
   (the open chat panel's input, else quick chat in fullscreen or with the sidebar collapsed, else

@@ -8,7 +8,7 @@ import type { RoomStore } from "../roomState";
 import type { RoomCommands, SignalMessage } from "../socketEvents";
 import type { PlayerApi } from "./usePlayer";
 import type { ConvertApi } from "./useConvert";
-import { findSharer } from "../logic/media";
+import { findSharer, parseShareUrl } from "../logic/media";
 import { stripExtmapAllowMixed, tuneAnswerSdp } from "../logic/sdp";
 
 /**
@@ -32,6 +32,20 @@ export const createShareSession = (): ShareSession => ({
   isFile: false,
   publisherConns: {},
 });
+
+/** Resolves once the video knows its tracks (true), or can't be played (false) */
+const videoLoaded = (video: HTMLMediaElement) =>
+  new Promise<boolean>((resolve) => {
+    const done = (loaded: boolean) => {
+      video.removeEventListener("loadedmetadata", onLoaded);
+      video.removeEventListener("error", onError);
+      resolve(loaded);
+    };
+    const onLoaded = () => done(true);
+    const onError = () => done(false);
+    video.addEventListener("loadedmetadata", onLoaded);
+    video.addEventListener("error", onError);
+  });
 
 /**
  * Screen share and file share. Both publish a MediaStream peer-to-peer to every viewer: the room media becomes
@@ -61,28 +75,66 @@ export function useShare(opts: {
       store.set({ isPublishing: Boolean(stream) });
     };
 
-    const stopPublishing = async () => {
+    /**
+     * The room's video isn't this share anymore (it ended, or someone replaced it): close its connections and, unless
+     * we're just starting our own, give our stream back.
+     */
+    const leaveShare = ({ keepStream = false } = {}) => {
+      session.consumerConn?.close();
+      session.consumerConn = undefined;
+      Object.values(session.publisherConns).forEach((pc) => {
+        pc.close();
+      });
+      session.publisherConns = {};
+      if (keepStream) {
+        return;
+      }
       convert.stopConvert();
       if (session.localStream) {
-        cmd.leaveScreenShare();
         // We don't actually need to unmute if it's a fileshare but this is fine
         player.localSetMute(false);
       }
       session.localStream?.getTracks().forEach((track) => {
         track.stop();
       });
-      if (session.consumerConn) {
-        session.consumerConn.close();
-        session.consumerConn = undefined;
-      }
-      Object.values(session.publisherConns).forEach((pc) => {
-        pc.close();
-      });
-      session.publisherConns = {};
       setLocalStream(undefined, false);
     };
 
+    /** Ends our share for everyone (offline: once we're back, see endLostShare) */
+    const stopPublishing = async () => {
+      if (session.localStream) {
+        cmd.leaveScreenShare();
+      }
+      leaveShare();
+    };
+
+    /**
+     * REC:host says the room shows our share, but this page has no stream for it: it was reloaded, or we stopped
+     * while offline. Ends the share and returns true.
+     */
+    const endLostShare = (media: string) => {
+      if (
+        session.localStream ||
+        store.get().ghost ||
+        parseShareUrl(media)?.sharerId !== clientId
+      ) {
+        return false;
+      }
+      cmd.leaveScreenShare();
+      return true;
+    };
+
+    /** The share couldn't be announced (the connection dropped while it was starting): give everything back */
+    const abandonShare = () => {
+      session.localStream?.getTracks().forEach((track) => track.stop());
+      setLocalStream(undefined, false);
+      convert.stopConvert();
+    };
+
     const startScreenShare = async () => {
+      if (cmd.blockedOffline()) {
+        return;
+      }
       if (navigator.mediaDevices.getDisplayMedia) {
         const stream = await navigator.mediaDevices.getDisplayMedia({
           //@ts-expect-error
@@ -99,7 +151,9 @@ export function useShare(opts: {
         setLocalStream(stream, false);
         // Warm the ICE server cache before viewers start connecting
         await getIceServers();
-        cmd.joinScreenShare(false);
+        if (cmd.joinScreenShare(false) === false) {
+          abandonShare();
+        }
       }
     };
 
@@ -115,6 +169,9 @@ export function useShare(opts: {
       }
       if (!options.convert && typeof source === "string") {
         // A cross-origin <video> can't be captured; URL shares always go through the converter
+        return false;
+      }
+      if (cmd.blockedOffline()) {
         return false;
       }
       convert.stopConvert();
@@ -161,9 +218,27 @@ export function useShare(opts: {
       if (!stream) {
         return false;
       }
+      // The stream gets its tracks once the file loaded: viewers who connect before that would never get any
+      if (stream.getTracks().length === 0) {
+        const loaded = await videoLoaded(video);
+        if (session.localStream !== stream) {
+          // Stopped meanwhile
+          return false;
+        }
+        if (!loaded) {
+          abandonShare();
+          showError(
+            "This browser can't play that file. Try converting it while sharing.",
+          );
+          return false;
+        }
+      }
       // Warm the ICE server cache before viewers start connecting
       await getIceServers();
-      cmd.joinScreenShare(true);
+      if (cmd.joinScreenShare(true) === false) {
+        abandonShare();
+        return false;
+      }
       return true;
     };
 
@@ -327,6 +402,8 @@ export function useShare(opts: {
       startFileShare,
       startUrlShare,
       stopPublishing,
+      leaveShare,
+      endLostShare,
       setupRTCConnections,
       handleSignal,
     };

@@ -8,10 +8,14 @@ import {
 } from "../../../test/browserFakes";
 
 let autoplay = true;
+let autoplayTests = 0;
 let mobile = false;
 vi.mock("../../../utils/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/utils")>()),
-  testAutoplay: async () => autoplay,
+  testAutoplay: async () => {
+    autoplayTests++;
+    return autoplay;
+  },
   isMobile: () => mobile,
 }));
 
@@ -144,6 +148,34 @@ describe("usePlayer playback", () => {
     await act(() => api().localPlay());
     expect(get().isAutoPlayable).toBe(false);
     expect(video.muted).toBe(true);
+  });
+
+  it("localPlay doesn't try a test clip once someone used the page: it can make the browser pause the video", async () => {
+    autoplay = false;
+    autoplayTests = 0;
+    vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+    try {
+      const { api, get } = setup({ state: { isAutoPlayable: false } });
+      await act(() => api().localPlay());
+      expect(autoplayTests).toBe(0);
+      expect(get().isAutoPlayable).toBe(true);
+      expect(video.muted).toBe(false);
+      expect(video.play).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("localPlay starts muted, with the Unmute button, when the browser refuses the sound after all", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { api, get } = setup();
+    (video.play as any).mockRejectedValueOnce(
+      Object.assign(new Error("no"), { name: "NotAllowedError" }),
+    );
+    await act(() => api().localPlay());
+    expect(get().isAutoPlayable).toBe(false);
+    expect(video.muted).toBe(true);
+    expect(video.play).toHaveBeenCalledTimes(2);
   });
 
   it("localPlay mutes the screen sharer (no echo)", async () => {

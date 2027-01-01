@@ -35,6 +35,9 @@ const MEMORY_ONLY = [
   "call",
   "callPeople",
   "callExpiryTimer",
+  // A speed held with Space (the saved speed is the one from before), and a share's sharer who dropped out
+  "rateHold",
+  "sharerGoneSince",
   // Around the current video: looked up again, or about people who are gone
   "readyCheck",
   "introSkip",

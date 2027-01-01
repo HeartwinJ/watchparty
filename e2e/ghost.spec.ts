@@ -1,17 +1,9 @@
 import { expect, type Page } from "@playwright/test";
-import { E2E_ADMIN, E2E_PASSWORD } from "./env.ts";
-import { test, waitForRoom } from "./helpers.ts";
+import { E2E_ADMIN } from "./env.ts";
+import { login, test, uniqueName, waitForRoom } from "./helpers.ts";
 
 // Ghost spectate (GHOST_SPECTATE=true on the accounts server, the "auth" project): the platform owner in a room a
 // member hosts is invisible and read-only until they join visibly.
-
-async function login(page: Page) {
-  await page.goto("/");
-  await page.getByLabel("Username", { exact: true }).fill(E2E_ADMIN);
-  await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
-}
 
 const inTheRoom = (page: Page) => page.getByText(/^In the room · \d+$/);
 
@@ -27,7 +19,7 @@ test("the platform owner watches a member's room invisibly, then joins visibly",
   // A member signs up and hosts a room
   const member = await join(null, "Member");
   await member.page.goto(`/invite/${token}`);
-  await member.page.getByLabel("Username", { exact: true }).fill("kim");
+  await member.page.getByLabel("Username", { exact: true }).fill(uniqueName());
   await member.page
     .getByLabel("Password", { exact: true })
     .fill("member-password");

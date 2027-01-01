@@ -70,13 +70,21 @@ const watchRoomId = (pathname: string) => {
   return route.name === "watch" ? route.roomId : null;
 };
 
-// A "#pw=" room password from the link, read (and removed from the address bar) once per page load
-let linkPassword: { roomId: string; password: string } | null | undefined;
+interface LinkPassword {
+  roomId: string;
+  password: string;
+}
+/** Reads a "#pw=" room password from the address bar and removes it from there */
+function readLinkPassword(): LinkPassword | null {
+  const roomId = watchRoomId(window.location.pathname);
+  const password = takePasswordFromHash();
+  return roomId && password ? { roomId, password } : null;
+}
+// The one the page was opened with, read once per page load
+let linkPassword: LinkPassword | null | undefined;
 function takeLinkPassword() {
   if (linkPassword === undefined) {
-    const roomId = watchRoomId(window.location.pathname);
-    const password = takePasswordFromHash();
-    linkPassword = roomId && password ? { roomId, password } : null;
+    linkPassword = readLinkPassword();
   }
   return linkPassword;
 }
@@ -93,8 +101,23 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(authReducer, initialAuthState);
   const route = useRoute();
   const roomId = route.name === "watch" ? route.roomId : null;
-  // Strip "#pw=" right away, before anything else renders
-  const fromLink = takeLinkPassword();
+  // Strip "#pw=" right away, before anything else renders. `n` goes up with every link opened in this tab
+  const [fromLink, setFromLink] = useState(() => ({
+    link: takeLinkPassword(),
+    n: 0,
+  }));
+  useEffect(() => {
+    // An invite link pasted into a tab that's already on this room only changes the fragment: no page load
+    const onHashChange = () => {
+      const link = readLinkPassword();
+      if (link) {
+        linkPassword = link;
+        setFromLink(({ n }) => ({ link, n: n + 1 }));
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     if (state.status !== "loading") {
@@ -241,11 +264,14 @@ export const AuthGate = ({ children }: { children: React.ReactNode }) => {
     case "roomJoin":
       return (
         <RoomJoinScreen
-          key={view.roomId}
+          // A new link starts over and joins with its password
+          key={`${view.roomId}/${fromLink.n}`}
           roomId={view.roomId}
           lost={view.lost}
           linkPassword={
-            fromLink?.roomId === view.roomId ? fromLink.password : undefined
+            fromLink.link?.roomId === view.roomId
+              ? fromLink.link.password
+              : undefined
           }
           onJoined={() => dispatch({ type: "roomJoined", roomId: view.roomId })}
           onOwnerLogin={() => dispatch({ type: "showLogin", show: true })}

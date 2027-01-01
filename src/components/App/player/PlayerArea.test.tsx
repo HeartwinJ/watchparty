@@ -310,6 +310,7 @@ describe("PlayerArea keyboard", () => {
     keyUp(" ");
     expect(r.player.roomSetPlaybackRate).toHaveBeenLastCalledWith(1.25, {
       hold: true,
+      end: true,
     });
     expect(r.player.roomTogglePlay).not.toHaveBeenCalled();
   });
@@ -323,6 +324,7 @@ describe("PlayerArea keyboard", () => {
     });
     expect(r.player.roomSetPlaybackRate).toHaveBeenLastCalledWith(1, {
       hold: true,
+      end: true,
     });
     keyUp(" ");
     expect(r.player.roomTogglePlay).not.toHaveBeenCalled();

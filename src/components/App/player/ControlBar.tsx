@@ -158,7 +158,7 @@ export function ControlBar(props: {
         {seekable && !ghost && (
           <>
             <button
-              className={`${styles.btn} ${styles.desktopOnly}`}
+              className={`${styles.btn} ${styles.desktopOnly} ${styles.skipBtn}`}
               aria-label="Back 10 seconds"
               title="Back 10 s (←)"
               onClick={() => player.roomSeekBy(-10)}
@@ -166,7 +166,7 @@ export function ControlBar(props: {
               <IconRewindBackward10 size={22} />
             </button>
             <button
-              className={`${styles.btn} ${styles.desktopOnly}`}
+              className={`${styles.btn} ${styles.desktopOnly} ${styles.skipBtn}`}
               aria-label="Forward 10 seconds"
               title="Forward 10 s (→)"
               onClick={() => player.roomSeekBy(10)}
@@ -209,7 +209,10 @@ export function ControlBar(props: {
           <span className={styles.time}>
             {formatTimestamp(playback.currentTime) || "0:00"}
             {!state.isLiveStream && (
-              <span> / {formatTimestamp(playback.duration)}</span>
+              <span className={styles.duration}>
+                {" "}
+                / {formatTimestamp(playback.duration)}
+              </span>
             )}
           </span>
         ) : null}

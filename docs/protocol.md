@@ -44,7 +44,7 @@ Clients identify themselves with a `clientId` (a UUID, in the handshake query) a
 
 `CMD:videoMeta {url, meta: VideoMeta|null}` attaches AIOStreams metadata (`{source:"aiostreams", type, id, imdbId, season, episode, title, episodeTitle, poster, bingeGroup}`, validated in `videoMeta.ts`, ≤ 4 KB) to the current video only if `url` still matches; it's serialized with the room, cleared by every host change and broadcast as `REC:videoMeta` (also sent on connect).
 
-`CMD:playbackRate <rate> [{hold: true}]` sets the room speed (0.0625–16) and broadcasts `REC:playbackRate`; it posts a `playbackRate` chat line unless `hold` (holding Space: 2× and back).
+`CMD:playbackRate <rate> [{hold: true, end?: true}]` sets the room speed (0.0625–16) and broadcasts `REC:playbackRate`; it posts a `playbackRate` chat line unless `hold` (holding Space: 2×, then `end: true` on release). The server remembers who's holding (`room.rateHold`): the room goes back to the speed from before once everyone holding has let go or disconnected, so a dropped connection never leaves it at 2×. A release's rate is ignored, a speed chosen meanwhile or a new video stays, and 2× is never saved. Older pages release with a second `hold` without `end`.
 
 `CMD:playbackIssue {reason}` (≤ 200 chars; ignored when no video is set; 1 per user per 10 s and 6 per room per minute) is broadcast as `REC:playbackIssue {userId, name, reason}`.
 
@@ -101,7 +101,7 @@ After 1.5 s without further edits by the same person, each setting that ended up
 
 ## Ready check (`server/room/readyCheck.ts`, `server/readyCheck.ts`)
 
-**Ready check** (`readyCheck.ts`, pure state machine; `server/room/readyCheck.ts` applies its effects): clients send `CMD:readyState {ready, buffering?, time?}` when it changes; when `roomSettings.readyCheck` is on (clients only report then) a debounced stall (`buffering`) or a join mid-play (not a quick reconnect) pauses everyone (`REC:pause` without actor, plus `REC:seek` to the stalled viewer's `time`) and broadcasts `REC:readyCheck {active, waitingFor: clientIds, deadline, reason, trigger}`; it resumes (`REC:play`) when everyone waited for is ready, has left or never reported (5 s grace), after 30 s, or on `CMD:readyCheckSkip`. Manual play/pause and host changes cancel it; turning the setting off during a check ends it and resumes. The ended state carries `outcome` (`ready|timeout|skipped|cancelled`) and `actorId`; it's sent on connect too. Never for screen/file share.
+**Ready check** (`readyCheck.ts`, pure state machine; `server/room/readyCheck.ts` applies its effects): clients send `CMD:readyState {ready, buffering?, time?}` when it changes; when `roomSettings.readyCheck` is on (clients only report then) a debounced stall (`buffering`) or a join mid-play (not a quick reconnect: back within 15 s of leaving) pauses everyone (`REC:pause` without actor, plus `REC:seek` to the stalled viewer's `time`) and broadcasts `REC:readyCheck {active, waitingFor: clientIds, deadline, reason, trigger}`; it resumes (`REC:play`) when everyone waited for is ready, has left or never reported (5 s grace), after 30 s, or on `CMD:readyCheckSkip`. Manual play/pause and host changes cancel it; turning the setting off during a check ends it and resumes. The ended state carries `outcome` (`ready|timeout|skipped|cancelled`) and `actorId`; it's sent on connect too. Never for screen/file share.
 
 ## Skip intro (`server/introSkip.ts`, room effects in `server/room/playback.ts`)
 
@@ -175,7 +175,9 @@ Rules for changing it:
 
 ## Screen and file share (`server/room/screenShare.ts`)
 
-Screen/file share is P2P WebRTC, signaled via `CMD:joinScreenShare`/`CMD:leaveScreenShare`/`signalSS`. Starting a share hosts `screenshare://<clientId>` or `fileshare://<clientId>` as the room's video (one share at a time: `errorMessage` "There is already an active share in this room"); `CMD:leaveScreenShare` from the sharer clears the video. `signalSS {to, msg, sharer?}` is relayed to that person's socket with `from`.
+Screen/file share is P2P WebRTC, signaled via `CMD:joinScreenShare`/`CMD:leaveScreenShare`/`signalSS`. Starting a share hosts `screenshare://<clientId>` or `fileshare://<clientId>` as the room's video (one share at a time: `errorMessage` "There is already an active share in this room"); `CMD:leaveScreenShare` from the sharer clears the video (from anyone else: `errorMessage` "Not the active sharer", or nothing when nobody is sharing). `signalSS {to, msg, sharer?}` is relayed to that person's socket with `from`.
+
+**When the sharer drops out**: their video lives in their browser, so viewers would be left on its last frame. The room's one-second timer (`expireShare`) ends the share like Stop sharing (the queue's next item plays) once the sharer has been out of the room for `SHARE_GRACE_MS` (10 s); back within that, the share carries on (the peer connections survive a network blip). A share loaded from the database after a restart gets the same 10 s. A ghost is never in the roster, so it doesn't count as the sharer being there. Meanwhile anyone may press Stop video (`CMD:host ""`) or start their own share, which replaces the old one. A sharer who reloads has lost the stream: the page sees its own share in `REC:host` without a stream for it and sends `CMD:leaveScreenShare` at once (also after stopping while offline).
 
 ## History and usage hooks
 

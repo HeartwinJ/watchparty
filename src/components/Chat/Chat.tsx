@@ -20,6 +20,7 @@ import {
   isEmojiString,
 } from "../../utils/utils";
 import type { RoomCommands } from "../App/socketEvents";
+import { isComposingKey } from "../../utils/ime";
 import { parseShareUrl } from "../App/logic/media";
 import {
   CSSTransition,
@@ -144,7 +145,7 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   sendChatMsg = () => {
-    if (!this.state.chatMsg) {
+    if (!this.state.chatMsg.trim()) {
       return;
     }
     if (this.chatTooLong()) {
@@ -398,7 +399,11 @@ export class Chat extends React.Component<ChatProps> {
               ref={this.chatInputRef}
               size="md"
               aria-label="Message"
-              onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key === "Enter" && !isComposingKey(e.nativeEvent)) {
+                  this.sendChatMsg();
+                }
+              }}
               onChange={this.updateChatMsg}
               value={this.state.chatMsg}
               error={
@@ -429,10 +434,10 @@ export class Chat extends React.Component<ChatProps> {
                   </ActionIcon>
                   <ActionIcon
                     variant="subtle"
-                    color={this.state.chatMsg ? "copper" : "gray"}
+                    color={this.state.chatMsg.trim() ? "copper" : "gray"}
                     size={30}
                     aria-label="Send message"
-                    disabled={!this.state.chatMsg}
+                    disabled={!this.state.chatMsg.trim()}
                     onClick={this.sendChatMsg}
                   >
                     <IconSend size={18} />

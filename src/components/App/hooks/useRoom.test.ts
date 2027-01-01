@@ -2,45 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
-type Listener = (...args: any[]) => void;
-
-class FakeSocket {
-  listeners = new Map<string, Listener[]>();
-  emitted: [string, ...unknown[]][] = [];
-  disconnected = false;
-  on(event: string, fn: Listener) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
-    return this;
-  }
-  emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
-    return this;
-  }
-  disconnect() {
-    this.disconnected = true;
-    return this;
-  }
-  /** Simulates an event from the server */
-  receive(event: string, ...args: unknown[]) {
-    const fns = this.listeners.get(event);
-    if (!fns?.length) {
-      // The real hook only subscribes to the events in SERVER_EVENTS, so an unknown event would be dropped silently
-      throw new Error(`nothing listens to ${event}`);
-    }
-    fns.forEach((fn) => fn(...args));
-  }
-  emits(event: string) {
-    return this.emitted.filter(([e]) => e === event).map(([, ...a]) => a);
-  }
-}
-
-const sockets: FakeSocket[] = [];
-const ioMock = vi.fn((..._args: unknown[]) => {
-  const s = new FakeSocket();
-  sockets.push(s);
-  return s;
-});
-vi.mock("socket.io-client", () => ({ default: ioMock }));
+vi.mock(
+  "socket.io-client",
+  async () => (await import("../../../test/fakeSocket")).socketIoModule,
+);
 
 vi.mock("../../../utils/generateName", () => ({
   generateName: async () => "Random Name",
@@ -67,6 +32,8 @@ vi.mock("../../../utils/clientTranscode", async (importOriginal) => ({
   probeMedia: (url: string) => probeMedia(url),
 }));
 
+const { ioMock, sockets, resetSockets } =
+  await import("../../../test/fakeSocket");
 const { useRoom } = await import("./useRoom");
 const { AuthContext } = await import("../../AuthGate/AuthGate");
 const React = await import("react");
@@ -94,12 +61,28 @@ async function setup(role: "owner" | "guest" = "owner") {
       ),
   });
   await waitFor(() => expect(sockets).toHaveLength(1));
-  return { ...hook, socket: sockets[0] };
+  const socket = sockets[0];
+  const receive = socket.receive.bind(socket);
+  socket.receive = (event, ...args) => {
+    if (!socket.listens(event)) {
+      // The real hook only subscribes to the events in SERVER_EVENTS, so an unknown event would be dropped silently
+      throw new Error(`nothing listens to ${event}`);
+    }
+    receive(event, ...args);
+  };
+  return { ...hook, socket };
+}
+
+/** Connected, with what connecting itself sends (our name) already out of `emitted` */
+async function setupConnected() {
+  const room = await setup();
+  await act(async () => room.socket.receive("connect"));
+  room.socket.emitted.length = 0;
+  return room;
 }
 
 beforeEach(() => {
-  sockets.length = 0;
-  ioMock.mockClear();
+  resetSockets();
   notifyUnauthorized.mockClear();
   roomAccessLost.mockClear();
   window.localStorage.clear();
@@ -347,7 +330,7 @@ describe("useRoom", () => {
   });
 
   it("sends subtitle offsets for everyone, keeps 'just me' local", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     act(() => {
       result.current.subtitles.nudgeOffset(0.1);
       result.current.subtitles.nudgeOffset(0.1);
@@ -366,7 +349,7 @@ describe("useRoom", () => {
   });
 
   it("keeps the time scale on nudges, sets it with the timing and resets both", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     const scale = 24000 / 1001 / 25;
     await act(async () =>
       socket.receive("REC:host", {
@@ -434,7 +417,7 @@ describe("useRoom", () => {
   });
 
   it("sends typed commands", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     act(() => {
       result.current.store.set({
         playlist: [
@@ -460,7 +443,7 @@ describe("useRoom", () => {
   });
 
   it("advances the playlist when the video ends", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     act(() => {
       result.current.store.set({
         loading: false,
@@ -506,7 +489,7 @@ describe("useRoom", () => {
   });
 
   it("doesn't take the end of a skipped-past-the-end start for the real end, even once the notice is hidden", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     const video = document.getElementById("leftVideo") as HTMLVideoElement;
     video.play = vi.fn(async () => {});
     Object.defineProperty(video, "duration", {
@@ -618,7 +601,7 @@ describe("useRoom", () => {
   });
 
   it("sends room password and kick commands", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     result.current.cmd.setRoomPassword({ action: "regenerate" });
     result.current.cmd.setRoomPassword({ action: "set", password: "popcorn" });
     result.current.cmd.setRoomPassword({ action: "enable", enabled: false });
@@ -634,7 +617,7 @@ describe("useRoom", () => {
   });
 
   it("leaves playing a queue item, with its metadata, to the server", async () => {
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     const meta = { source: "aiostreams", type: "movie", id: "tt1", title: "X" };
     act(() => {
       result.current.store.set({
@@ -686,7 +669,7 @@ describe("useRoom", () => {
       encodeVideo: true,
       encodeAudio: true,
     }));
-    const { result, socket } = await setup();
+    const { result, socket } = await setupConnected();
     const video = document.getElementById("leftVideo") as HTMLVideoElement;
     video.play = vi.fn(async () => {});
     await act(async () =>

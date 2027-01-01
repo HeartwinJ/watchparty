@@ -134,18 +134,21 @@ describe("playback issue toasts", () => {
 });
 
 describe("usePickerActions", () => {
-  it("stops the video for everyone, only when it isn't a share", () => {
+  it("stops the video for everyone, but not a share while its sharer is here", () => {
     const room = fakeRoom({ roomMedia: "https://v.example.com/a.mp4" });
     const { result } = renderHook(() => usePickerActions(room));
     expect(result.current.canStopVideo).toBe(true);
     result.current.stopVideo();
     expect(room.cmd.stopVideo).toHaveBeenCalled();
-    const canStop = (roomMedia: string) =>
-      renderHook(() => usePickerActions(fakeRoom({ roomMedia }))).result.current
-        .canStopVideo;
+    const bob = { id: "bob", isScreenShare: true };
+    const canStop = (roomMedia: string, participants: User[] = [bob]) =>
+      renderHook(() => usePickerActions(fakeRoom({ roomMedia, participants })))
+        .result.current.canStopVideo;
     expect(canStop("")).toBe(false);
     expect(canStop("screenshare://bob")).toBe(false);
     expect(canStop("fileshare://bob")).toBe(false);
+    expect(canStop("screenshare://bob", [{ id: "me" }])).toBe(true);
+    expect(canStop("fileshare://bob", [{ id: "me" }])).toBe(true);
   });
 
   it("queues a named link, stops sharing, and counts my own share as mine", () => {

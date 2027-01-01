@@ -21,6 +21,7 @@ describe("createRoomCommands", () => {
 
   it("emits every command with its typed payload", () => {
     const socket = new FakeSocket();
+    socket.receive("connect");
     const cmd = createRoomCommands(() => socket as any);
     const meta = { source: "aiostreams" } as any;
     cmd.setName("Sam");

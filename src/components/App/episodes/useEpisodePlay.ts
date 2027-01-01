@@ -71,8 +71,11 @@ export function useEpisodePlay(
   const request = useCallback(
     (episode: Episode, mode: EpisodeRequest["mode"]) => {
       setFailed(null);
+      if (cmd.episodePlay({ id: episode.id, mode }) === false) {
+        // Offline: nothing was asked, so no answer will come
+        return;
+      }
       setPending({ episode, mode });
-      cmd.episodePlay({ id: episode.id, mode });
     },
     [cmd],
   );

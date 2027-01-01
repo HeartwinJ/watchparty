@@ -334,6 +334,41 @@ describe("AuthGate on a room page (guests)", () => {
     );
   });
 
+  it("uses a #pw= link pasted into a tab that's already on the join screen", async () => {
+    mockedSession.mockResolvedValue(stranger);
+    mockedInfo.mockResolvedValue({ title: "", passwordRequired: true });
+    renderRoom();
+    expect(await screen.findByLabelText(/Room password/)).toBeTruthy();
+    const paste = async (hash: string) => {
+      await act(async () => {
+        window.history.replaceState(null, "", hash);
+        window.dispatchEvent(new Event("hashchange"));
+      });
+    };
+    mockedJoin.mockResolvedValueOnce({ result: "invalid_password" });
+    await paste("#pw=old-password");
+    expect(window.location.hash).toBe("");
+    expect(
+      await screen.findByText(/The password in your link didn't work/),
+    ).toBeTruthy();
+    // Another fragment changes nothing
+    await paste("#top");
+    expect(mockedJoin).toHaveBeenCalledTimes(1);
+
+    mockedJoin.mockResolvedValueOnce({ result: "ok" });
+    await paste("#pw=otter-maple-42");
+    expect(window.location.hash).toBe("");
+    expect(mockedJoin).toHaveBeenLastCalledWith(
+      "brave-otter-sings",
+      "otter-maple-42",
+    );
+    expect(await screen.findByText("room as guest")).toBeTruthy();
+    // In the room already: only the address bar is cleaned
+    await paste("#pw=otter-maple-42");
+    expect(window.location.hash).toBe("");
+    expect(mockedJoin).toHaveBeenCalledTimes(2);
+  });
+
   it("says so when the link's password is wrong", async () => {
     mockedSession.mockResolvedValue(stranger);
     mockedInfo.mockResolvedValue({ title: "", passwordRequired: true });

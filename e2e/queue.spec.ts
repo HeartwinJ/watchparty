@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   LONG,
   SHORT,
@@ -74,4 +74,99 @@ test("the queue advances when a video ends, for everyone, with a now playing lin
   await expect(
     b.page.getByText("Now playing Third item (from the queue)"),
   ).toBeVisible();
+});
+
+const upNext = (page: Page) => page.getByRole("list", { name: "Up next" });
+const openQueue = (page: Page) =>
+  page.getByRole("tab", { name: /Queue/ }).click();
+/** The queue's titles ("Item 1", …), in order */
+const titles = (list: Locator) =>
+  list
+    .getByRole("button", { name: /^Options for/ })
+    .evaluateAll((buttons) =>
+      buttons.map((b) =>
+        b.getAttribute("aria-label")!.replace("Options for ", ""),
+      ),
+    );
+
+test("two people changing the queue at once end up with the same queue, with nothing lost or doubled", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  await playUrl(a.page, LONG);
+  await expectMedia(b.page, playing(LONG), "B plays");
+  const add = async (page: Page, n: number) =>
+    playUrl(page, `${SHORT}?${n}#wp-name=Item%20${n}`, { queue: true });
+  await Promise.all([
+    (async () => {
+      await add(a.page, 1);
+      await add(a.page, 2);
+    })(),
+    (async () => {
+      await add(b.page, 3);
+      await add(b.page, 4);
+    })(),
+  ]);
+  await openQueue(a.page);
+  await openQueue(b.page);
+  for (const { page } of [a, b]) {
+    await expect(upNext(page).getByRole("listitem")).toHaveCount(4);
+  }
+  const queued = await titles(upNext(a.page));
+  expect([...queued].sort()).toEqual(["Item 1", "Item 2", "Item 3", "Item 4"]);
+  expect(await titles(upNext(b.page))).toEqual(queued);
+
+  // The same item removed by both at once: it goes, and nothing else with it
+  await Promise.all(
+    [a, b].map(({ page }) =>
+      upNext(page)
+        .getByRole("button", { name: `Remove ${queued[1]} from the queue` })
+        .click({ timeout: 3000 })
+        // Gone already on this side when the other click won
+        .catch(() => {}),
+    ),
+  );
+  const left = queued.filter((t) => t !== queued[1]);
+  for (const { page } of [a, b]) {
+    await expect.poll(() => titles(upNext(page))).toEqual(left);
+  }
+  await expectMedia(a.page, playing(LONG), "the video never changed");
+});
+
+test("everyone's player ending at the same moment moves the queue on by one", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  await playUrl(a.page, SHORT);
+  for (const v of [a, b]) {
+    await expectMedia(v.page, playing(SHORT), `${v.label} plays`);
+  }
+  await playUrl(a.page, `${LONG}#wp-name=Second`, { queue: true });
+  await playUrl(a.page, `${SHORT}?third#wp-name=Third`, { queue: true });
+  await expectMedia(b.page, (m) => m.time > 2, "B has played a moment");
+  // Both players at the very end at once. Left alone, one of them is nearly always told about the next video before its own ends
+  await Promise.all(
+    [a, b].map(({ page }) =>
+      page.evaluate(() => {
+        const video = document.querySelector<HTMLVideoElement>("#leftVideo")!;
+        video.currentTime = video.duration - 0.1;
+      }),
+    ),
+  );
+  for (const v of [a, b]) {
+    await expectMedia(
+      v.page,
+      (m) => playing(LONG)(m) && m.time > 2,
+      `${v.label} plays the second video, and stays on it`,
+    );
+  }
+  await openQueue(b.page);
+  await expect(upNext(b.page).getByRole("listitem")).toHaveCount(1);
+  await expect(upNext(b.page)).toContainText("Third");
 });

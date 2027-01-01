@@ -327,6 +327,8 @@ export class TestApp {
         pictures: { ...room.pictureMap },
         roster: room.getRosterForApp(),
         tsMap: { ...room.tsMap },
+        // 2x while someone holds Space, which isn't saved
+        playbackRateNow: room.playbackRate,
         call: room.call.snapshot(),
         pick: room.pick.snapshot(),
         readyCheck: room.readyCheck.getState(),

@@ -32,8 +32,9 @@ const ME = "me";
 
 function makeCmd() {
   return {
+    blockedOffline: vi.fn(() => false),
     leaveScreenShare: vi.fn(),
-    joinScreenShare: vi.fn(),
+    joinScreenShare: vi.fn(() => true),
     setVideoMeta: vi.fn(),
     signal: vi.fn(),
   };
@@ -112,6 +113,67 @@ afterEach(() => {
 });
 
 describe("useShare publishing", () => {
+  it("doesn't start a share while offline, and gives up one the connection dropped under", async () => {
+    const { result, cmd, session } = setup();
+    const getDisplayMedia = vi.spyOn(navigator.mediaDevices, "getDisplayMedia");
+    openFileSelector.mockResolvedValue([new File(["x"], "a.mp4")]);
+    cmd.blockedOffline.mockReturnValue(true);
+    await act(() => result.current.share.startScreenShare());
+    await act(() => result.current.share.startFileShare());
+    expect(getDisplayMedia).not.toHaveBeenCalled();
+    expect(video.play).not.toHaveBeenCalled();
+
+    cmd.blockedOffline.mockReturnValue(false);
+    cmd.joinScreenShare.mockReturnValue(false);
+    await act(() => result.current.share.startFileShare());
+    expect(cmd.joinScreenShare).toHaveBeenCalledWith(true);
+    expect(stream.getTracks()[0].stop).toHaveBeenCalled();
+    expect(session.localStream).toBeUndefined();
+    expect(result.current.state.isPublishing).toBe(false);
+    expect(cmd.leaveScreenShare).not.toHaveBeenCalled();
+  });
+
+  it("announces a shared file only once it loaded: before that its stream has nothing to send", async () => {
+    const { result, cmd } = setup();
+    openFileSelector.mockResolvedValue([new File(["x"], "a.webm")]);
+    const tracks = stream.tracks;
+    stream.tracks = [];
+    await act(async () => void result.current.share.startFileShare());
+    expect(result.current.state.isPublishing).toBe(true);
+    expect(cmd.joinScreenShare).not.toHaveBeenCalled();
+    stream.tracks = tracks;
+    await act(
+      async () => void video.dispatchEvent(new Event("loadedmetadata")),
+    );
+    expect(cmd.joinScreenShare).toHaveBeenCalledWith(true);
+  });
+
+  it("says so when the file can't be played, and shares nothing", async () => {
+    const { result, cmd, showError } = setup();
+    openFileSelector.mockResolvedValue([new File(["x"], "notes.txt")]);
+    stream.tracks = [];
+    await act(async () => void result.current.share.startFileShare());
+    await act(async () => void video.dispatchEvent(new Event("error")));
+    expect(showError).toHaveBeenCalledWith(
+      "This browser can't play that file. Try converting it while sharing.",
+    );
+    expect(result.current.state.isPublishing).toBe(false);
+    expect(cmd.joinScreenShare).not.toHaveBeenCalled();
+  });
+
+  it("stays stopped when it was stopped while the file loaded", async () => {
+    const { result, cmd } = setup();
+    openFileSelector.mockResolvedValue([new File(["x"], "a.webm")]);
+    stream.tracks = [];
+    await act(async () => void result.current.share.startFileShare());
+    await act(() => result.current.share.stopPublishing());
+    await act(
+      async () => void video.dispatchEvent(new Event("loadedmetadata")),
+    );
+    expect(cmd.joinScreenShare).not.toHaveBeenCalled();
+    expect(result.current.state.isPublishing).toBe(false);
+  });
+
   it("starts a screen share with a display stream and joins the share", async () => {
     const { result, cmd, session } = setup();
     await act(() => result.current.share.startScreenShare());

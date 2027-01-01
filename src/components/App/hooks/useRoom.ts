@@ -14,12 +14,15 @@ import {
   isDirectVideoUrl,
   isFileShare,
   isHls,
-  isScreenShare,
   testAutoplay,
 } from "../../../utils/utils";
 import type { Chat } from "../../Chat/Chat";
 import { createInitialRoomState } from "../roomState";
-import { getMediaDisplayName } from "../logic/media";
+import {
+  getMediaDisplayName,
+  isWebRTCShare,
+  parseShareUrl,
+} from "../logic/media";
 import { useStore } from "./useStore";
 import { useSponsorBlock } from "./useSponsorBlock";
 import { useEpisodeSegments } from "./useEpisodeSegments";
@@ -51,6 +54,8 @@ declare global {
 }
 
 const MESSAGE_DURATION_MS = 3000;
+const RECONNECTING = "Reconnecting...";
+const OFFLINE_NOTICE = "You're offline. Try again once you're reconnected.";
 
 /** `?visible=1` in the page URL: join visibly instead of as a ghost (the admin page's "Join visibly" link) */
 const wantsVisibleJoin = () =>
@@ -89,18 +94,36 @@ export function useRoom(roomId: string) {
   const { socket, cmd } = useRoomSocket(roomId, clientId, ready, handlersRef, {
     visible,
     isGhost: () => store.get().ghost,
+    onBlocked: () => {
+      toast(OFFLINE_NOTICE, { id: "wp-offline", tone: "warning" });
+      // Toasts aren't visible in fullscreen
+      store.set({ playerNotice: { text: OFFLINE_NOTICE, at: Date.now() } });
+    },
   });
   // Read at call time by the socket handlers (kicked / access revoked send guests to the room password screen)
   const auth = useAuth();
   const authRef = useRef(auth);
   authRef.current = auth;
 
+  const messageTimers = useRef<
+    Partial<
+      Record<"errorMessage" | "successMessage", ReturnType<typeof setTimeout>>
+    >
+  >({}).current;
   const showMessage = useCallback(
     (key: "errorMessage" | "successMessage", message: string) => {
-      store.set({ [key]: message });
-      setTimeout(() => store.set({ [key]: "" }), MESSAGE_DURATION_MS);
+      // The same message again counts as a new one (RoomMessages shows it again), for its full time
+      clearTimeout(messageTimers[key]);
+      store.set({
+        [key]: message,
+        [`${key}Count`]: store.get()[`${key}Count`] + 1,
+      });
+      messageTimers[key] = setTimeout(
+        () => store.set({ [key]: "" }),
+        MESSAGE_DURATION_MS,
+      );
     },
-    [store],
+    [store, messageTimers],
   );
   const showError = useCallback(
     (message: string) => showMessage("errorMessage", message),
@@ -181,18 +204,29 @@ export function useRoom(roomId: string) {
     const onHost = async (data: HostState) => {
       const currentMedia = data.video || "";
       const prevMedia = store.get().roomMedia;
-      if (isScreenShare(prevMedia) && !isScreenShare(currentMedia)) {
-        share.stopPublishing();
-      }
-      if (isFileShare(prevMedia) && !isFileShare(currentMedia)) {
-        share.stopPublishing();
-      }
-      if (
-        (isScreenShare(prevMedia) && isScreenShare(currentMedia)) ||
-        (isFileShare(prevMedia) && isFileShare(currentMedia))
-      ) {
-        // Ignore, it's probably a reconnection
+      if (share.endLostShare(currentMedia)) {
+        // What the room plays instead comes with the next REC:host
         return;
+      }
+      if (isWebRTCShare(prevMedia)) {
+        if (prevMedia !== currentMedia) {
+          share.leaveShare({
+            keepStream: parseShareUrl(currentMedia)?.sharerId === clientId,
+          });
+        } else {
+          // Ignore, it's probably a reconnection. A file may have been paused or resumed meanwhile (here or there)
+          if (
+            isFileShare(currentMedia) &&
+            data.paused !== store.get().roomPaused
+          ) {
+            if (data.paused) {
+              player.localPause();
+            } else {
+              player.localPlay();
+            }
+          }
+          return;
+        }
       }
       subsync.onVideoChange();
       // Before the old video and its tracks are cleared
@@ -335,13 +369,24 @@ export function useRoom(roomId: string) {
         }
         // Use the name in our state; signed-in people start with their username, others with a random name
         const { authRequired, user } = authRef.current;
-        updateName(
-          store.get().myName ||
-            (authRequired && user ? user.username : "") ||
-            (await generateName()),
-        );
+        const known =
+          store.get().myName || (authRequired && user ? user.username : "");
+        if (known) {
+          updateName(known);
+          return;
+        }
+        const generated = await generateName();
+        // They may have typed a name meanwhile: that one stays
+        if (!store.get().myName) {
+          updateName(generated);
+        }
       },
-      connectError: (err) => {
+      connectError: (err, retrying) => {
+        if (retrying && store.get().connection === "connected") {
+          // Already in the room (the server restarts, the network is gone): the video plays on meanwhile
+          store.set({ warningMessage: RECONNECTING });
+          return;
+        }
         if (err.message === "Invalid namespace") {
           store.set({ overlayMsg: "Couldn't load this room." });
         } else if (err.message === "password") {
@@ -361,7 +406,7 @@ export function useRoom(roomId: string) {
         } else {
           // else the socket will automatically try to reconnect
           // Use the alert pill since it's less disruptive
-          store.set({ warningMessage: "Reconnecting..." });
+          store.set({ warningMessage: RECONNECTING });
         }
       },
       errorMessage: (err) => showMessage("errorMessage", err),

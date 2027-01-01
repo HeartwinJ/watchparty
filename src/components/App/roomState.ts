@@ -125,6 +125,9 @@ export interface RoomState {
   overlayMsg: string;
   errorMessage: string;
   successMessage: string;
+  /** How many of each there were: the same message again is a new one */
+  errorMessageCount: number;
+  successMessageCount: number;
   warningMessage: string;
   // Layout (sidebar collapse, picker and settings live in ui/RoomUi.tsx)
   fullScreen: boolean;
@@ -276,6 +279,8 @@ export function createInitialRoomState(): RoomState {
     overlayMsg: "",
     errorMessage: "",
     successMessage: "",
+    errorMessageCount: 0,
+    successMessageCount: 0,
     warningMessage: "",
     fullScreen: false,
     isScreenShareModalOpen: false,
