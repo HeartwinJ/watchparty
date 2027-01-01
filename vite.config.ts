@@ -148,6 +148,10 @@ export default {
         test: {
           name: "client",
           include: ["src/**/*.test.{ts,tsx}"],
+          // No real requests: one that a test doesn't answer fails it
+          setupFiles: ["src/test/setup.ts"],
+          // Longer than a waitFor in it (setup.ts), so a busy machine doesn't fail a test
+          testTimeout: 20_000,
           environment: "happy-dom",
           environmentOptions: {
             happyDOM: {

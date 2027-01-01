@@ -1,161 +1,441 @@
-// The mesh transport's negotiation roles with a fake RTCPeerConnection. Regression: both sides used to addTrack and
-// offer at once; Chrome then lost connections whose colliding offer had a video m-line (rolled back, no ICE
-// candidates for the answer, remote video stuck muted), so camera video never showed.
+// The mesh transport's edge cases with the shared fake RTCPeerConnection: ICE candidates, remote tracks, sender
+// parameters (voice first, video caps by call size), stale/foreign signals, offer collisions, peers coming and going,
+// and ICE-restart recovery going relay-only when TURN is configured.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  FakePC,
+  FakeStream,
+  FakeTrack,
+  installRTCPeerConnection,
+  peers as pcs,
+  resetPeers,
+} from "../../../test/browserFakes";
 import { createMeshTransport } from "./transport";
 
-type Kind = "audio" | "video";
-interface FakeTrack {
-  kind: Kind;
-  getSettings?: () => { height?: number };
-}
-
-const fakeSender = (track: FakeTrack | null) => {
-  const sender = {
-    track,
-    replaceTrack: vi.fn(async (t: FakeTrack | null) => {
-      sender.track = t;
-    }),
-    getParameters: () => ({ encodings: [{}] }),
-    setParameters: vi.fn(async () => {}),
-  };
-  return sender;
+const flush = async () => {
+  for (let i = 0; i < 20; i++) {
+    await Promise.resolve();
+  }
 };
 
-class FakePC {
-  transceivers: {
-    mid: string | null;
-    direction: string;
-    receiver: { track: { kind: Kind } };
-    sender: ReturnType<typeof fakeSender>;
-  }[] = [];
-  signalingState = "stable";
-  connectionState = "new";
-  remoteDescription: { type: string; sdp: string } | null = null;
-  localDescription: { type: string; sdp: string } | null = null;
-  onnegotiationneeded: (() => Promise<void>) | null = null;
-  onicecandidate: unknown = null;
-  ontrack: unknown = null;
-  onconnectionstatechange: unknown = null;
-  onsignalingstatechange: unknown = null;
-  restartIce = vi.fn();
+function transport(selfId: string, iceServers: RTCIceServer[] = []) {
+  const send = vi.fn();
+  const events = {
+    onTrack: vi.fn(),
+    onPeerClosed: vi.fn(),
+    onPeerStatus: vi.fn(),
+  };
+  const t = createMeshTransport({
+    selfId,
+    session: "my-session",
+    iceServers,
+    send,
+    events,
+  });
+  return { t, send, events };
+}
+
+const peer = (
+  clientId: string,
+  session = "their-session",
+  reconnecting = false,
+) => ({
+  clientId,
+  session,
+  reconnecting,
+});
+
+const signal = (extra: Partial<CallSignalEvent>): CallSignalEvent => ({
+  from: "a",
+  session: "their-session",
+  toSession: "my-session",
+  ...extra,
+});
+
+let warn: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  resetPeers();
+  installRTCPeerConnection();
+  vi.stubGlobal("MediaStream", FakeStream);
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  warn.mockRestore();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** Also keeps an m-line per transceiver: an offer makes them, an answer confirms them */
+class NegotiatingPC extends FakePC {
   addTrack = vi.fn();
-  constructor() {
-    pcs.push(this);
-  }
-  addTransceiver(trackOrKind: FakeTrack | Kind, init: { direction: string }) {
-    const track = typeof trackOrKind === "string" ? null : trackOrKind;
-    const kind = typeof trackOrKind === "string" ? trackOrKind : track!.kind;
-    const t = {
-      mid: null,
-      direction: init.direction,
-      receiver: { track: { kind } },
-      sender: fakeSender(track),
-    };
-    this.transceivers.push(t);
-    return t;
-  }
-  getTransceivers() {
-    return this.transceivers;
+  addTransceiver(trackOrKind: FakeTrack | string, init?: unknown) {
+    const t = super.addTransceiver(trackOrKind, init);
+    return Object.assign(t, { mid: null, ...(init as object) });
   }
   private sdp() {
     return this.transceivers
       .map((t) => `m=${t.receiver.track.kind} ${t.direction}`)
       .join("\n");
   }
-  async setRemoteDescription(d: { type: string; sdp: string }) {
+  setRemoteDescription = vi.fn(async (d: { type: string; sdp: string }) => {
     this.remoteDescription = d;
-    if (d.type === "offer") {
-      // Each m-line gets a transceiver (recvonly until we decide to send)
-      d.sdp.split("\n").forEach((line, i) => {
-        const kind = /^m=(audio|video)/.exec(line)?.[1] as Kind | undefined;
-        if (kind && !this.transceivers[i]) {
-          this.transceivers.push({
-            mid: String(i),
-            direction: "recvonly",
-            receiver: { track: { kind } },
-            sender: fakeSender(null),
-          });
-        }
-      });
-      this.signalingState = "have-remote-offer";
-    } else {
-      this.transceivers.forEach((t, i) => (t.mid = String(i)));
-      this.signalingState = "stable";
-    }
-  }
-  async setLocalDescription(d?: { type: string }) {
+    d.sdp.split("\n").forEach((line, i) => {
+      const kind = /^m=(audio|video)/.exec(line)?.[1];
+      if (kind && !this.transceivers[i]) {
+        this.addTransceiver(kind, { direction: "recvonly" });
+      }
+      Object.assign(this.transceivers[i] ?? {}, { mid: String(i) });
+    });
+    this.signalingState = d.type === "offer" ? "have-remote-offer" : "stable";
+  });
+  setLocalDescription = vi.fn(async (d?: { type: string; sdp?: string }) => {
     if (d?.type === "rollback") {
       this.signalingState = "stable";
       this.localDescription = null;
-    } else if (this.signalingState === "have-remote-offer") {
-      this.localDescription = { type: "answer", sdp: this.sdp() };
-      this.signalingState = "stable";
-    } else {
-      this.localDescription = { type: "offer", sdp: this.sdp() };
-      this.signalingState = "have-local-offer";
+      return;
     }
-  }
-  getConfiguration() {
-    return {};
-  }
-  setConfiguration() {}
-  close() {}
-}
-class FakeStream {
-  tracks: FakeTrack[] = [];
-  getTracks = () => this.tracks;
-  addTrack = (t: FakeTrack) => this.tracks.push(t);
-  removeTrack = (t: FakeTrack) => {
-    this.tracks = this.tracks.filter((x) => x !== t);
-  };
-}
-
-let pcs: FakePC[] = [];
-const mic = { kind: "audio" } as FakeTrack;
-const cam = {
-  kind: "video",
-  getSettings: () => ({ height: 720 }),
-} as FakeTrack;
-
-function transport(selfId: string) {
-  const send = vi.fn();
-  const t = createMeshTransport({
-    selfId,
-    session: "my-session",
-    iceServers: [],
-    send,
-    events: { onTrack: vi.fn(), onPeerClosed: vi.fn(), onPeerStatus: vi.fn() },
+    const answering = this.signalingState === "have-remote-offer";
+    this.localDescription = {
+      type: answering ? "answer" : "offer",
+      sdp: this.sdp(),
+    };
+    this.signalingState = answering ? "stable" : "have-local-offer";
   });
-  return { t, send };
 }
-const flush = async () => {
-  for (let i = 0; i < 10; i++) {
-    await Promise.resolve();
-  }
-};
+const mic = new FakeTrack("audio");
 
-beforeEach(() => {
-  pcs = [];
-  vi.stubGlobal("RTCPeerConnection", FakePC);
-  vi.stubGlobal("MediaStream", FakeStream);
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+const cam = new FakeTrack("video");
+
+describe("mesh transport", () => {
+  it("relays ICE candidates (not the end-of-candidates null) and reports remote tracks", () => {
+    const { t, send, events } = transport("b");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    expect(events.onPeerStatus).toHaveBeenCalledWith("a", "connecting");
+    pc.onicecandidate!({
+      candidate: { toJSON: () => ({ candidate: "cand", sdpMid: "0" }) },
+    });
+    pc.onicecandidate!({ candidate: null });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("a", "their-session", {
+      candidate: {
+        candidate: "cand",
+        sdpMid: "0",
+        sdpMLineIndex: null,
+        usernameFragment: null,
+      },
+    });
+    const track = new FakeTrack("audio");
+    pc.emitTrack(track);
+    expect(events.onTrack).toHaveBeenCalledWith("a", track);
+    t.close();
+    // Nothing is sent after close
+    pc.onicecandidate?.({ candidate: { toJSON: () => ({}) } });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets voice and video sender parameters once connected, video capped by call size", async () => {
+    const { t, events } = transport("z");
+    const cam = new FakeTrack("video");
+    t.setLocalTrack("audio", new FakeTrack("audio") as any);
+    t.setLocalTrack("video", cam as any);
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    const [audio, video] = pc.senders;
+    pc.setConnectionState("connected");
+    await flush();
+    expect(events.onPeerStatus).toHaveBeenLastCalledWith("a", "connected");
+    const a = audio.setParameters.mock.calls[0][0] as any;
+    expect(a.encodings[0]).toMatchObject({ priority: "high" });
+    const v = video.setParameters.mock.calls[0][0] as any;
+    expect(v.encodings[0]).toMatchObject({ priority: "low" });
+    expect(v.degradationPreference).toBe("maintain-framerate");
+    // Unchanged → not applied again
+    pc.signalingState = "stable";
+    pc.onsignalingstatechange!();
+    await flush();
+    expect(video.setParameters).toHaveBeenCalledTimes(1);
+    // A second peer changes the video caps for everyone
+    t.setPeers([peer("a"), peer("b")]);
+    await flush();
+    pcs[1].setConnectionState("connected");
+    await flush();
+    expect(video.setParameters).toHaveBeenCalledTimes(2);
+    // Not stable yet: nothing
+    pc.signalingState = "have-local-offer";
+    pc.onsignalingstatechange!();
+    t.close();
+  });
+
+  it("skips senders without encodings and survives setParameters failing", async () => {
+    const { t } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    const [audio, video] = pc.senders;
+    audio.getParameters = () => ({ encodings: [] });
+    video.setParameters.mockRejectedValueOnce(new Error("nope"));
+    pc.setConnectionState("connected");
+    await flush();
+    expect(audio.setParameters).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "[call] setParameters failed",
+      expect.any(Error),
+    );
+    t.close();
+  });
+
+  it("logs a failed negotiation and a failed replaceTrack", async () => {
+    const { t } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    pc.setLocalDescription.mockRejectedValueOnce(new Error("bad"));
+    await pc.onnegotiationneeded!();
+    expect(warn).toHaveBeenCalledWith(
+      "[call] negotiation failed",
+      expect.any(Error),
+    );
+    pc.senders[0].replaceTrack.mockRejectedValueOnce(new Error("bad"));
+    t.setLocalTrack("audio", new FakeTrack("audio") as any);
+    await flush();
+    expect(warn).toHaveBeenCalledWith(
+      "[call] replaceTrack failed",
+      expect.any(Error),
+    );
+    // The same track again isn't replaced
+    const mic = new FakeTrack("audio");
+    t.setLocalTrack("audio", mic as any);
+    await flush();
+    const calls = pc.senders[0].replaceTrack.mock.calls.length;
+    t.setLocalTrack("audio", mic as any);
+    expect(pc.senders[0].replaceTrack.mock.calls.length).toBe(calls);
+    t.close();
+  });
+
+  it("drops signals for another session, from strangers or stale sessions, and rollbacks", async () => {
+    const { t } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    t.handleSignal(
+      signal({ toSession: "old", description: { type: "offer", sdp: "x" } }),
+    );
+    t.handleSignal(
+      signal({ from: "q", description: { type: "offer", sdp: "x" } }),
+    );
+    t.handleSignal(
+      signal({ session: "stale", description: { type: "offer", sdp: "x" } }),
+    );
+    t.handleSignal(signal({ description: { type: "rollback", sdp: "" } }));
+    await flush();
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    t.close();
+    t.handleSignal(signal({ description: { type: "offer", sdp: "x" } }));
+    await flush();
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+  });
+
+  it("impolite side ignores a colliding offer (and the candidates that follow, quietly)", async () => {
+    const { t, send } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    await pc.onnegotiationneeded!();
+    expect(pc.signalingState).toBe("have-local-offer");
+    t.handleSignal(signal({ description: { type: "offer", sdp: "theirs" } }));
+    await flush();
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    pc.addIceCandidate.mockRejectedValueOnce(new Error("for ignored offer"));
+    t.handleSignal(
+      signal({
+        candidate: {
+          candidate: "c",
+          sdpMid: null,
+          sdpMLineIndex: null,
+          usernameFragment: null,
+        },
+      }),
+    );
+    await flush();
+    expect(warn).not.toHaveBeenCalledWith(
+      "[call] addIceCandidate failed",
+      expect.anything(),
+    );
+    // Their answer is applied
+    t.handleSignal(signal({ description: { type: "answer", sdp: "ans" } }));
+    await flush();
+    expect(pc.setRemoteDescription).toHaveBeenCalledWith({
+      type: "answer",
+      sdp: expect.any(String),
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    t.close();
+  });
+
+  it("polite side rolls back its own offer and answers a colliding one", async () => {
+    const { t, send } = transport("a");
+    t.setPeers([peer("b")]);
+    const pc = pcs[0];
+    pc.signalingState = "have-local-offer";
+    t.handleSignal(
+      signal({ from: "b", description: { type: "offer", sdp: "m=audio" } }),
+    );
+    await flush();
+    expect(pc.setLocalDescription).toHaveBeenCalledWith({ type: "rollback" });
+    expect(send).toHaveBeenLastCalledWith("b", "their-session", {
+      description: { type: "answer", sdp: expect.any(String) },
+    });
+    t.close();
+  });
+
+  it("adopts only usable transceivers of the offer", async () => {
+    const { t } = transport("a");
+    t.setLocalTrack("audio", new FakeTrack("audio") as any);
+    t.setPeers([peer("b")]);
+    const pc = pcs[0];
+    const mk = (kind: string, extra = {}) => ({
+      sender: {
+        track: null,
+        replaceTrack: vi.fn(async () => {}),
+        getParameters: () => ({ encodings: [{}] }),
+        setParameters: vi.fn(async () => {}),
+      },
+      receiver: { track: { kind } },
+      direction: "recvonly",
+      mid: "0",
+      ...extra,
+    });
+    const audio = mk("audio");
+    const audio2 = mk("audio");
+    const data = mk("application");
+    const pending = mk("video", { mid: null });
+    const stopped = mk("video", { stopped: true });
+    pc.transceivers = [data, audio, audio2, pending, stopped] as any;
+    t.handleSignal(
+      signal({ from: "b", description: { type: "offer", sdp: "o" } }),
+    );
+    await flush();
+    expect(audio.direction).toBe("sendrecv");
+    expect(audio.sender.replaceTrack).toHaveBeenCalled();
+    expect(audio2.direction).toBe("recvonly");
+    expect(pending.direction).toBe("recvonly");
+    expect(stopped.direction).toBe("recvonly");
+    expect(data.direction).toBe("recvonly");
+    t.close();
+  });
+
+  it("warns when a candidate can't be added, and when handling a signal throws", async () => {
+    const { t } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    pc.addIceCandidate.mockRejectedValueOnce(new Error("bad"));
+    t.handleSignal(
+      signal({
+        candidate: {
+          candidate: "c",
+          sdpMid: null,
+          sdpMLineIndex: null,
+          usernameFragment: null,
+        },
+      }),
+    );
+    await flush();
+    expect(warn).toHaveBeenCalledWith(
+      "[call] addIceCandidate failed",
+      expect.any(Error),
+    );
+    pc.setRemoteDescription.mockRejectedValueOnce(new Error("bad sdp"));
+    t.handleSignal(signal({ description: { type: "answer", sdp: "x" } }));
+    await flush();
+    expect(warn).toHaveBeenCalledWith(
+      "[call] signal failed",
+      expect.any(Error),
+    );
+    // Neither a candidate nor a description: nothing
+    t.handleSignal(signal({}));
+    await flush();
+    t.close();
+  });
+
+  it("follows the member list: new peers, departed ones, new sessions, reconnecting ones", () => {
+    const { t, events } = transport("m");
+    t.setPeers([peer("m"), peer("a"), peer("b", "s1", true)]);
+    // Ourselves and a reconnecting member get no connection
+    expect(pcs).toHaveLength(1);
+    t.setPeers([peer("a", "new-session"), peer("b", "s1")]);
+    expect(pcs[0].closed).toBe(true);
+    expect(events.onPeerClosed).toHaveBeenCalledWith("a");
+    expect(pcs).toHaveLength(3);
+    t.setPeers([]);
+    expect(pcs.every((p) => p.closed)).toBe(true);
+    t.close();
+    t.setPeers([peer("c")]);
+    expect(pcs).toHaveLength(3);
+  });
+
+  it("a polite peer's negotiationneeded before any offer does nothing", async () => {
+    const { t, send } = transport("a");
+    t.setPeers([peer("b")]);
+    await pcs[0].onnegotiationneeded!();
+    expect(send).not.toHaveBeenCalled();
+    t.close();
+  });
 });
 
-// "b" > "a": b is the impolite side, which makes the offers
-const peer = (clientId: string) => ({
-  clientId,
-  session: "their-session",
-  reconnecting: false,
+describe("mesh transport recovery", () => {
+  it("restarts ICE, rolls back an unanswered offer, and goes relay-only with TURN", async () => {
+    vi.useFakeTimers();
+    const { t, events } = transport("z", [
+      { urls: "turn:turn.example.com:3478", username: "u", credential: "c" },
+    ]);
+    t.setPeers([peer("a")]);
+    const pc = pcs[0] as FakePC;
+    await pc.onnegotiationneeded!();
+    expect(pc.signalingState).toBe("have-local-offer");
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(pc.setLocalDescription).toHaveBeenCalledWith({ type: "rollback" });
+    expect(pc.restartIce).toHaveBeenCalled();
+    expect(events.onPeerStatus).toHaveBeenCalledWith("a", "reconnecting");
+    // Keeps failing: relay-only after a few attempts
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((pc.getConfiguration() as any).iceTransportPolicy).toBe("relay");
+    t.close();
+  });
+
+  it("the polite side switches to relay but leaves the restart to the other side", async () => {
+    vi.useFakeTimers();
+    const { t } = transport("a", [
+      { urls: ["turns:turn.example.com:443"], username: "u", credential: "c" },
+    ]);
+    t.setPeers([peer("b")]);
+    const pc = pcs[0];
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(pc.restartIce).not.toHaveBeenCalled();
+    expect((pc.getConfiguration() as any).iceTransportPolicy).toBe("relay");
+    t.close();
+  });
+
+  it("logs a failed restart, and skips peers closed before it ran", async () => {
+    vi.useFakeTimers();
+    const { t } = transport("z");
+    t.setPeers([peer("a")]);
+    const pc = pcs[0];
+    pc.restartIce.mockImplementation(() => {
+      throw new Error("no");
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(warn).toHaveBeenCalledWith(
+      "[call] ICE restart failed",
+      expect.any(Error),
+    );
+    t.close();
+  });
 });
 
 describe("mesh transport negotiation", () => {
+  beforeEach(() => vi.stubGlobal("RTCPeerConnection", NegotiatingPC));
   it("the offering side has an audio and a video sender from the start; the camera is only replaceTrack", async () => {
     const { t, send } = transport("b");
-    t.setLocalTrack("audio", mic as MediaStreamTrack);
+    t.setLocalTrack("audio", mic as never);
     t.setLocalTrack("video", null);
     t.setPeers([peer("a")]);
     const [pc] = pcs;
@@ -175,9 +455,9 @@ describe("mesh transport negotiation", () => {
     });
 
     // Camera on and off: same sender, no new transceiver (no renegotiation)
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     t.setLocalTrack("video", null);
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     const video = pc.transceivers[1].sender;
     expect(video.replaceTrack.mock.calls).toEqual([[cam], [null], [cam]]);
     expect(pc.transceivers).toHaveLength(2);
@@ -187,8 +467,8 @@ describe("mesh transport negotiation", () => {
 
   it("the answering side never offers first and answers with the offer's transceivers", async () => {
     const { t, send } = transport("a");
-    t.setLocalTrack("audio", mic as MediaStreamTrack);
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("audio", mic as never);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([peer("b")]);
     const [pc] = pcs;
     // Nothing of its own, so no colliding offer
@@ -239,6 +519,7 @@ describe("mesh transport negotiation", () => {
 });
 
 describe("mesh transport: video only to peers showing the tiles", () => {
+  beforeEach(() => vi.stubGlobal("RTCPeerConnection", NegotiatingPC));
   // "z" offers to both (it owns the senders from the start)
   const member = (clientId: string, wantsVideo?: boolean) => ({
     ...peer(clientId),
@@ -260,8 +541,8 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("sends the camera only to members that want it; voice goes to everyone", () => {
     const { t } = transport("z");
-    t.setLocalTrack("audio", mic as MediaStreamTrack);
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("audio", mic as never);
+    t.setLocalTrack("video", cam as never);
     // An older client (no wantsVideo) still gets video
     t.setPeers([member("a", true), member("c", false), member("d")]);
     const [pa, pc, pd] = pcs;
@@ -276,8 +557,8 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("replaceTrack(null) only for the peer that hides the tiles, and resumes when it shows them again", async () => {
     const { t } = transport("z");
-    t.setLocalTrack("audio", mic as MediaStreamTrack);
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("audio", mic as never);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("a", true), member("c", true)]);
     const [pa, pc] = pcs;
     t.setPeers([member("a", true), member("c", false)]);
@@ -290,8 +571,8 @@ describe("mesh transport: video only to peers showing the tiles", () => {
     expect(videoSender(pc).replaceTrack).toHaveBeenCalledTimes(1);
 
     // A camera switch while c hides the tiles: only a gets the new camera
-    const cam2 = { kind: "video", getSettings: () => ({}) } as FakeTrack;
-    t.setLocalTrack("video", cam2 as MediaStreamTrack);
+    const cam2 = new FakeTrack("video");
+    t.setLocalTrack("video", cam2 as never);
     await flush();
     expect(videoSender(pa).replaceTrack.mock.calls).toEqual([[cam2]]);
     expect(videoSender(pc).replaceTrack).toHaveBeenCalledTimes(1);
@@ -318,7 +599,7 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("a quick hide/show doesn't lose the camera while replaceTrack is still pending", async () => {
     const { t } = transport("z");
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("a", true)]);
     const sender = videoSender(pcs[0]);
     // replaceTrack resolves later (sender.track only changes then)
@@ -344,7 +625,7 @@ describe("mesh transport: video only to peers showing the tiles", () => {
   it("retries after a failed replaceTrack", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { t } = transport("z");
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("a", true)]);
     const sender = videoSender(pcs[0]);
     sender.replaceTrack.mockRejectedValueOnce(new Error("bad"));
@@ -352,7 +633,7 @@ describe("mesh transport: video only to peers showing the tiles", () => {
     await flush();
     expect(warn).toHaveBeenCalled();
     // The sender still has the camera; the next change goes through
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     expect(sender.replaceTrack.mock.calls).toEqual([[null], [null]]);
     warn.mockRestore();
     t.close();
@@ -360,7 +641,7 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("a peer created while it hides the tiles starts without our camera", () => {
     const { t } = transport("z");
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("a", false)]);
     expect(videoSender(pcs[0]).track).toBeNull();
     t.close();
@@ -368,8 +649,8 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("the answering side follows wantsVideo on the senders it adopts", async () => {
     const { t } = transport("a");
-    t.setLocalTrack("audio", mic as MediaStreamTrack);
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("audio", mic as never);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("b", false)]);
     t.handleSignal({
       from: "b",
@@ -388,7 +669,7 @@ describe("mesh transport: video only to peers showing the tiles", () => {
 
   it("video caps count only the peers that receive our camera", async () => {
     const { t } = transport("z");
-    t.setLocalTrack("video", cam as MediaStreamTrack);
+    t.setLocalTrack("video", cam as never);
     t.setPeers([member("a", true), member("c", true)]);
     const [pa, pc] = pcs;
     await connect(pa);

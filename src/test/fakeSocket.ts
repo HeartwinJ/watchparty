@@ -1,8 +1,5 @@
-// Shared fake for socket.io-client in client tests. Use it from a mock factory so the test and the code under test
-// share the same `sockets` list:
-//
-//   vi.mock("socket.io-client", async () => (await import("../../test/fakeSocket")).socketIoModule);
-//   const { sockets, resetSockets } = await import("../../test/fakeSocket");
+// The fake for socket.io-client, which setup.ts puts in place of the real one in every client test: `io()` adds a
+// FakeSocket to `sockets`. `receive` plays the server, `emits`/`emitted` is what reached it.
 import { vi } from "vitest";
 
 type Listener = (...args: any[]) => void;

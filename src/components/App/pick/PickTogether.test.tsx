@@ -23,7 +23,7 @@ vi.mock("../../../api/addons", async (orig) => ({
 
 const { PickTogether, PickPill, openPickTogether } =
   await import("./PickTogether");
-const { clearPickMetaCache } = await import("./Deck");
+const { clearPickMetaCache, FLY_MS } = await import("./Deck");
 const { useRoomUi } = await import("../ui/RoomUi");
 const { fakeRoom, renderUi } = await import("../../../test/renderRoom");
 type FakeRoom = ReturnType<typeof fakeRoom>;
@@ -106,7 +106,10 @@ beforeEach(() => {
   });
   clearPickMetaCache();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("before and around the deck", () => {
   it("starts a session with the chosen types (at least one stays on)", () => {
@@ -228,6 +231,7 @@ describe("the deck", () => {
     });
 
   it("votes with the buttons and the arrow keys, after the card flies off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const room = deckRoom([card(), card({ id: "tt2", name: "Ronin" })]);
     expect(screen.getByTestId("pick-card").getAttribute("aria-label")).toBe(
       "Heat",
@@ -261,17 +265,18 @@ describe("the deck", () => {
     document.body.appendChild(outside);
     fireEvent.keyDown(outside, { key: "ArrowRight" });
     outside.remove();
-    await new Promise((r) => setTimeout(r, 250));
+    act(() => vi.advanceTimersByTime(FLY_MS * 2));
     expect(room.pick.swipe).toHaveBeenCalledTimes(n);
   });
 
   it("drags: far enough votes, a short drag snaps back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const room = deckRoom([card()]);
     const el = screen.getByTestId("pick-card");
     fireEvent.pointerDown(el, { clientX: 100, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(el, { clientX: 130, clientY: 100, pointerId: 1 });
     fireEvent.pointerUp(el, { clientX: 130, clientY: 100, pointerId: 1 });
-    await new Promise((r) => setTimeout(r, 250));
+    act(() => vi.advanceTimersByTime(FLY_MS * 2));
     expect(room.pick.swipe).not.toHaveBeenCalled();
     // Another pointer doesn't move it
     fireEvent.pointerDown(el, { clientX: 100, clientY: 100, pointerId: 1 });
@@ -294,7 +299,7 @@ describe("the deck", () => {
       pointerType: "mouse",
     });
     fireEvent.pointerUp(el, { clientX: 400, pointerId: 4 });
-    await new Promise((r) => setTimeout(r, 250));
+    act(() => vi.advanceTimersByTime(FLY_MS * 2));
     expect(room.pick.swipe).toHaveBeenCalledTimes(1);
   });
 
@@ -380,6 +385,7 @@ describe("the deck", () => {
   });
 
   it("Watch later isn't offered on room items, saved links or titles already saved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     for (const c of [
       card({ id: "queue:abc", source: "queue", type: null }),
       card({ id: "continue:7", source: "continue" }),
@@ -397,7 +403,7 @@ describe("the deck", () => {
       expect(el.style.transform).not.toContain("-200px");
       expect(el.querySelector("[data-vote]")).toBe(null);
       fireEvent.pointerUp(el, { clientX: 100, clientY: 100, pointerId: 1 });
-      await new Promise((r) => setTimeout(r, 250));
+      act(() => vi.advanceTimersByTime(FLY_MS * 2));
       expect(room.pick.swipe).not.toHaveBeenCalled();
       cleanup();
     }

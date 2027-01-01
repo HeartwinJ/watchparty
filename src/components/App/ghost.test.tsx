@@ -30,11 +30,14 @@ vi.mock("../../utils/utils", async (importOriginal) => ({
 const { sockets, resetSockets, ioMock } = await import("../../test/fakeSocket");
 const { App } = await import("./App");
 const { AuthContext } = await import("../AuthGate/AuthGate");
+const { installHttp, status } = await import("../../test/fakeHttp");
 const { createRoomCommands } = await import("./socketEvents");
 
 const VIDEO = "https://example.com/v.mp4";
 
 beforeEach(() => {
+  // The player looks into the video first: unreadable, so it plays directly
+  installHttp({ [`GET ${VIDEO}`]: () => status(404) });
   resetSockets();
   window.localStorage.clear();
   window.history.replaceState(null, "", "/watch/ghost-room");

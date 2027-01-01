@@ -446,7 +446,8 @@ describe("PickerPalette: stream list", () => {
     await screen.findByText("Example Movie");
     fireEvent.click(screen.getByText("Example Movie"));
     await screen.findByText("Direct.One.mp4");
-    expect(screen.getByText(/Top 4 of 4/)).toBeTruthy();
+    // The list tells the footer in an effect, so a moment after its rows show
+    expect(await screen.findByText(/Top 4 of 4/)).toBeTruthy();
   });
 
   it("shows skeletons while loading and an error with retry", async () => {

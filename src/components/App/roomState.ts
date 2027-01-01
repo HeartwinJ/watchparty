@@ -11,6 +11,7 @@ import {
   type BoostSettings,
   type BoostStatus,
 } from "./audioBoost";
+import { deviceStorage } from "../../utils/storage";
 
 const readCallPrefs = () => ({
   pushToTalk: readPref(CALL_PREFS.pushToTalk) === "1",
@@ -248,7 +249,7 @@ export function createInitialRoomState(): RoomState {
     chatInitCount: 0,
     currentTab:
       new URLSearchParams(window.location.search).get("tab") ?? "chat",
-    myName: window.localStorage.getItem("watchparty-username") ?? "",
+    myName: deviceStorage.getItem("watchparty-username") ?? "",
     loading: true,
     isAutoPlayable: true,
     nonPlayableMedia: false,

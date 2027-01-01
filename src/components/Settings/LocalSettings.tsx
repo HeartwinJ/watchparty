@@ -1,11 +1,13 @@
 // Per-device settings (localStorage). Edited in the room settings modal (App/shell/RoomSettingsModal.tsx).
 
+import { deviceStorage } from "../../utils/storage";
+
 export function getDefaultSettings(): Settings {
   return {};
 }
 
 export function getCurrentSettings(): Settings {
-  const setting = window.localStorage.getItem("watchparty-setting");
+  const setting = deviceStorage.getItem("watchparty-setting");
   try {
     let settings = validateSettingsString(setting);
     if (!settings) {
@@ -36,5 +38,5 @@ export function validateSettingsString(
 }
 
 export function updateSettings(newSetting: string) {
-  window.localStorage.setItem("watchparty-setting", newSetting);
+  deviceStorage.setItem("watchparty-setting", newSetting);
 }

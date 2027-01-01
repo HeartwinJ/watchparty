@@ -26,10 +26,13 @@ vi.mock("./download", async (importOriginal) => ({
 const { RoomTopBar } = await import("./RoomTopBar");
 const { fakeRoom, hostState, renderUi } =
   await import("../../../test/renderRoom");
+const { installHttp } = await import("../../../test/fakeHttp");
 const { useRoomUi } = await import("../ui/RoomUi");
 
 const writeText = vi.fn(async (_t: string) => {});
 beforeEach(() => {
+  // The Rooms switcher
+  installHttp({ "GET /rooms/mine": { hosted: [], joined: [] } });
   navigate.mockClear();
   writeText.mockClear();
   window.localStorage.clear();
@@ -38,7 +41,10 @@ beforeEach(() => {
     value: { writeText },
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 let ui: ReturnType<typeof useRoomUi>;
 const Grab = () => {

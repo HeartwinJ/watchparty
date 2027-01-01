@@ -6,21 +6,10 @@ import {
   screen,
 } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { NextEpisodeCard, NextEpisodeView } from "./NextEpisodeCard";
-import { createInitialRoomState } from "../roomState";
-
-vi.mock("./useNextEpisode", () => ({
-  useNextEpisode: () => ({
-    offered: {
-      state: "offered",
-      next: { meta, thumbnail: null },
-      startAt: 1200,
-    },
-    playNow: () => {},
-    cancel: () => {},
-  }),
-}));
+import { fakeRoom, renderUi } from "../../../test/renderRoom";
+import { renderWithPlayerRoom } from "../../../test/playerRoom";
 
 const meta: VideoMeta = {
   source: "aiostreams",
@@ -39,6 +28,10 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+
+const MEDIA = "https://example.com/show-s01e02.mp4";
+
+beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 
 describe("NextEpisodeView", () => {
   it("shows the episode, a live countdown and the actions", () => {
@@ -86,15 +79,18 @@ describe("NextEpisodeView", () => {
 describe("NextEpisodeCard", () => {
   const VIDEO = "https://cdn.example.com/ep2.mkv";
   const progress = (episodeSegments: EpisodeSegmentsInfo | null) => {
-    const room = {
-      state: { ...createInitialRoomState(), roomMedia: VIDEO, episodeSegments },
-      player: { current: () => ({ getCurrentTime: () => 1140 }) },
-    };
-    render(
-      <MantineProvider env="test">
-        <NextEpisodeCard room={room as never} />
-      </MantineProvider>,
-    );
+    const room = fakeRoom({
+      roomMedia: VIDEO,
+      episodeSegments,
+      nextEpisode: {
+        ...{ state: "offered", next: { meta, thumbnail: null } },
+        ...{ startAt: 1200, at: 1 },
+      } as never,
+    });
+    room.player.current.mockReturnValue({
+      getCurrentTime: () => 1140,
+    } as never);
+    renderUi(<NextEpisodeCard room={room} />);
     const bar = screen
       .getByRole("region", { name: "Up next" })
       .querySelector<HTMLElement>("[aria-hidden]");
@@ -115,5 +111,60 @@ describe("NextEpisodeCard", () => {
         ],
       }),
     ).toBe("scaleX(0.5)");
+  });
+});
+
+describe("NextEpisodeCard", () => {
+  const next: NextEpisodeInfo = {
+    meta: {
+      source: "aiostreams",
+      type: "series",
+      id: "tt0000001:1:3",
+      imdbId: "tt0000001",
+      season: 1,
+      episode: 3,
+      title: "Example Show",
+      episodeTitle: "Third",
+      poster: null,
+      bingeGroup: null,
+    },
+    thumbnail: null,
+  } as NextEpisodeInfo;
+
+  it("shows the offer with a countdown from this player's time; Play now / Cancel ask the room", () => {
+    const r = renderWithPlayerRoom((room) => <NextEpisodeCard room={room} />, {
+      state: {
+        roomMedia: MEDIA,
+        nextEpisode: { state: "offered", next, startAt: 620, at: 0 },
+      },
+      media: { time: 600, duration: 620 },
+    });
+    expect(screen.getByText("Starts in 20 s")).toBeTruthy();
+    r.media.time = 615;
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByText("Starts in 5 s")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Play now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(r.socket.emits("CMD:nextEpisode")).toEqual([
+      [{ action: "playNow" }],
+      [{ action: "cancel" }],
+    ]);
+  });
+
+  it("renders nothing without an offer or without media", () => {
+    const r = renderWithPlayerRoom((room) => <NextEpisodeCard room={room} />, {
+      state: {
+        roomMedia: "",
+        nextEpisode: { state: "offered", next, startAt: 620, at: 0 },
+      },
+    });
+    expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
+    r.setState({
+      roomMedia: MEDIA,
+      nextEpisode: { state: "none", at: 0 },
+    });
+    expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
   });
 });

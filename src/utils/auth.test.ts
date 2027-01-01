@@ -49,6 +49,11 @@ describe("fetchSession", () => {
       user: { ...SAM, extra: 1 },
     });
     expect((await fetchSession()).user).toEqual(SAM);
+    // Only an explicit true makes an owner
+    for (const platformOwner of [1, "false", undefined]) {
+      mockFetch(200, { authenticated: true, user: { ...SAM, platformOwner } });
+      expect((await fetchSession()).user).toEqual(SAM);
+    }
     mockFetch(200, { authenticated: true, user: { id: 5 } });
     expect((await fetchSession()).user).toBeNull();
     expect(fetch).toHaveBeenCalledWith(serverPath + "/session", {

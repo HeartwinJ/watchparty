@@ -30,6 +30,7 @@ vi.mock("../../Chat/EmojiPicker", () => ({
 beforeEach(() => {
   vi.useFakeTimers();
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -83,6 +84,14 @@ function setup(container?: HTMLElement) {
     esc,
   };
 }
+
+vi.mock("emoji-mart", () => ({
+  Picker: class {
+    constructor() {
+      return document.createElement("div");
+    }
+  },
+}));
 
 describe("QuickChat", () => {
   it("closes after 5 s with nothing typed, showing the countdown", () => {
@@ -370,5 +379,71 @@ describe("QuickChat", () => {
         container.remove();
       }
     });
+  });
+});
+
+describe("QuickChat", () => {
+  it("Esc closes without sending; other keys don't", () => {
+    const onClose = vi.fn();
+    const onSend = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={outer}>
+        <QuickChat onSend={onSend} onClose={onClose} />
+      </div>,
+      { wrapper: MantineProvider },
+    );
+    const input = screen.getByLabelText("Message everyone");
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "a" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    // The Esc doesn't reach the player's handler
+    expect(outer).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("blur closes it only when empty", () => {
+    const onClose = vi.fn();
+    render(<QuickChat onSend={() => {}} onClose={onClose} />, {
+      wrapper: MantineProvider,
+    });
+    const input = screen.getByLabelText("Message everyone");
+    fireEvent.change(input, { target: { value: "draft" } });
+    fireEvent.blur(input);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.blur(input);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("Enter that confirms an input method's candidate doesn't submit", () => {
+    render(<QuickChat onSend={() => {}} onClose={() => {}} />, {
+      wrapper: MantineProvider,
+    });
+    const input = screen.getByLabelText("Message everyone");
+    fireEvent.change(input, { target: { value: "にほん" } });
+    // fireEvent returns false when the default (submitting the form) was prevented
+    expect(fireEvent.keyDown(input, { key: "Enter", isComposing: true })).toBe(
+      false,
+    );
+    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(
+      false,
+    );
+    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })).toBe(true);
+  });
+
+  it("Enter on whitespace just closes", () => {
+    const onClose = vi.fn();
+    const onSend = vi.fn();
+    render(<QuickChat onSend={onSend} onClose={onClose} />, {
+      wrapper: MantineProvider,
+    });
+    const input = screen.getByLabelText("Message everyone");
+    fireEvent.change(input, { target: { value: "  " } });
+    fireEvent.submit(input.closest("form")!);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 });

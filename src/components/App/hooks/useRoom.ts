@@ -45,6 +45,7 @@ import { toast } from "../ui/toast";
 import { useAuth } from "../../AuthGate/AuthGate";
 import { navigate } from "../../../router";
 import { removeRecentRoom } from "../../../utils/recentRooms";
+import { deviceStorage } from "../../../utils/storage";
 
 declare global {
   interface Window {
@@ -86,6 +87,8 @@ export function useRoom(roomId: string) {
    * (e.g. the server undoing a skipped intro) must not be overridden by the stale start.
    */
   const roomPositionRef = useRef({ time: 0, at: 0 });
+  /** Counts the videos REC:host started loading: a slow one must not touch a later one */
+  const loadRef = useRef(0);
   // The socket connects once we know whether autoplay is allowed
   const [ready, setReady] = useState(false);
   // Ghost spectate: `?visible=1` (or "Join visibly") asks the server to join normally; changing it reconnects
@@ -181,7 +184,7 @@ export function useRoom(roomId: string) {
     const updateName = (name: string) => {
       store.set({ myName: name });
       cmd.setName(name);
-      window.localStorage.setItem("watchparty-username", name);
+      deviceStorage.setItem("watchparty-username", name);
     };
 
     const displayName = (input?: string) =>
@@ -228,6 +231,7 @@ export function useRoom(roomId: string) {
           return;
         }
       }
+      const load = ++loadRef.current;
       subsync.onVideoChange();
       // Before the old video and its tracks are cleared
       subtitles.captureCarry();
@@ -308,6 +312,10 @@ export function useRoom(roomId: string) {
       } else {
         await player.current().setSrcAndTime(src, time);
       }
+      if (load !== loadRef.current) {
+        // Another video came while this one was looked into
+        return;
+      }
       // Start this video. Use the current room state: REC:play/pause may have arrived while the link was probed
       if (!store.get().roomPaused) {
         player.localPlay();
@@ -316,6 +324,10 @@ export function useRoom(roomId: string) {
       video?.addEventListener(
         "canplay",
         () => {
+          if (load !== loadRef.current) {
+            // This one never got to play: what can play now is a later video
+            return;
+          }
           setLoadingFalse();
           // The room's start, or a REC:seek that arrived while we were loading
           const position = roomPositionRef.current;
@@ -340,10 +352,9 @@ export function useRoom(roomId: string) {
                 rate: s.roomPlaybackRate || 1,
               }),
           );
-          if (data.playbackRate) {
-            // Set playback rate again since it might have been lost
-            console.log("setting playback rate again", data.playbackRate);
-            player.current().setPlaybackRate(data.playbackRate);
+          if (s.roomPlaybackRate) {
+            // Loading a source resets the speed; it may have changed meanwhile too
+            player.current().setPlaybackRate(s.roomPlaybackRate);
           }
         },
         { once: true },
@@ -375,7 +386,14 @@ export function useRoom(roomId: string) {
           updateName(known);
           return;
         }
-        const generated = await generateName();
+        let generated: string;
+        try {
+          generated = await generateName();
+        } catch (e) {
+          // No name for now: they can still type one, and the next connection tries again
+          console.warn("couldn't get a random name", e);
+          return;
+        }
         // They may have typed a name meanwhile: that one stays
         if (!store.get().myName) {
           updateName(generated);

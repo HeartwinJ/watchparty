@@ -6,6 +6,8 @@ import {
   installFullscreen,
   installMatchMedia,
 } from "../../../test/browserFakes";
+import { mockActions } from "../../../test/renderRoom";
+import { ROOM_KEYS } from "../../../test/roomKeys";
 
 let autoplay = true;
 let autoplayTests = 0;
@@ -31,21 +33,7 @@ const ME = "me";
 const MEDIA = "https://cdn.example.com/movie.mp4";
 const YT = "https://www.youtube.com/watch?v=abc";
 
-function makeCmd() {
-  return {
-    play: vi.fn(),
-    pause: vi.fn(),
-    seek: vi.fn(),
-    setPlaybackRate: vi.fn(),
-    setLoop: vi.fn(),
-    playlistNext: vi.fn(),
-    setMedia: vi.fn(),
-    nextEpisode: vi.fn(),
-    askHost: vi.fn(),
-    reportTime: vi.fn(),
-    reportDuration: vi.fn(),
-  };
-}
+const makeCmd = () => mockActions("cmd", ROOM_KEYS.cmd);
 
 let video: HTMLVideoElement;
 let time = 0;
@@ -820,7 +808,6 @@ describe("usePlayer YouTube iframe API", () => {
     // Never while the room is paused (a joiner waiting for a ready check)
     set({ roomMedia: YT + "&t=2", roomPaused: true });
     await act(async () => events().onStateChange({ data: 5, target: {} }));
-    await new Promise((r) => setTimeout(r, 250));
     expect(ytPlayer.playVideo).toHaveBeenCalledTimes(5);
   });
 

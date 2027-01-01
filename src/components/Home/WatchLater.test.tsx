@@ -1,6 +1,7 @@
 // Home's "Watch later" row (the account's own list): open a title (new room + a one-shot hint for the picker), play a
 // saved link, remove, the room limit, "Open in" (a new room or one the account hosts), and the one-shot hint itself.
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -141,6 +142,22 @@ describe("Home: Watch later", () => {
     expect(calls).toContainEqual({ url: "/watchlist/w1/open", method: "POST" });
     expect(readOpenHint("brave-otter")).toMatchObject({ id: "w1" });
     expect(readOpenHint("other-room")).toBeNull();
+  });
+
+  it("a double click opens one room, and another title can't be opened meanwhile", async () => {
+    openResponse = () =>
+      new Response(JSON.stringify({ roomId: "brave-otter", open: true }));
+    renderRow();
+    const heat = await screen.findByRole("button", {
+      name: "Find streams for Heat",
+    });
+    fireEvent.click(heat);
+    fireEvent.click(heat);
+    fireEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(calls.filter((c) => c.url.endsWith("/open"))).toEqual([
+      { url: "/watchlist/w1/open", method: "POST" },
+    ]);
   });
 
   it("a saved link starts a room playing it, with no hint", async () => {
@@ -374,7 +391,7 @@ describe("Home: the Watch later toggle", () => {
 
   it("isn't there for guests: no row and nothing loaded", async () => {
     renderRow(false);
-    await new Promise((r) => setTimeout(r, 10));
+    await act(async () => {});
     expect(calls).toEqual([]);
     expect(screen.queryByRole("heading", { name: "Watch later" })).toBeNull();
   });
