@@ -9,6 +9,7 @@ import {
   startApp,
   stopApps,
   type Browser,
+  type Reply,
   type TestApp,
 } from "./test/harness.ts";
 
@@ -111,6 +112,53 @@ it.each(endings)("an old cookie of an account that was %s", async (_n, end) => {
   expect((await old.get("/session")).json.authenticated).toBe(true);
   await end();
   await expectRefused(old);
+});
+
+describe("rooms someone has open when the admin page", () => {
+  it.each<[string, () => Promise<Reply>]>([
+    [
+      "logs them out everywhere",
+      () => owner.post(`/admin/users/${sam.userId}/signout`),
+    ],
+    [
+      "disables them",
+      () => owner.patch(`/admin/users/${sam.userId}`, { disabled: true }),
+    ],
+    ["deletes them", () => owner.delete(`/admin/users/${sam.userId}`)],
+  ])(
+    "%s lose them at once, on every device and in every room",
+    async (_n, end) => {
+      const room2 = await app.createRoom(owner);
+      const phone = await app.signIn("sam");
+      const gone = [
+        await app.connect(sam, roomId),
+        await app.connect(phone, roomId),
+        await app.connect(phone, room2),
+      ];
+      const guest = await app.connect(await app.guest(roomId), roomId);
+      const kim = await app.connect(await app.member("kim"), roomId);
+      const reasons: string[] = [];
+      gone.forEach((p) =>
+        p.socket.on("disconnect", (why) => reasons.push(why)),
+      );
+
+      expect((await end()).status).toBeLessThan(300);
+      await app.settle();
+      expect(gone.map((p) => p.socket.connected)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      // For good: the page doesn't try again by itself
+      expect(reasons).toEqual(Array(3).fill("io server disconnect"));
+      expect([guest, kim].map((p) => p.socket.connected)).toEqual([true, true]);
+      expect(kim.last("roster").map((u: User) => u.id)).toEqual([
+        guest.clientId,
+        kim.clientId,
+      ]);
+      expect(app.room(room2).roster).toEqual([]);
+    },
+  );
 });
 
 it("enabling an account again doesn't revive its old cookies", async () => {

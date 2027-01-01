@@ -113,10 +113,15 @@ test("People: invite someone by link, revoke a link, rename, room limit, log out
   await sam.page.reload();
   await expect(sam.page.getByText(renamed, { exact: true })).toBeVisible();
 
+  // Logged out everywhere, also out of the room they're in right now
+  await sam.page.getByRole("button", { name: "Create room" }).click();
+  await sam.page.waitForURL(/\/watch\//);
+  await waitForRoom(sam.page);
   await manage(page, renamed, "Log out everywhere");
   await dialogButton(page, `Log ${renamed} out everywhere?`, "Log out").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await sam.page.reload();
+  await expect(sam.page.getByText("Disconnected from server.")).toBeVisible();
+  await sam.page.goto("/");
   await login(sam.page, renamed, MEMBER_PASSWORD);
 
   await page.getByRole("textbox", { name: "Find someone" }).fill(renamed);
