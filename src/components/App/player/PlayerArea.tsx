@@ -14,7 +14,7 @@ import { VIDEO_ELEMENT_ID, YOUTUBE_ELEMENT_ID } from "../hooks/usePlayer";
 import { useRoomUi } from "../ui/RoomUi";
 import { IdleTimer, LEAVE_HIDE_MS } from "../logic/autoHide";
 import { TapDetector, getTapZone, seekForZone } from "../logic/gestures";
-import { resolveShortcut } from "../logic/shortcuts";
+import { resolveShortcut, trackControlFocus } from "../logic/shortcuts";
 import { SPACE_HOLD_RATE, SpaceHold } from "../logic/spaceHold";
 import { formatOffset } from "../logic/subtitles";
 import { ControlBar, type MenuName } from "./ControlBar";
@@ -310,7 +310,8 @@ export const PlayerArea = ({
           s.roomPaused ||
           s.isLiveStream ||
           !player.hasDuration() ||
-          player.isWebRTCShare()
+          player.isWebRTCShare() ||
+          cmd.blockedOffline()
         ) {
           return false;
         }
@@ -321,7 +322,7 @@ export const PlayerArea = ({
         return true;
       },
       onHoldEnd: () => {
-        player.roomSetPlaybackRate(restoreRate, { hold: true });
+        player.roomSetPlaybackRate(restoreRate, { hold: true, end: true });
         showOsd(`${restoreRate}×`);
       },
     });
@@ -341,8 +342,9 @@ export const PlayerArea = ({
       hold.cancel();
       spaceHoldRef.current = null;
     };
-  }, [store, player, togglePlay, showOsd, idleTimer]);
+  }, [store, player, cmd, togglePlay, showOsd, idleTimer]);
 
+  useEffect(() => trackControlFocus(document), []);
   // Keyboard shortcuts (ignored while typing or in a modal; see logic/shortcuts.ts)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -584,7 +586,7 @@ export const PlayerArea = ({
         style={{ display: native ? "block" : "none" }}
         id={VIDEO_ELEMENT_ID}
         className={styles.media}
-        onEnded={(e) => player.onVideoEnded(e.currentTarget.src)}
+        onEnded={player.onElementEnded}
         onWaiting={() => player.setWaiting(true)}
         onPlaying={() => player.setWaiting(false)}
         onCanPlay={() => player.setWaiting(false)}

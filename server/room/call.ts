@@ -33,6 +33,28 @@ export function emitCallState(room: Room) {
   }
 }
 
+/**
+ * People who lost access to the room are out of the call right away (no grace period): every member `gone` picks by
+ * the socket.data they joined with, connected or reconnecting.
+ */
+export function removeFromCall(
+  room: Room,
+  gone: (data: Record<string, unknown>, clientId: string) => boolean,
+) {
+  let changed = false;
+  for (const [clientId, data] of room.callPeople) {
+    if (!room.call.has(clientId)) {
+      room.callPeople.delete(clientId);
+    } else if (gone(data, clientId)) {
+      room.callPeople.delete(clientId);
+      changed = room.call.remove(clientId) || changed;
+    }
+  }
+  if (changed) {
+    emitCallState(room);
+  }
+}
+
 /** Removes members whose grace period ran out, then waits for the next one */
 function scheduleCallExpiry(room: Room) {
   clearTimeout(room.callExpiryTimer);
@@ -93,10 +115,12 @@ function callCommand(room: Room, socket: Socket, raw: unknown) {
       socket.emit("REC:callState", room.call.snapshot());
       return;
     }
+    room.callPeople.set(clientId, socket.data);
     emitCallState(room);
     scheduleCallExpiry(room);
   } else if (cmd.action === "leave") {
     if (room.call.leave(clientId, socket.id)) {
+      room.callPeople.delete(clientId);
       emitCallState(room);
     }
   } else if (room.call.setState(clientId, socket.id, cmd)) {

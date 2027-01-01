@@ -29,6 +29,20 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Socket** (`socketEvents.ts`): `ServerToClientEvents`/`ClientToServerEvents` type every event. Names and payloads
   match `server/room.ts` and `server/room/*.ts` exactly (see `docs/protocol.md`). Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
   never emit raw strings. Child components get `cmd` (or one function from it), not the socket.
+- **Offline** (`useRoomSocket`, `createRoomCommands`): once the connection has dropped, commands aren't buffered for the
+  reconnect. What a person pressed shows a "You're offline" toast (and a line on the player) and only affects this
+  device; `REC:host` puts the player back on the room after reconnecting. Exceptions, sent once reconnected
+  (`SENT_AFTER_RECONNECT`): chat messages and the History tab's read. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
+  starting something slow (a share).
+- **Before the first connection**: there's no socket until the autoplay check is done. The latest video choice
+  (`CMD:host`, with its `CMD:videoMeta`) is held from the start until the room's first `REC:host` and then sent once; a
+  ghost's is forgotten, and so is one from before a refusal or leaving the room. Anything else pressed without a socket
+  is dropped with the offline notice (the chat box keeps its text); once the socket exists, socket.io keeps it for the
+  connection.
+- **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
+  full-screen card is for a failed first connection and for refusals (room gone, opened in another tab). Guests get no
+  Go home on it.
+- **Wrong address** (`connect_error: "wrong_origin"`, the page's origin isn't the server's): the full-screen card says so.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.
@@ -48,8 +62,9 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   sent with `CMD:name` and stored like any rename; `localStorage["watchparty-name-confirmed"]` stops it showing
   again. Signed-in people start with their username.
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
-  `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
-  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop sharing").
+  `CMD:host`. Everyone's player clears, the chat says "stopped the video" and
+  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop
+  sharing"), unless the sharer isn't in the room (`canStopMedia`).
 - **Download video** (host and platform owner): ⋯ menu → "Download video", shown when `canDownloadVideo(state)`
   (`shell/download.ts`: `canControlRoom`, not a ghost, and `state.videoMeta.source === "aiostreams"` with a non-share
   video). `downloadRoomVideo(roomId)` asks `GET /rooms/:roomId/download?check=1` (a refusal is a toast), then clicks a
@@ -71,6 +86,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   password" (top bar Invite menu and the People panel).
 - **Player**: `player.current()` is the active `Player` (YouTube iframe or `<video id="leftVideo">`). `local*` actions
   only affect this device, `room*` actions also tell the room. Hls.js and dash.js are imported lazily in `onHost`.
+  What the `<video>` shows is often a `blob:` (streams, converted videos, shared files), so its end is reported as
+  `HTML.media`, the room's name for it: set wherever a video is loaded, empty for someone else's share.
   The YouTube player's own PLAYING/PAUSED are never sent to the room (nobody can click inside it: no YouTube
   controls, and the gesture layer covers it), so a player that pauses itself (autoplay blocked, background tab) can't
   pause everyone: one that starts on its own is paused again, one that pauses on its own shows "Press play to catch
@@ -82,7 +99,11 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   ENDED (else `onVideoEnded` took the end for a stale one and the queue didn't advance), and `seekVideo` caps at the
   duration (YouTube restarts a video seeked well past its end).
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
-  state. `state.isPublishing` drives the UI.
+  state. `state.isPublishing` drives the UI. `REC:host` with our own share but no stream for it (a reload, or we
+  stopped offline) ends it at once (`endLostShare`); with someone else's share or another video, `leaveShare` closes the
+  connections and gives our stream back. The server ends a share whose sharer stays away for 10 s. A
+  share that's refused (`REC:shareRefused`, `onRefused`) or loses a race against someone else's (`yieldTo`) gives the
+  capture back too, and a file the player as well (`cmd.askHost`); so does a file that can't be played or converted here.
 
 ## Files
 
@@ -151,7 +172,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                                                           |
 | `pick/`                                   | Pick together: `usePickTogether`, the dialog (`PickTogether.tsx`), `Deck.tsx`, `Outcome.tsx`, pure `logic.ts`                                                |
 | `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)                                           |
-| `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                                                                     |
+| `hooks/useRoom.*.test.tsx`                | The real `useRoom` by feature (connection, playback, session) over a fake socket; `App.test.tsx` is the whole page. Harness: `src/test/roomHarness.tsx`      |
 | `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                                                                        |
 
 ## Room shell
@@ -448,11 +469,16 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   which draws its own; it never takes clicks), the sync status, the drift controller backing off and the ready check.
 - Controls read the player through `usePlaybackState` (`<video>` events; YouTube polled every 250 ms). They auto-hide
   with the cursor after 2.5 s while playing (`IdleTimer`), and stay while paused, hovered, or a menu/quick chat is open.
+- The bar fits every player width (container queries in `Player.module.css`, `e2e/control-bar.spec.ts`): next to the
+  sidebar a narrow player drops the boost badge, then ±10 s (arrow keys, double-tap, seek bar), then the duration, and
+  shrinks the buttons; the volume slider takes the time's place while it's open. Never hide a control there that has no
+  other way in.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
   `PlaybackActor`), **double-click** = fullscreen. Touch: tap = show/hide controls, double-tap left/right = ∓10 s with
   a ripple, centre = fullscreen. Speed and loop are room-wide (`CMD:playbackRate`, `CMD:loop`).
 - Keys (window listener, ignored while typing, in a modal or inside a `data-no-shortcuts` area such as the chat panel;
-  Esc always reaches it): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
+  Esc always reaches it; a control focused with the keyboard keeps its own Space, Enter and arrows, while after a mouse
+  click on it Space still plays/pauses, `trackControlFocus`): space/k (Space toggles on release; held for 300 ms while playing a video with a duration it
   sets the room to 2× via `CMD:playbackRate (2, {hold: true})` and restores the previous rate on release or window
   blur, `logic/spaceHold.ts`; hold changes post no chat line), ←/→, ↑/↓, m (the mic while in a voice call), v (the camera, only in a call), f, c
   (the open chat panel's input, else quick chat in fullscreen or with the sidebar collapsed, else
@@ -715,7 +741,7 @@ Voice, plus an optional camera (see **Camera** below).
 - **Reconnects**: a socket reconnect re-sends `join` with the same session (peer connections keep running); the
   server keeps us for 12 s. A reload rejoins from the `sessionStorage` marker `wp-call:<roomId>` (per tab) with the
   previous mute state. After more than 2 minutes offline or asleep (`CALL_AWAY_MS`, by the clock) you're out of the
-  call instead, and the marker no longer counts, so nobody comes back to an open mic. `io server disconnect` (another tab took over, kicked) ends the call in this tab. Unmount /
+  call instead, and the marker no longer counts, so nobody comes back to an open mic. `io server disconnect` (another tab took over, kicked) ends the call in this tab and closes the pre-join preview; a screen or file share here stops recording too (`useRoom`). Unmount /
   room change sends `leave` (layout effect, before the socket closes).
 - **UI**: `CallControl` in the top bar ("Voice" + call avatars with speaking rings; when joined a mic button, a camera
   button on desktop, and a warning dot while reconnecting) opens `CallPanel` (popover; bottom drawer on phones): members (speaking ring, muted

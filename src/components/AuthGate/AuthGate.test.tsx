@@ -11,25 +11,9 @@ import { MantineProvider } from "@mantine/core";
 vi.mock("../ResetPassword/ResetPassword", () => ({
   ResetPassword: ({ token }: { token: string }) => <div>reset {token}</div>,
 }));
-vi.mock("../../utils/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../utils/auth")>();
-  return {
-    ...actual,
-    fetchSession: vi.fn(),
-    loginWithDetails: vi.fn(),
-    logout: vi.fn(async () => {}),
-    fetchRoomInfo: vi.fn(),
-    joinRoom: vi.fn(),
-  };
-});
-
-import {
-  fetchRoomInfo,
-  fetchSession,
-  joinRoom,
-  loginWithDetails,
-} from "../../utils/auth";
+import { installHttp, status } from "../../test/fakeHttp";
 import { notifyUnauthorized } from "../../utils/api";
+import type { JoinResult, LoginOutcome, RoomInfo } from "../../utils/auth";
 import {
   AuthGate,
   formatCountdown,
@@ -38,11 +22,47 @@ import {
   useAuth,
 } from "./AuthGate";
 
-const mockedInfo = vi.mocked(fetchRoomInfo);
-const mockedJoin = vi.mocked(joinRoom);
-
-const mockedLogin = vi.mocked(loginWithDetails);
-const mockedSession = vi.mocked(fetchSession);
+// What the server says; the real utils/auth.ts asks and reads the answers
+const mockedSession = vi.fn<() => Promise<Record<string, unknown>>>();
+const mockedLogin =
+  vi.fn<(username: string, password: string) => Promise<LoginOutcome>>();
+const mockedInfo = vi.fn<(roomId: string) => Promise<Partial<RoomInfo>>>();
+const mockedJoin =
+  vi.fn<
+    (
+      roomId: string,
+      password?: string,
+    ) => Promise<{ result: JoinResult; retryAfterSec?: number }>
+  >();
+const CODES: Record<string, number> = {
+  invalid_credentials: 401,
+  disabled: 403,
+  invalid_password: 401,
+  kicked: 403,
+  not_found: 404,
+  rate_limited: 429,
+  error: 500,
+};
+const answer = (r: { result: string; retryAfterSec?: number }) =>
+  r.result === "ok"
+    ? { ok: true }
+    : status(CODES[r.result], {
+        error: r.result,
+        retryAfter: r.retryAfterSec,
+      });
+beforeEach(() => {
+  for (const fn of [mockedSession, mockedLogin, mockedInfo, mockedJoin]) {
+    fn.mockReset();
+  }
+  installHttp({
+    "GET /session": () => mockedSession(),
+    "POST /login": async ({ body }) =>
+      answer(await mockedLogin(body.username, body.password)),
+    "GET /rooms/:id/info": ({ params }) => mockedInfo(params.id),
+    "POST /rooms/:id/join": async ({ params, body }) =>
+      answer(await mockedJoin(params.id, body.password)),
+  });
+});
 
 const wrap = (ui: React.ReactNode) =>
   render(<MantineProvider>{ui}</MantineProvider>);
@@ -70,9 +90,6 @@ const signedIn = {
   guestRooms: [],
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -332,6 +349,41 @@ describe("AuthGate on a room page (guests)", () => {
       "brave-otter-sings",
       "otter-maple-42",
     );
+  });
+
+  it("uses a #pw= link pasted into a tab that's already on the join screen", async () => {
+    mockedSession.mockResolvedValue(stranger);
+    mockedInfo.mockResolvedValue({ title: "", passwordRequired: true });
+    renderRoom();
+    expect(await screen.findByLabelText(/Room password/)).toBeTruthy();
+    const paste = async (hash: string) => {
+      await act(async () => {
+        window.history.replaceState(null, "", hash);
+        window.dispatchEvent(new Event("hashchange"));
+      });
+    };
+    mockedJoin.mockResolvedValueOnce({ result: "invalid_password" });
+    await paste("#pw=old-password");
+    expect(window.location.hash).toBe("");
+    expect(
+      await screen.findByText(/The password in your link didn't work/),
+    ).toBeTruthy();
+    // Another fragment changes nothing
+    await paste("#top");
+    expect(mockedJoin).toHaveBeenCalledTimes(1);
+
+    mockedJoin.mockResolvedValueOnce({ result: "ok" });
+    await paste("#pw=otter-maple-42");
+    expect(window.location.hash).toBe("");
+    expect(mockedJoin).toHaveBeenLastCalledWith(
+      "brave-otter-sings",
+      "otter-maple-42",
+    );
+    expect(await screen.findByText("room as guest")).toBeTruthy();
+    // In the room already: only the address bar is cleaned
+    await paste("#pw=otter-maple-42");
+    expect(window.location.hash).toBe("");
+    expect(mockedJoin).toHaveBeenCalledTimes(2);
   });
 
   it("says so when the link's password is wrong", async () => {

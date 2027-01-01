@@ -2,7 +2,11 @@
 // always-on-top window with a document of its own, into which we move the real <video> plus our subtitle overlay and a
 // few controls (PipView.tsx, useDocumentPip.ts). Elsewhere the button uses the video's native PiP, where only the
 // browser's own captions can show, so the selected track is switched to "showing" while it lasts (HTML.setNativeCues).
-import { resolveShortcut, type ShortcutAction } from "../logic/shortcuts";
+import {
+  resolveShortcut,
+  trackControlFocus,
+  type ShortcutAction,
+} from "../logic/shortcuts";
 
 /** The bits of `window.documentPictureInPicture` we use */
 export interface DocumentPipApi {
@@ -119,7 +123,7 @@ const PIP_SHORTCUTS: ReadonlySet<ShortcutAction["type"]> = new Set([
 /**
  * Re-dispatches the player's key presses in the PiP window on the page's window, where PlayerArea handles them
  * (Space/k, ←/→, ↑/↓, m, v, [ and ]; the keyup too, for holding Space). A key the page handled is prevented here
- * as well, so Space doesn't also press the focused button. Returns the function that stops it.
+ * as well, so Space doesn't also press a button that was clicked (one focused with the keyboard keeps its keys). Returns the function that stops it.
  */
 export function forwardPlayerKeys(from: Window, to: Window): () => void {
   const forward = (e: KeyboardEvent) => {
@@ -142,9 +146,11 @@ export function forwardPlayerKeys(from: Window, to: Window): () => void {
       e.preventDefault();
     }
   };
+  const stopTracking = trackControlFocus(from.document);
   from.addEventListener("keydown", forward);
   from.addEventListener("keyup", forward);
   return () => {
+    stopTracking();
     from.removeEventListener("keydown", forward);
     from.removeEventListener("keyup", forward);
   };

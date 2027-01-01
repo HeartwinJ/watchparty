@@ -54,6 +54,7 @@ import {
   type AuditInput,
 } from "../audit.ts";
 import type { Health } from "../health.ts";
+import { deleteStoredRoom } from "../roomLifecycle.ts";
 import { setRoomPinned } from "./db.ts";
 
 export type AdminRouterOptions = {
@@ -549,7 +550,13 @@ function registerAdminManagement(
   ): true | "not_found" | "failed" => {
     const room = loadRoom(roomId);
     if (!room) {
-      return "not_found";
+      // Unknown, or its saved data is corrupt: that one can still be deleted
+      try {
+        return deleteStoredRoom(db, roomId, { actorId }) || "not_found";
+      } catch (e) {
+        console.warn("[admin] deleting a room failed:", e);
+        return "failed";
+      }
     }
     return room.deleteRoom(null, { actorId }) ? true : "failed";
   };

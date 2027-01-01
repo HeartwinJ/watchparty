@@ -22,6 +22,11 @@ export function PlayerMenu(props: {
 }) {
   const { open, onClose, trigger } = props;
   const ref = useRef<HTMLDivElement>(null);
+  // Callers pass a new function on every render; that mustn't run the effect again, which moves the focus
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) {
@@ -32,12 +37,14 @@ export function PlayerMenu(props: {
       if (ref.current?.contains(t) || trigger?.current?.contains(t)) {
         return;
       }
-      onClose();
+      closeRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // A field being edited reverts on Esc itself; the next Esc closes the menu
+      const own = (e.target as Element).closest?.("[data-own-escape]");
+      if (e.key === "Escape" && !own) {
         e.preventDefault();
-        onClose();
+        closeRef.current();
         trigger?.current?.focus();
       }
     };
@@ -52,7 +59,7 @@ export function PlayerMenu(props: {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [open, onClose, trigger]);
+  }, [open, trigger]);
 
   if (!open) {
     return null;

@@ -76,6 +76,35 @@ describe("createIceServerProvider", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("replaces credentials that are about to expire, so a call never starts with them", async () => {
+    let now = 0;
+    let issued = 0;
+    const fetchFn = vi.fn(async () =>
+      Response.json({
+        iceServers: {
+          urls: "turn:turn.cloudflare.com:3478",
+          username: `user-${++issued}`,
+          credential: "cred",
+        },
+      }),
+    );
+    const provider = createIceServerProvider({
+      keyId: "k",
+      apiToken: "t",
+      ttlSeconds: 24 * 3600,
+      fetchFn: fetchFn as unknown as typeof fetch,
+      now: () => now,
+    });
+    const user = async () => (await provider.get())[0].username;
+    expect(await user()).toBe("user-1");
+    now = 12 * 3600_000;
+    expect(await user()).toBe("user-1");
+    // Still valid for another minute
+    now = (24 * 3600 - 60) * 1000;
+    expect(await user()).toBe("user-2");
+    expect(await user()).toBe("user-2");
+  });
+
   it("deduplicates concurrent requests", async () => {
     const fetchFn = vi.fn(
       async () => new Response(JSON.stringify(cfResponse), { status: 201 }),

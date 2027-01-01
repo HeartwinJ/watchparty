@@ -1,11 +1,12 @@
 import React from "react";
-import { Modal, Button } from "@mantine/core";
+import { Button } from "@mantine/core";
 import {
   IconBrowser,
   IconScreenShare,
   IconUpload,
   IconVolume,
 } from "@tabler/icons-react";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./ShareModal.module.css";
 
 export const ScreenShareModal = ({

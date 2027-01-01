@@ -1,6 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { Button, Chip, Loader, Modal } from "@mantine/core";
+import { Button, Chip, Loader } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import type { Room } from "../hooks/useRoom";
 import { UserAvatar } from "../../Avatar/Avatar";
@@ -17,6 +17,7 @@ import { Deck } from "./Deck";
 import { MatchReveal, Shortlist, type SaveForLater } from "./Outcome";
 import { savedItemFor } from "../watchlist/logic";
 import { useCanWatchLater } from "../watchlist/useWatchLater";
+import { Modal } from "../../Dialog/Dialog";
 import styles from "./Pick.module.css";
 
 const PHONE_QUERY = "(max-width: 768px)";

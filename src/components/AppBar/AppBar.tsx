@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ActionIcon, Button, Menu } from "@mantine/core";
 import {
   IconDots,
@@ -31,6 +31,7 @@ export const AppBar = ({
   creating?: boolean;
 }) => {
   const { authRequired, logout, user } = useAuth();
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const onAdmin = usePathname() === "/admin";
   return (
@@ -85,6 +86,7 @@ export const AppBar = ({
           <Menu position="bottom-end" width={200} zIndex={400}>
             <Menu.Target>
               <ActionIcon
+                ref={moreRef}
                 variant="subtle"
                 color="gray"
                 size={36}
@@ -93,7 +95,10 @@ export const AppBar = ({
                 <IconDots size={20} />
               </ActionIcon>
             </Menu.Target>
-            <Menu.Dropdown>
+            <Menu.Dropdown
+              // So a dialog opened from here gives the focus back to the button, not to an item that's gone
+              onClickCapture={() => moreRef.current?.focus()}
+            >
               {!onCreateRoom && (
                 <Menu.Item
                   leftSection={<IconHome size={16} />}

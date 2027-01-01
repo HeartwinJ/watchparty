@@ -74,11 +74,14 @@ export interface FakeMediaDevices {
   enumerateDevices: Mock<() => Promise<unknown[]>>;
   /** Tracks handed out by getUserMedia/getDisplayMedia, oldest first */
   tracks: FakeTrack[];
+  /** A device was plugged in or out: enumerateDevices answers `list` from now on and `devicechange` fires */
+  change: (list: { kind: string; deviceId: string; label: string }[]) => void;
 }
 
 /** Installs `MediaStream` and `navigator.mediaDevices` fakes. getUserMedia returns one track per requested kind. */
 export function installMediaDevices(): FakeMediaDevices {
   vi.stubGlobal("MediaStream", FakeStream);
+  const events = new EventTarget();
   const devices: FakeMediaDevices = {
     tracks: [],
     getUserMedia: vi.fn(async (c: { audio?: unknown; video?: unknown }) => {
@@ -98,6 +101,10 @@ export function installMediaDevices(): FakeMediaDevices {
       { kind: "audioinput", deviceId: "mic-1", label: "Desk mic" },
       { kind: "videoinput", deviceId: "cam-1", label: "Desk cam" },
     ]),
+    change: (list) => {
+      devices.enumerateDevices.mockImplementation(async () => list);
+      events.dispatchEvent(new Event("devicechange"));
+    },
   };
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
@@ -105,8 +112,8 @@ export function installMediaDevices(): FakeMediaDevices {
       getUserMedia: (c: any) => devices.getUserMedia(c),
       getDisplayMedia: (c: any) => devices.getDisplayMedia(c),
       enumerateDevices: () => devices.enumerateDevices(),
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
     },
   });
   return devices;
@@ -502,27 +509,195 @@ export function installFullscreen() {
   };
 }
 
-/** Makes `HTMLMediaElement.play/pause/load` work (happy-dom's play() never resolves playing state) */
-export function installMediaElement() {
-  const proto = HTMLMediaElement.prototype as any;
-  const play = vi.fn(async function (this: HTMLMediaElement) {
-    Object.defineProperty(this, "paused", { configurable: true, value: false });
-    this.dispatchEvent(new Event("play"));
-    this.dispatchEvent(new Event("playing"));
+/** Whether the browser lets a page play with sound before anyone clicked (testAutoplay and the fake <video>) */
+export const autoplay: { allowed: boolean | Promise<boolean> } = {
+  allowed: true,
+};
+
+/**
+ * Makes a <video> behave like the browser's where happy-dom doesn't: a new source pauses it, puts the speed back to 1
+ * and loads nothing until `ready()`; play() waits for that, and is refused without a source or, with sound, while
+ * autoplay is blocked; a position set before the media loaded is where it starts. The position doesn't move by itself.
+ */
+export function fakeVideo(el: HTMLVideoElement) {
+  const s = {
+    src: "",
+    srcObject: null as unknown,
+    paused: true,
+    time: 0,
+    startAt: 0,
+    duration: NaN,
+    readyState: 0,
+    ended: false,
+  };
+  let waiting: { resolve: () => void; reject: (e: unknown) => void }[] = [];
+  const fire = (type: string) => el.dispatchEvent(new Event(type));
+  const settle = (error?: unknown) => {
+    const list = waiting;
+    waiting = [];
+    list.forEach((w) => (error ? w.reject(error) : w.resolve()));
+  };
+  const failure = (name: string) => new DOMException(name, name);
+  const load = () => {
+    settle(failure("AbortError"));
+    const had = s.readyState > 0;
+    Object.assign(s, {
+      paused: true,
+      time: 0,
+      duration: NaN,
+      readyState: 0,
+      ended: false,
+    });
+    el.playbackRate = el.defaultPlaybackRate || 1;
+    if (had) {
+      fire("emptied");
+    }
+  };
+  const prop = (name: string, get: () => unknown, set?: (v: any) => void) =>
+    Object.defineProperty(el, name, { configurable: true, get, set });
+  prop("paused", () => s.paused);
+  prop("ended", () => s.ended);
+  prop("readyState", () => s.readyState);
+  prop("duration", () => s.duration);
+  prop(
+    "currentTime",
+    () => (s.readyState ? s.time : s.startAt),
+    (v: number) => {
+      if (!s.readyState) {
+        s.startAt = v;
+        return;
+      }
+      s.time = Math.min(Math.max(0, v), s.duration || 0);
+      s.ended = false;
+      fire("seeking");
+      fire("seeked");
+    },
+  );
+  prop(
+    "src",
+    () => s.src,
+    (v: string) => {
+      s.src = v;
+      el.setAttribute("src", v);
+      load();
+    },
+  );
+  prop(
+    "srcObject",
+    () => s.srcObject,
+    (v: unknown) => {
+      s.srcObject = v;
+      load();
+    },
+  );
+  const play = vi.fn((): Promise<void> => {
+    if (!s.src && !s.srcObject) {
+      return Promise.reject(failure("NotSupportedError"));
+    }
+    if (autoplay.allowed !== true && !el.muted) {
+      return Promise.reject(failure("NotAllowedError"));
+    }
+    if (s.paused) {
+      s.paused = false;
+      fire("play");
+    }
+    if (s.readyState >= 3) {
+      fire("playing");
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => waiting.push({ resolve, reject }));
   });
-  const pause = vi.fn(function (this: HTMLMediaElement) {
-    Object.defineProperty(this, "paused", { configurable: true, value: true });
-    this.dispatchEvent(new Event("pause"));
+  const pause = vi.fn(() => {
+    if (!s.paused) {
+      s.paused = true;
+      fire("pause");
+    }
+    settle(failure("AbortError"));
   });
-  Object.defineProperty(proto, "play", {
-    configurable: true,
-    writable: true,
-    value: play,
+  el.play = play;
+  el.pause = pause;
+  return {
+    el,
+    play,
+    pause,
+    /** The source has loaded enough to play */
+    ready(duration = 3600) {
+      s.duration = duration;
+      s.readyState = 4;
+      s.time = Math.min(
+        s.startAt,
+        Number.isFinite(duration) ? duration : Infinity,
+      );
+      s.startAt = 0;
+      fire("loadedmetadata");
+      fire("canplay");
+      if (!s.paused) {
+        fire("playing");
+      }
+      settle();
+    },
+    /** The browser can't play this source */
+    fail() {
+      settle(failure("NotSupportedError"));
+      fire("error");
+    },
+    /** Playback got to `time` */
+    at(time: number) {
+      s.time = time;
+      fire("timeupdate");
+    },
+    /** Playback got to the end */
+    end() {
+      s.time = s.duration;
+      s.ended = true;
+      s.paused = true;
+      fire("pause");
+      fire("ended");
+    },
+  };
+}
+export type FakeVideo = ReturnType<typeof fakeVideo>;
+
+/**
+ * "Share a file": `picked()` chooses a file in the dialog the page opened last; our <video> plays it, and captures
+ * `stream` from it. Spies, so restore mocks afterwards.
+ */
+export function pickFile(el: HTMLVideoElement) {
+  const stream = new FakeStream([new FakeTrack("video"), new FakeTrack()]);
+  (el as any).captureStream = () => stream;
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+  const create = vi.spyOn(document, "createElement");
+  const picked = () => {
+    const made = create.mock.results.map((r) => r.value as HTMLElement);
+    const input = made.findLast(
+      (e) => e.tagName === "INPUT" && (e as HTMLInputElement).type === "file",
+    )!;
+    const files = [new File(["x"], "a.mp4")];
+    Object.defineProperty(input, "files", { value: files });
+    input.dispatchEvent(new Event("change"));
+  };
+  return { stream, picked };
+}
+
+/**
+ * localStorage and sessionStorage that the browser blocks (using them throws) or that have no room left (only saving
+ * throws). Until `vi.restoreAllMocks()` or the returned function. Spying on `Storage.prototype` isn't enough:
+ * happy-dom ignores it for every method the file has used before.
+ */
+export function breakStorage(how: "blocked" | "full") {
+  const refuse = (name: string) => () => {
+    throw new DOMException("refused", name);
+  };
+  const spies = (["localStorage", "sessionStorage"] as const).map((name) => {
+    const real = window[name];
+    const spy = vi.spyOn(window, name, "get");
+    return how === "blocked"
+      ? spy.mockImplementation(refuse("SecurityError") as () => never)
+      : spy.mockReturnValue({
+          getItem: (key: string) => real.getItem(key),
+          removeItem: (key: string) => real.removeItem(key),
+          setItem: refuse("QuotaExceededError") as () => never,
+        } as unknown as Storage);
   });
-  Object.defineProperty(proto, "pause", {
-    configurable: true,
-    writable: true,
-    value: pause,
-  });
-  return { play, pause };
+  return () => spies.forEach((spy) => spy.mockRestore());
 }

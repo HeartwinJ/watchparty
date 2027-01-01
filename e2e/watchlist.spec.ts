@@ -1,10 +1,4 @@
-import {
-  expect,
-  request,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
-import { E2E_ADMIN, E2E_PASSWORD } from "./env.ts";
+import { expect, type Page } from "@playwright/test";
 import {
   SHORT,
   expectMedia,
@@ -12,42 +6,27 @@ import {
   playing,
   test,
   waitForRoom,
+  type Join,
+  type StorageState,
 } from "./helpers.ts";
 
 // Watch later: each account's own saved titles (Queue tab → Watch later, and Home), and Pick together's deck. Runs on
-// the accounts server (the "auth" project) as the platform owner in two browsers (the same account), so the one list
-// is shared by these tests: they run one at a time and start from an empty list. (Guests have none: auth.spec.ts.)
-// The fake catalog (e2e/media-server.ts) has 4 films; AIOStreams isn't set up, so titles are saved from Pick together.
+// the accounts server (the "auth" project), every test with a new member in two browsers. (Guests have none:
+// auth.spec.ts.) The fake catalog (e2e/media-server.ts) has 4 films; AIOStreams isn't set up, so titles are saved from
+// Pick together.
 
-test.describe.configure({ mode: "serial" });
-
-type Join = Parameters<Parameters<typeof test>[2]>[0]["join"];
-type StorageState = Awaited<ReturnType<APIRequestContext["storageState"]>>;
-
-// One login for the whole file (logins are rate limited per address), shared by every browser
-let signedIn: StorageState;
-test.beforeAll(async ({ baseURL }) => {
-  const req = await request.newContext({ baseURL });
-  const res = await req.post("/login", {
-    data: { username: E2E_ADMIN, password: E2E_PASSWORD },
-  });
-  expect(res.ok()).toBe(true);
-  signedIn = await req.storageState();
-  await req.dispose();
-});
-
-/** A browser signed in as the owner, in `room` (a new room hosted by the owner when null) */
-async function owner(join: Join, label: string, room: string | null) {
-  const v = await join(null, label, { storageState: signedIn });
+/** A browser signed in as the member, in `room` (a new room they host when null) */
+async function signIn(
+  join: Join,
+  storageState: StorageState,
+  label: string,
+  room: string | null,
+) {
+  const v = await join(null, label, { storageState });
   if (room === null) {
     const res = await v.page.request.post("/createRoom", { data: {} });
     expect(res.ok()).toBe(true);
     room = ((await res.json()) as { name: string }).name;
-    // Start from an empty list
-    const list = await v.page.request.get("/watchlist");
-    for (const item of (await list.json()) as { id: string }[]) {
-      await v.page.request.delete(`/watchlist/${item.id}`);
-    }
   }
   await v.page.goto(`/watch${room}`);
   await waitForRoom(v.page);
@@ -70,9 +49,11 @@ async function openWatchLater(page: Page) {
 
 test("a link saved in one browser shows in the other (same account) and plays from the list", async ({
   join,
+  member,
 }) => {
-  const a = await owner(join, "A", null);
-  const b = await owner(join, "B", a.room);
+  const { storageState } = await member();
+  const a = await signIn(join, storageState, "A", null);
+  const b = await signIn(join, storageState, "B", a.room);
 
   // A pastes a link and saves it for later instead of playing it
   await focusPlayer(a.page);
@@ -104,8 +85,10 @@ test("a link saved in one browser shows in the other (same account) and plays fr
 
 test("a title saved from Pick together is on the account's list, on Home, and comes up in the next deck", async ({
   join,
+  member,
 }) => {
-  const a = await owner(join, "A", null);
+  const { storageState } = await member();
+  const a = await signIn(join, storageState, "A", null);
   const room = a.room;
 
   // A alone: the first yes is a match; save it for later, then end the session
@@ -134,7 +117,7 @@ test("a title saved from Pick together is on the account's list, on Home, and co
     .click();
 
   // B joins later (the same account) and finds it on the list
-  const b = await owner(join, "B", room);
+  const b = await signIn(join, storageState, "B", room);
   const list = await openWatchLater(b.page);
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list).toContainText(title);
@@ -178,9 +161,11 @@ test("a title saved from Pick together is on the account's list, on Home, and co
 
 test("Watch later in a Pick together deck saves the title to the swiper's list", async ({
   join,
+  member,
 }) => {
-  const a = await owner(join, "A", null);
-  const b = await owner(join, "B", a.room);
+  const { storageState } = await member();
+  const a = await signIn(join, storageState, "A", null);
+  const b = await signIn(join, storageState, "B", a.room);
 
   await a.page.getByRole("button", { name: "Pick together" }).click();
   await dialog(a.page)

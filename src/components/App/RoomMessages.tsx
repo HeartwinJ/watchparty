@@ -13,6 +13,7 @@ import { FileNameSearch } from "./subtitleSearch/FileNameSearch";
 import { SubtitleSearch } from "./subtitleSearch/SubtitleSearch";
 import type { Room } from "./hooks/useRoom";
 import { toast } from "./ui/toast";
+import { useAuth } from "../AuthGate/AuthGate";
 import styles from "./shell/Shell.module.css";
 
 /**
@@ -21,17 +22,25 @@ import styles from "./shell/Shell.module.css";
  */
 export const RoomMessages = ({ room }: { room: Room }) => {
   const { state, store } = room;
+  const canGoHome = useAuth().role === "account";
 
+  // The same message again replaces its toast, which then stays for its full time
   useEffect(() => {
     if (state.errorMessage) {
-      toast(state.errorMessage, { tone: "danger" });
+      toast(state.errorMessage, {
+        tone: "danger",
+        id: `wp-message-${state.errorMessage}`,
+      });
     }
-  }, [state.errorMessage]);
+  }, [state.errorMessage, state.errorMessageCount]);
   useEffect(() => {
     if (state.successMessage) {
-      toast(state.successMessage, { tone: "success" });
+      toast(state.successMessage, {
+        tone: "success",
+        id: `wp-message-${state.successMessage}`,
+      });
     }
-  }, [state.successMessage]);
+  }, [state.successMessage, state.successMessageCount]);
 
   return (
     <React.Fragment>
@@ -104,13 +113,16 @@ export const RoomMessages = ({ room }: { room: Room }) => {
               >
                 Try again
               </Button>
-              <Button
-                variant="default"
-                leftSection={<IconHome size={16} />}
-                onClick={() => navigate("/")}
-              >
-                Go home
-              </Button>
+              {/* For guests Home is only the owner's login */}
+              {canGoHome && (
+                <Button
+                  variant="default"
+                  leftSection={<IconHome size={16} />}
+                  onClick={() => navigate("/")}
+                >
+                  Go home
+                </Button>
+              )}
             </div>
           </div>
         </div>

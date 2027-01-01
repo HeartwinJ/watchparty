@@ -148,7 +148,31 @@ export default {
         test: {
           name: "client",
           include: ["src/**/*.test.{ts,tsx}"],
+          // No real requests: one that a test doesn't answer fails it
+          setupFiles: ["src/test/setup.ts"],
+          // Longer than a waitFor in it (setup.ts), so a busy machine doesn't fail a test
+          testTimeout: 20_000,
           environment: "happy-dom",
+          // One bundled file instead of hundreds of small ones, which every test file would load again
+          deps: {
+            optimizer: {
+              client: {
+                enabled: true,
+                include: [
+                  "@mantine/core",
+                  "@mantine/hooks",
+                  "@mantine/notifications",
+                  "@testing-library/react",
+                  "@testing-library/dom",
+                  "react",
+                  "react/jsx-runtime",
+                  "react/jsx-dev-runtime",
+                  "react-dom",
+                  "react-dom/client",
+                ],
+              },
+            },
+          },
           environmentOptions: {
             happyDOM: {
               // Scripts such as the YouTube iframe API aren't loaded in tests; don't log an error for each

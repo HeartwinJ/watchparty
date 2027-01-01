@@ -131,7 +131,7 @@ describe("PlayerArea states", () => {
     fireEvent(video, new Event("emptied"));
     expect(r.player.setWaiting).toHaveBeenCalledTimes(4);
     fireEvent(video, new Event("ended"));
-    expect(r.player.onVideoEnded).toHaveBeenCalled();
+    expect(r.player.onElementEnded).toHaveBeenCalled();
   });
 
   it("shows the YouTube iframe instead of the video for YouTube", () => {
@@ -310,6 +310,7 @@ describe("PlayerArea keyboard", () => {
     keyUp(" ");
     expect(r.player.roomSetPlaybackRate).toHaveBeenLastCalledWith(1.25, {
       hold: true,
+      end: true,
     });
     expect(r.player.roomTogglePlay).not.toHaveBeenCalled();
   });
@@ -323,6 +324,7 @@ describe("PlayerArea keyboard", () => {
     });
     expect(r.player.roomSetPlaybackRate).toHaveBeenLastCalledWith(1, {
       hold: true,
+      end: true,
     });
     keyUp(" ");
     expect(r.player.roomTogglePlay).not.toHaveBeenCalled();

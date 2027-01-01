@@ -367,6 +367,15 @@ describe("EpisodeList", () => {
     expect(screen.queryByRole("dialog", { name: "Episodes" })).toBeNull();
   });
 
+  it("doesn't wait for an answer when the request couldn't be sent (offline)", async () => {
+    const r = setup();
+    await openList();
+    vi.spyOn(r.room().cmd, "episodePlay").mockReturnValue(false);
+    fireEvent.click(btn(/^Play S01E04/));
+    expect(r.room().cmd.episodePlay).toHaveBeenCalled();
+    expect(screen.queryByText("Finding a stream…")).toBeNull();
+  });
+
   it("with others in the room it asks first", async () => {
     const r = setup({ state: { participants: people(2) } });
     await openList();

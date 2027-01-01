@@ -1,3 +1,4 @@
+import { breakStorage } from "../test/browserFakes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   badgeEnabled,
@@ -125,14 +126,10 @@ describe("prefs and permission", () => {
     expect(readNotifyPref()).toBeNull();
   });
   it("survives blocked storage", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(() => {
-      throw new Error("blocked");
-    });
+    const unblock = breakStorage("blocked");
     expect(readNotifyPref()).toBeNull();
-    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-      throw new Error("blocked");
-    });
     expect(() => writeNotifyPref("off")).not.toThrow();
+    unblock();
   });
   it("reads the permission, unsupported without the API", () => {
     vi.stubGlobal("Notification", { permission: "granted" });

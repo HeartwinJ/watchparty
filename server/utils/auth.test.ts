@@ -716,6 +716,32 @@ describe("logging out and login limits", () => {
     expect((await t.login("admin", "wrong")).resp.status).toBe(429);
   });
 
+  it("logs a lockout once, however often they go on trying", async () => {
+    let now = Date.now();
+    const t = await startApp({ loginMax: 2, now: () => now });
+    const locked = () =>
+      Number(
+        t.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM audit_events WHERE kind = 'login.locked'",
+          )
+          .get()!.n,
+      );
+    const fail = async (times: number) => {
+      const statuses = [];
+      for (let i = 0; i < times; i++) {
+        statuses.push((await t.login("admin", "wrong")).resp.status);
+      }
+      return statuses;
+    };
+    expect(await fail(5)).toEqual([401, 401, 429, 429, 429]);
+    expect(locked()).toBe(1);
+    // The next lockout is a new line
+    now += 24 * 60 * 60 * 1000;
+    expect(await fail(4)).toEqual([401, 401, 429, 429]);
+    expect(locked()).toBe(2);
+  });
+
   it("counts a whole IPv6 /64 as one address", async () => {
     const t = await startApp({ loginMax: 2 });
     const statuses = [];

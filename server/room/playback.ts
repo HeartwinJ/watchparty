@@ -19,9 +19,10 @@ export function registerPlaybackHandlers(
   room: Room,
   { socket, on }: SocketHandlers,
 ) {
-  on("CMD:host", (data: unknown) => {
-    startHosting(room, socket, String(data));
-  });
+  // "" stops the video (and leaves the queue)
+  on("CMD:host", (data: unknown) =>
+    typeof data === "string" ? startHosting(room, socket, data) : undefined,
+  );
   on("CMD:play", () => {
     playVideo(room, socket);
   });
@@ -48,6 +49,9 @@ export function registerPlaybackHandlers(
   });
   on("CMD:askHost", () => {
     socket.emit("REC:host", room.getHostState());
+    // REC:host makes the page forget these
+    socket.emit("REC:sponsorSegments", room.sponsor.snapshot());
+    socket.emit("REC:episodeSegments", room.episodes.snapshot());
   });
   on("CMD:videoMeta", (data: unknown) => setVideoMeta(room, data));
   on("CMD:playbackIssue", (data: unknown) =>
@@ -56,6 +60,9 @@ export function registerPlaybackHandlers(
 }
 
 function startHosting(room: Room, socket: Socket, data: string) {
+  if (!room.floodLimits.allow("video", socket)) {
+    return;
+  }
   if (isYouTubeListOrPage(data)) {
     return hostYouTubeList(room, socket, data);
   }
@@ -67,8 +74,8 @@ function startHosting(room: Room, socket: Socket, data: string) {
 async function hostYouTubeList(room: Room, socket: Socket, data: string) {
   const { hostChanges } = room;
   const expanded = await expandYouTubeLink(data);
-  if (room.destroyed || room.hostChanges !== hostChanges) {
-    // Gone, or someone chose another video during the lookup: that one stays
+  if (room.destroyed || !socket.connected || room.hostChanges !== hostChanges) {
+    // Room deleted, or they left (or were kicked), or someone chose another video during the lookup: that one stays
     return;
   }
   if (!expanded) {
@@ -86,6 +93,9 @@ async function hostYouTubeList(room: Room, socket: Socket, data: string) {
 }
 
 function playVideo(room: Room, socket: Socket) {
+  if (!room.video) {
+    return;
+  }
   applyReadyCheck(room, room.readyCheck.cancel(Date.now()));
   room.introSkip.interact();
   socket.broadcast.emit("REC:play", room.video, room.getActor(socket));
@@ -99,6 +109,9 @@ function playVideo(room: Room, socket: Socket) {
 }
 
 function pauseVideo(room: Room, socket: Socket) {
+  if (!room.video) {
+    return;
+  }
   applyReadyCheck(room, room.readyCheck.cancel(Date.now()));
   room.introSkip.interact();
   socket.broadcast.emit("REC:pause", room.getActor(socket));
@@ -115,10 +128,11 @@ function pauseVideo(room: Room, socket: Socket) {
 export function seekVideo(room: Room, socket: Socket, data: unknown) {
   // Must be a real number: Number(null), Number("") etc. would silently become 0, and
   // NaN/Infinity serialize to null and break clients
-  if (typeof data !== "number" || !Number.isFinite(data)) {
+  if (!room.video || typeof data !== "number" || !Number.isFinite(data)) {
     return;
   }
   room.videoTS = data;
+  room.history.seeked(room.video);
   room.nextEpisode.seek(data);
   // Someone picked a position (e.g. "Watch from start"): the skip is over, and positions count as watched again
   room.history.setIntroSkip(room.video, 0);
@@ -133,7 +147,10 @@ export function seekVideo(room: Room, socket: Socket, data: unknown) {
   room.history.save(room.historySnapshot());
 }
 
-/** `opts.hold`: a temporary change while someone holds Space (2× and back), which posts no chat line */
+/**
+ * `opts.hold`: a temporary change while someone holds Space (2× and, with `opts.end`, back), which posts no chat line.
+ * The room goes back to the speed from before once everyone holding has let go or left.
+ */
 function setPlaybackRate(
   room: Room,
   socket: Socket,
@@ -149,9 +166,22 @@ function setPlaybackRate(
   ) {
     return;
   }
+  const { hold, end } = (opts ?? {}) as Record<string, unknown>;
+  if (hold === true) {
+    // Older pages don't send `end`: the second hold in a row from the same person is their release
+    if (end === true || room.rateHold?.holders.has(socket.clientId)) {
+      endRateHold(room, socket.clientId);
+      return;
+    }
+    room.rateHold ??= { holders: new Set(), rate: room.playbackRate };
+    room.rateHold.holders.add(socket.clientId);
+  } else {
+    // Someone chose a speed: that one stays when a hold ends
+    room.rateHold = null;
+  }
   room.playbackRate = data;
   room.io.of(room.roomId).emit("REC:playbackRate", data);
-  if ((opts as { hold?: unknown } | null)?.hold === true) {
+  if (hold === true) {
     return;
   }
   const chatMsg = {
@@ -160,6 +190,17 @@ function setPlaybackRate(
     msg: data?.toString(),
   };
   room.addChatMessage(socket, chatMsg);
+}
+
+/** Someone let go of Space, or left while holding it */
+export function endRateHold(room: Room, clientId: string) {
+  const held = room.rateHold;
+  if (!held?.holders.delete(clientId) || held.holders.size) {
+    return;
+  }
+  room.rateHold = null;
+  room.playbackRate = held.rate;
+  room.io.of(room.roomId).emit("REC:playbackRate", held.rate);
 }
 
 function setLoop(room: Room, data: unknown) {
@@ -210,6 +251,7 @@ export function endIntroSkip(room: Room) {
 export function undoIntroSkip(room: Room) {
   endIntroSkip(room);
   room.history.setIntroSkip(room.video, 0);
+  room.history.seeked(room.video);
   room.videoTS = 0;
   room.nextEpisode.seek(0);
   room.tsMap = {};

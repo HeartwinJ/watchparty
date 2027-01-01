@@ -307,13 +307,16 @@ export function useSubtitleSync(opts: {
       }
     };
 
-    /** REC:host: a new video (or a reconnect) stops any job and forgets what was pending */
+    /**
+     * REC:host: a new video, a reconnect or the same video once more stops any job and starts over. A claim that's
+     * still unanswered stays in `pending`: the server may grant it after this, and would wait for its result.
+     */
     const onVideoChange = () => {
       cancel("any");
       clearTimeout(retryTimer);
       clearTimeout(claimTimer);
       clearOutcome();
-      pending.clear();
+      handled.clear();
       store.set({ subtitleSyncRemote: null });
     };
 

@@ -12,6 +12,8 @@ export interface ServerToClientEvents {
   errorMessage: (err: string) => void;
   successMessage: (msg: string) => void;
   kicked: () => void;
+  /** The answer to our CMD:joinScreenShare when it can't start: stop capturing and say why */
+  "REC:shareRefused": (info: { message: string }) => void;
   /** `actor` (who pressed play) is sent by newer servers */
   "REC:play": (video?: string, actor?: PlaybackActor) => void;
   "REC:pause": (actor?: PlaybackActor) => void;
@@ -151,7 +153,10 @@ export interface ClientToServerEvents {
   "CMD:pause": () => void;
   "CMD:seek": (time: number) => void;
   /** `hold`: a temporary change while Space is held (no chat line) */
-  "CMD:playbackRate": (rate: number, opts?: { hold?: boolean }) => void;
+  "CMD:playbackRate": (
+    rate: number,
+    opts?: { hold?: boolean; end?: boolean },
+  ) => void;
   "CMD:loop": (loop: boolean) => void;
   "CMD:ts": (time: number) => void;
   /** The current video's duration in seconds (watch history's finished flag) */
@@ -188,8 +193,17 @@ export interface ClientToServerEvents {
   }) => void;
   "CMD:playlistNext": (endedUrl: string) => void;
   "CMD:playlistAdd": (item: string | PlaylistAddItem) => void;
-  "CMD:playlistMove": (data: { index: number; toIndex: number }) => void;
-  "CMD:playlistDelete": (index: number) => void;
+  /**
+   * Plays a queue item for the room and takes it out of the queue. `url` is the item's: the server does nothing when
+   * another one is at `index` by now (also for a move or delete)
+   */
+  "CMD:playlistPlay": (data: { index: number; url: string }) => void;
+  "CMD:playlistMove": (data: {
+    index: number;
+    toIndex: number;
+    url: string;
+  }) => void;
+  "CMD:playlistDelete": (data: { index: number; url: string }) => void;
   /** History tab: send REC:history now and on every change (a read; ghosts may send it) */
   "CMD:historyList": () => void;
   /** Host this history entry for the room (where it was left off, or from 0 when finished) */
@@ -255,23 +269,108 @@ export const GHOST_ALLOWED_COMMANDS: ReadonlySet<keyof ClientToServerEvents> =
   new Set<keyof ClientToServerEvents>(["CMD:askHost", "CMD:historyList"]);
 
 /**
- * Typed emitters for every client→server command. They're no-ops before the socket exists, and while `isGhost()`
- * every command outside GHOST_ALLOWED_COMMANDS is dropped (the server ignores them anyway).
+ * The only commands that wait for the connection when it drops and go out once it's back. Everything else would
+ * surprise the room later (a pause pressed in a tunnel, minutes ago), so it's dropped.
+ */
+const SENT_AFTER_RECONNECT: ReadonlySet<string> = new Set<
+  keyof ClientToServerEvents
+>([
+  // Something a person typed
+  "CMD:chat",
+  "CMD:chatV2",
+  // A read
+  "CMD:historyList",
+]);
+export const isSentAfterReconnect = (event: unknown) =>
+  typeof event === "string" && SENT_AFTER_RECONNECT.has(event);
+
+/**
+ * Whether the page sends this by itself rather than because someone pressed something: dropping it offline needs no
+ * notice. The name is here because connecting sends the current one anyway, and ending our share because the page does
+ * it after reconnecting (useShare's endLostShare).
+ */
+function isAutomatic(event: keyof ClientToServerEvents, arg: unknown) {
+  const { action, manual } = (
+    arg && typeof arg === "object" ? arg : {}
+  ) as Record<string, unknown>;
+  switch (event) {
+    case "CMD:name":
+    case "CMD:leaveScreenShare":
+    case "CMD:ts":
+    case "CMD:duration":
+    case "CMD:readyState":
+    case "CMD:askHost":
+    case "CMD:playlistNext":
+    case "CMD:videoMeta":
+    case "CMD:playbackIssue":
+    case "CMD:subtitleSync":
+    case "CMD:call":
+    case "CMD:callSignal":
+    case "signalSS":
+      return true;
+    case "CMD:sponsorSkip":
+      return !action;
+    case "CMD:episodeSkip":
+      return !action && !manual;
+    case "CMD:nextEpisode":
+      return action === "offer" || action === "ended";
+    case "CMD:watchlist":
+      return action === "list";
+    default:
+      return false;
+  }
+}
+
+/** How the emitters behave without a connection to the room (see useRoomSocket) */
+export interface RoomConnection {
+  /** No socket yet, or connected before but not right now */
+  isOffline: () => boolean;
+  /** Before the room let us in: true when this was kept for then */
+  hold: (event: keyof ClientToServerEvents, arg: unknown) => boolean;
+  /** Something a person did was dropped: tell them */
+  onBlocked: () => void;
+}
+
+/**
+ * Typed emitters for every client→server command. While `isGhost()`
+ * every command outside GHOST_ALLOWED_COMMANDS is dropped (the server ignores them anyway). Before
+ * the socket exists everything is dropped that `connection.hold` doesn't keep, and while `connection.isOffline()`
+ * everything but SENT_AFTER_RECONNECT. They return false when the command was dropped.
  */
 export function createRoomCommands(
   getSocket: () => RoomSocket | undefined,
   isGhost: () => boolean = () => false,
+  connection?: RoomConnection,
 ) {
   const emit = <E extends keyof ClientToServerEvents>(
     event: E,
     ...args: Parameters<ClientToServerEvents[E]>
-  ) => {
+  ): boolean => {
     if (isGhost() && !GHOST_ALLOWED_COMMANDS.has(event)) {
-      return;
+      return false;
     }
-    getSocket()?.emit(event, ...args);
+    if (connection?.hold(event, args[0])) {
+      return true;
+    }
+    const socket = getSocket();
+    if (!socket || (connection?.isOffline() && !isSentAfterReconnect(event))) {
+      if (!isAutomatic(event, args[0])) {
+        connection?.onBlocked();
+      }
+      return false;
+    }
+    socket.emit(event, ...args);
+    return true;
   };
   return {
+    /** Before something that takes a while to start (a share): true, with the notice, when it couldn't be sent */
+    blockedOffline: () => {
+      const offline = connection?.isOffline() ?? false;
+      if (offline) {
+        connection?.onBlocked();
+      }
+      return offline;
+    },
     setName: (name: string) => emit("CMD:name", name),
     setMedia: (url: string) => emit("CMD:host", url),
     /** Clears the room's video for everyone (an empty host change; the queue is left alone) */
@@ -279,7 +378,10 @@ export function createRoomCommands(
     play: () => emit("CMD:play"),
     pause: () => emit("CMD:pause"),
     seek: (time: number) => emit("CMD:seek", time),
-    setPlaybackRate: (rate: number, opts?: { hold?: boolean }) =>
+    setPlaybackRate: (
+      rate: number,
+      opts?: { hold?: boolean; end?: boolean },
+    ) =>
       opts
         ? emit("CMD:playbackRate", rate, opts)
         : emit("CMD:playbackRate", rate),
@@ -316,9 +418,12 @@ export function createRoomCommands(
     playlistNext: (endedUrl: string) => emit("CMD:playlistNext", endedUrl),
     playlistAdd: (url: string) => emit("CMD:playlistAdd", url),
     playlistAddItem: (item: PlaylistAddItem) => emit("CMD:playlistAdd", item),
-    playlistMove: (index: number, toIndex: number) =>
-      emit("CMD:playlistMove", { index, toIndex }),
-    playlistDelete: (index: number) => emit("CMD:playlistDelete", index),
+    playlistPlay: (index: number, url: string) =>
+      emit("CMD:playlistPlay", { index, url }),
+    playlistMove: (index: number, toIndex: number, url: string) =>
+      emit("CMD:playlistMove", { index, toIndex, url }),
+    playlistDelete: (index: number, url: string) =>
+      emit("CMD:playlistDelete", { index, url }),
     historyList: () => emit("CMD:historyList"),
     historyPlay: (id: number) => emit("CMD:historyPlay", { id }),
     historyQueue: (id: number) => emit("CMD:historyQueue", { id }),

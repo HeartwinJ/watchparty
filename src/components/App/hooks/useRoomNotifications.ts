@@ -147,10 +147,15 @@ export function useRoomNotifications(
     [roomId],
   );
 
-  /** Chat and joins collapse what the rate limit held back into the next notification */
-  const flush = useCallback(() => {
+  /** Also forgets the timer: nothing new is shown while one is waiting */
+  const stopFlush = useCallback(() => {
     window.clearTimeout(flushTimer.current);
     flushTimer.current = undefined;
+  }, []);
+
+  /** Chat and joins collapse what the rate limit held back into the next notification */
+  const flush = useCallback(() => {
+    stopFlush();
     if (statusRef.current !== "on" || !isHidden()) {
       pendingChat.current = [];
       pendingJoins.current = [];
@@ -179,7 +184,7 @@ export function useRoomNotifications(
     if (wait > 0) {
       flushTimer.current = window.setTimeout(flush, wait + 50);
     }
-  }, [deliver, limiter]);
+  }, [deliver, limiter, stopFlush]);
 
   /** Any other kind: shown when allowed, dropped when rate limited */
   const notify = useCallback(
@@ -203,7 +208,7 @@ export function useRoomNotifications(
         setUnread(0);
         pendingChat.current = [];
         pendingJoins.current = [];
-        window.clearTimeout(flushTimer.current);
+        stopFlush();
         shown.current.forEach((n) => n.close());
         shown.current = [];
       }
@@ -213,10 +218,10 @@ export function useRoomNotifications(
     return () => {
       document.removeEventListener("visibilitychange", onChange);
       window.removeEventListener("focus", onChange);
-      window.clearTimeout(flushTimer.current);
+      stopFlush();
       window.clearTimeout(videoTimer.current);
     };
-  }, []);
+  }, [stopFlush]);
 
   useEffect(() => {
     if (!badgeEnabled(status)) {

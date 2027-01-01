@@ -1,4 +1,5 @@
 // The CC menu: tracks (auto / room / embedded), loading a file or URL, search, audio tracks, timing offset and style.
+import { breakStorage } from "../../../test/browserFakes";
 import {
   act,
   cleanup,
@@ -271,6 +272,15 @@ describe("SubtitlesMenu tracks", () => {
     );
   });
 
+  it("a file the server refuses says so and changes nothing for the room", async () => {
+    const r = setup();
+    openFileSelector.mockResolvedValue([new File(["x"], "a.srt")]);
+    apiFetch.mockResolvedValue(Response.json({}, { status: 413 }));
+    fireEvent.click(screen.getByRole("button", { name: /Load a .srt/ }));
+    await screen.findByText("Couldn't upload the subtitles");
+    expect(r.socket.emits("CMD:subtitle")).toEqual([]);
+  });
+
   it("a cancelled file dialog does nothing", async () => {
     const r = setup();
     openFileSelector.mockResolvedValue([]);
@@ -373,31 +383,32 @@ describe("SubtitlesMenu timing", () => {
       "Subtitle offset in seconds",
     ) as HTMLInputElement;
     expect(input.value).toBe("+2.0 s");
-    fireEvent.focus(input);
+    act(() => input.focus());
     expect(input.value).toBe("2");
     fireEvent.change(input, { target: { value: "1:30" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(r.subtitles.setOffset).toHaveBeenCalledWith(90);
+    expect(r.subtitles.setOffset).toHaveBeenCalledTimes(1);
 
     r.subtitles.setOffset.mockClear();
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "nonsense" } });
-    fireEvent.blur(input);
+    act(() => input.blur());
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
     expect(input.value).toBe("+2.0 s");
 
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "2" } });
-    fireEvent.blur(input);
+    act(() => input.blur());
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
 
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "-5" } });
     fireEvent.keyDown(input, { key: "Escape" });
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
     expect(input.value).toBe("+2.0 s");
     // Other keys just type
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.keyDown(input, { key: "a" });
   });
 
@@ -486,11 +497,7 @@ describe("SubtitlesMenu style", () => {
 
   it("still changes the style when storage is unavailable", () => {
     setup();
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("quota");
-      });
+    const spy = breakStorage("full");
     const size = screen.getByRole("group", { name: "Size" });
     fireEvent.click(within(size).getByRole("button", { name: "S" }));
     expect(
@@ -498,6 +505,6 @@ describe("SubtitlesMenu style", () => {
         .getByRole("button", { name: "S" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    spy.mockRestore();
+    spy();
   });
 });

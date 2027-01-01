@@ -17,6 +17,7 @@ import { inCall, memberConnection } from "./callReducer";
 import {
   CAMERA_KEY,
   deviceOptions,
+  isTransmitting,
   joinMuted,
   MIC_ERROR_TEXT,
   PTT_KEY,
@@ -68,7 +69,7 @@ export const CallPanel = ({ room }: { room: Room }) => {
           {c.members.map((m) => {
             const isMe = m.clientId === clientId;
             const conn = memberConnection(c, m, clientId);
-            const muted = isMe && joined ? c.muted && !c.pttHeld : m.muted;
+            const muted = isMe && joined ? !isTransmitting(c) : m.muted;
             const camera = isMe && joined ? c.camera : m.camera;
             return (
               <li key={m.clientId} className={styles.member}>

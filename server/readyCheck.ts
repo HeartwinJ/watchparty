@@ -21,7 +21,7 @@ export interface ReadyCheckTiming {
   cooldownMs: number;
   /** Longer cooldown after a timeout or "Resume now": someone can't keep up and people chose to carry on */
   giveUpCooldownMs: number;
-  /** A reconnect within this long of a "ready" report doesn't count as joining mid-play */
+  /** Coming back within this long of leaving doesn't count as joining mid-play */
   rejoinMs: number;
 }
 
@@ -141,12 +141,10 @@ export class ReadyCheck {
 
   /** A viewer connected. Joining mid-play (not a quick reconnect) starts a check that waits for them. */
   join(clientId: string, ctx: ReadyCheckContext): ReadyCheckEffect | null {
-    const previous = this.reports.get(clientId);
     const left = this.leftAt.get(clientId);
+    // Whatever they last reported: on a shaky connection they may have dropped before reporting anything
     const quickRejoin =
-      previous?.ready === true &&
-      left !== undefined &&
-      ctx.now - left < this.timing.rejoinMs;
+      left !== undefined && ctx.now - left < this.timing.rejoinMs;
     this.reports.delete(clientId);
     this.leftAt.delete(clientId);
     const check = this.active;

@@ -33,7 +33,7 @@ export function registerHistoryHandlers(
   });
   on("CMD:historyPlay", (data: unknown) => {
     const entry = roomEntry(room, socket, data);
-    if (entry) {
+    if (entry && room.floodLimits.allow("video", socket)) {
       // Where the room left off; a finished item starts over (and never past the intro)
       room.cmdHost(socket, entry.url, entry.meta, undefined, {
         start: entry.finished ? 0 : Math.max(0, entry.position),

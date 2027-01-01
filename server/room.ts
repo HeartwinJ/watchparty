@@ -21,6 +21,7 @@ import {
   DEFAULT_ROOM_SETTINGS,
   normalizeRoomSettings,
 } from "./roomSettings.ts";
+import { FloodLimits } from "./floodLimits.ts";
 import { ReadyCheck } from "./readyCheck.ts";
 import type {
   EpisodeResolver,
@@ -55,12 +56,8 @@ import {
 } from "./ghost.ts";
 import type { HostOnly, On, SocketHandlers } from "./room/types.ts";
 import { registerChatHandlers } from "./room/chat.ts";
-import { registerPlaybackHandlers } from "./room/playback.ts";
-import {
-  playlistAdd,
-  playlistNext,
-  registerQueueHandlers,
-} from "./room/queue.ts";
+import { endRateHold, registerPlaybackHandlers } from "./room/playback.ts";
+import { playlistAdd, registerQueueHandlers } from "./room/queue.ts";
 import {
   announceSubtitleSyncEnds,
   hasSubtitleTiming,
@@ -76,7 +73,10 @@ import {
   loadEpisodeSegments,
   registerEpisodeSegmentHandlers,
 } from "./room/episodeSegments.ts";
-import { registerScreenShareHandlers } from "./room/screenShare.ts";
+import {
+  expireShare,
+  registerScreenShareHandlers,
+} from "./room/screenShare.ts";
 import {
   applyRoomPassword,
   expireSchedule,
@@ -213,12 +213,20 @@ export class Room {
    * matches the current video anyway)
    */
   public ignoreEnded: { url: string | null; until: number } | null = null;
+  /** Who holds Space (the room plays faster until they all let go) and the speed to go back to; null = nobody */
+  public rateHold: { holders: Set<string>; rate: number } | null = null;
+  /** When the share's sharer was first missing from the room (ms), see room/screenShare.ts expireShare */
+  public sharerGoneSince: number | null = null;
   /** Positions reported before this time (ms) are ignored: they were sent before a seek or a new video reached the player */
   public ignoreTsUntil = 0;
   public db: DatabaseSync;
   public subtitleOffsetChatTimer: NodeJS.Timeout | undefined = undefined;
   /** How long the subtitle offset has to stay unchanged before it's announced in chat */
   public static SUBTITLE_OFFSET_CHAT_DELAY_MS = 1500;
+  /** Whether everyone is the same account (open mode); set by app.ts */
+  public static sharedAccount = false;
+  /** How fast a person can chat, rename themselves and change the video (floodLimits.ts) */
+  public floodLimits = new FloodLimits(Room.sharedAccount);
   public issueLimiter = createIssueLimiter();
   public settingsLimiter = createSettingsLimiter();
   /** CMD:schedule changes: 10 per minute per room */
@@ -245,6 +253,8 @@ export class Room {
   /** SponsorBlock segments of the current YouTube video and what was skipped (sponsorBlock.ts), in memory only */
   public sponsor = new SponsorSkipTracker();
   public sponsorLimiter = createWindowLimiter(20, 10_000);
+  /** Settles once the latest CMD:playlistAdd so far is in the queue (room/queue.ts takeTurn) */
+  public queueTurn: Promise<void> = Promise.resolve();
   public watchlistLimiter = createWatchlistLimiter();
   /** SponsorBlock lookups (set by app.ts; null = SPONSORBLOCK_URL is off) */
   public static sponsorBlock: SponsorBlockService | null = null;
@@ -259,6 +269,8 @@ export class Room {
   public static CALL_GRACE_MS = CALL_LIMITS.graceMs;
   /** Voice call membership (callState.ts), in memory only: separate from the roster, never serialized */
   public call = new CallMembership({ graceMs: Room.CALL_GRACE_MS });
+  /** clientId → socket.data of who joined the call with it, so a kick finds every tab, reconnecting ones too */
+  public callPeople = new Map<string, Record<string, unknown>>();
   public callExpiryTimer: NodeJS.Timeout | undefined = undefined;
   public callCommandLimiter = createWindowLimiter(
     CALL_LIMITS.commandMax,
@@ -373,6 +385,7 @@ export class Room {
       announceSubtitleSyncEnds(this, this.subtitleSync.expireStale(Date.now()));
       this.pick.tick();
       expireSchedule(this);
+      expireShare(this, Date.now());
     }, 1000);
 
     // clientId identifies a user within rooms (chat, names, signaling). See claimClientId.
@@ -567,7 +580,8 @@ export class Room {
       video: this.video,
       videoTS: this.videoTS,
       subtitle: this.subtitle,
-      playbackRate: this.playbackRate,
+      // 2x while someone holds Space isn't the room's speed
+      playbackRate: this.rateHold?.rate ?? this.playbackRate,
       paused: this.paused,
       chat: this.chat,
       nameMap: abbrNameMap,
@@ -631,10 +645,13 @@ export class Room {
     // Old rooms have none; one that's over is dropped
     this.schedule = normalizeStoredSchedule(roomObj.schedule);
     // Rooms from before accounts belong to the platform owner
-    this.hostUserId =
+    const hostUserId: string =
       typeof roomObj.hostUserId === "string" && roomObj.hostUserId
         ? roomObj.hostUserId
         : PLATFORM_OWNER_ID;
+    this.hostUserId = hostUserId;
+    // Rooms saved when a kick could still lock the host out
+    this.access.restoreUser(hostUserId);
     return Boolean(roomObj.access);
   };
 
@@ -691,6 +708,9 @@ export class Room {
   /** Removes a person from the room like the host's Remove (the admin page). False when they aren't in it. */
   public kick = (clientId: string, actorId: string | null): boolean =>
     kickPerson(this, clientId, actorId);
+
+  /** This room's history was changed from outside (the /history routes): open History tabs get the new list */
+  public historyChanged = () => scheduleHistoryBroadcast(this);
 
   /** Applies a room password command for the admin page (a chat line without a person) */
   public applyPassword = (
@@ -754,9 +774,11 @@ export class Room {
     });
   };
 
-  /** The current socket of a person in the room */
+  /** The current socket of a person in the room (none once it's deleted: io.of() would recreate its namespace) */
   public socketOf = (clientId: string): Socket | undefined =>
-    this.io.of(this.roomId).sockets.get(this.socketIdMap[clientId]);
+    this.destroyed
+      ? undefined
+      : this.io.of(this.roomId).sockets.get(this.socketIdMap[clientId]);
 
   public historySnapshot = (): PlaybackSnapshot => ({
     video: this.video,
@@ -770,15 +792,21 @@ export class Room {
     video: string,
     meta: VideoMeta | null = null,
     position = 0,
+    /** The readable title, for usage */
+    name?: string | null,
   ) => {
-    this.video = canonicalYouTubeUrl(video);
+    const url = canonicalYouTubeUrl(video);
+    this.video = url;
     this.videoIsAioStream = Room.aioStream(this.video);
     this.videoMeta = meta;
     this.videoTS = position;
     this.paused = true;
-    setLoadedTiming(this, loadSubtitleTiming(this, video, meta));
-    this.subtitleSync.reset(video, hasSubtitleTiming(this));
+    setLoadedTiming(this, loadSubtitleTiming(this, url, meta));
+    this.subtitleSync.reset(url, hasSubtitleTiming(this));
+    this.sponsor.reset(this.video);
     this.episodes.reset(this.video);
+    this.usage.play(this.roomId, url, meta, null, name);
+    loadSponsorSegments(this);
     loadEpisodeSegments(this);
   };
 
@@ -798,7 +826,7 @@ export class Room {
   /**
    * Changes the room's video. `socket` is who chose it (chat: "Alex changed the video to …"); without one, `auto`
    * says why it changed on its own (the queue advanced, the next episode started), which posts a `nowPlaying` chat
-   * line without a person.
+   * line without a person. "" leaves the room without a video ("Alex stopped the video"); the queue stays as it is.
    */
   public cmdHost = (
     socket: Socket | null,
@@ -817,6 +845,7 @@ export class Room {
       return;
     }
     this.hostChanges++;
+    const hadVideo = Boolean(this.video);
     this.history.beforeHostChange(this.historySnapshot());
     // A late "ended" for the previous video only matters when the new video is the same URL
     this.ignoreEnded = { url: this.video, until: Date.now() + 1000 };
@@ -841,8 +870,12 @@ export class Room {
     this.history.setIntroSkip(data, skipped);
     this.paused = false;
     this.subtitle = "";
+    // Not announced yet, and it was about the previous video
+    clearTimeout(this.subtitleOffsetChatTimer);
     this.loop = false;
     this.playbackRate = 1;
+    this.rateHold = null;
+    this.sharerGoneSince = null;
     setLoadedTiming(this, loadSubtitleTiming(this, data, meta));
     this.subtitleSync.reset(data, hasSubtitleTiming(this));
     this.sponsor.reset(data);
@@ -861,7 +894,7 @@ export class Room {
     }
     loadSponsorSegments(this);
     loadEpisodeSegments(this);
-    if (socket && data) {
+    if (socket && (data || hadVideo)) {
       const chatMsg = { id: socket.clientId, cmd: "host", msg: data };
       this.addChatMessage(socket, chatMsg);
     } else if (!socket && data && auto) {
@@ -869,9 +902,6 @@ export class Room {
         null,
         nowPlayingChatLine(auto.via, data, meta, auto.name),
       );
-    }
-    if (data === "") {
-      playlistNext(this, null);
     }
     // Resend the roster (updates screenshare state etc)
     this.io.of(this.roomId).emit("roster", this.getRosterForApp());
@@ -920,6 +950,7 @@ export class Room {
       delete this.tsMap[clientId];
       delete this.socketIdMap[clientId];
       applyReadyCheck(this, this.readyCheck.leave(clientId, Date.now()));
+      endRateHold(this, clientId);
       announceSubtitleSyncEnds(this, this.subtitleSync.leave(clientId));
       this.pick.disconnected(clientId);
     }
@@ -950,13 +981,16 @@ export class Room {
 
   /**
    * Makes an account the host, after the caller checked it may be (CMD:transferHost, the admin page): saves the room
-   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). No chat line.
+   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). Lifts their kick,
+   * if they had one. No chat line.
    */
   public setHost = (userId: string) => {
     if (this.destroyed) {
       return;
     }
     this.hostUserId = userId;
+    // Nobody is locked out of a room they host
+    this.access.restoreUser(userId);
     this.saveRoom();
     const ns = this.io.of(this.roomId);
     ns.emit("roster", this.getRosterForApp());

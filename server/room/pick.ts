@@ -15,8 +15,12 @@ export function registerPickHandlers(
   { socket, on }: SocketHandlers,
 ) {
   // Open to accounts and guests, never ghosts (on() drops it for them)
-  on("CMD:pick", (data: unknown) =>
-    room.pick.command(
+  on("CMD:pick", (data: unknown) => {
+    const { action } = (data ?? {}) as { action?: unknown };
+    if (action === "play" && !room.floodLimits.allow("video", socket)) {
+      return;
+    }
+    return room.pick.command(
       {
         clientId: socket.clientId,
         userId:
@@ -25,8 +29,8 @@ export function registerPickHandlers(
         reply: (message) => socket.emit("errorMessage", message),
       },
       data,
-    ),
-  );
+    );
+  });
 }
 
 /** The room's Pick together controller (in memory only) */

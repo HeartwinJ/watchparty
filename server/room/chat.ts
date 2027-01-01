@@ -3,17 +3,20 @@ import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
 import type { SocketHandlers } from "./types.ts";
 
+/** Connections whose page sent its name: it does so by itself when it connects, later ones are someone's doing */
+const named = new WeakSet<Socket>();
+
 export function registerChatHandlers(
   room: Room,
   { socket, on, hostOnly }: SocketHandlers,
 ) {
-  on("CMD:name", (data: unknown) => changeUserName(room, socket, String(data)));
-  on("CMD:picture", (data: unknown) =>
-    changeUserPicture(room, socket, String(data)),
-  );
-  on("CMD:chat", (data: unknown) =>
-    sendChatMessage(room, socket, String(data)),
-  );
+  on("CMD:name", (data: unknown) => changeUserName(room, socket, data));
+  on("CMD:picture", (data: unknown) => changeUserPicture(room, socket, data));
+  on("CMD:chat", (data: unknown) => {
+    if (typeof data === "string") {
+      sendChatMessage(room, socket, data);
+    }
+  });
   on("CMD:chatV2", (data: unknown) => sendChatMessage(room, socket, data));
   on("CMD:addReaction", (data: unknown) => addReaction(room, socket, data));
   on("CMD:removeReaction", (data: unknown) => {
@@ -25,20 +28,21 @@ export function registerChatHandlers(
   );
 }
 
-function changeUserName(room: Room, socket: Socket, data: string) {
-  if (!data) {
+function changeUserName(room: Room, socket: Socket, data: unknown) {
+  if (typeof data !== "string" || !data || data.length > 50) {
     return;
   }
-  if (data && data.length > 50) {
+  if (named.has(socket) && !room.floodLimits.allow("name", socket)) {
     return;
   }
+  named.add(socket);
   room.nameMap[socket.clientId] = data;
   room.usage.rename(socket.id, data);
   room.io.of(room.roomId).emit("REC:nameMap", room.nameMap);
 }
 
-function changeUserPicture(room: Room, socket: Socket, data: string) {
-  if (data && data.length > 10000) {
+function changeUserPicture(room: Room, socket: Socket, data: unknown) {
+  if (typeof data !== "string" || data.length > 10000) {
     return;
   }
   room.pictureMap[socket.clientId] = data;
@@ -71,6 +75,10 @@ function sendChatMessage(room: Room, socket: Socket, raw: unknown) {
 
   // Require both reply fields or neither.
   if (Boolean(replyToId) !== Boolean(replyToTimestamp)) {
+    return;
+  }
+
+  if (!room.floodLimits.allow("chat", socket)) {
     return;
   }
 
@@ -173,15 +181,41 @@ function removeReaction(room: Room, socket: Socket, raw: unknown) {
   room.io.of(room.roomId).emit("REC:removeReaction", reaction);
 }
 
-async function deleteChatMessages(room: Room, raw: unknown) {
-  const data = raw as {
-    author: string;
-    timestamp: string | undefined;
-  };
+/**
+ * CMD:deleteChatMessages: `{}` is every message, `{author}` a person's and `{author, timestamp}` one. Anything else is
+ * null, so a malformed command never counts as "every message".
+ */
+function parseDeleteMessages(
+  raw: unknown,
+): { author?: string; timestamp?: string } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const { author, timestamp, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length) {
+    return null;
+  }
+  if (author === undefined && timestamp === undefined) {
+    return {};
+  }
+  // Lines without a person have the author ""
+  if (typeof author !== "string" || (!author && !timestamp)) {
+    return null;
+  }
+  if (timestamp === undefined) {
+    return { author };
+  }
+  return typeof timestamp === "string" && timestamp
+    ? { author, timestamp }
+    : null;
+}
+
+function deleteChatMessages(room: Room, raw: unknown) {
+  const data = parseDeleteMessages(raw);
   if (!data) {
     return;
   }
-  if (!data.timestamp && !data.author) {
+  if (data.author === undefined) {
     room.chat.length = 0;
   } else {
     room.chat = room.chat.filter((msg) => {
@@ -190,7 +224,17 @@ async function deleteChatMessages(room: Room, raw: unknown) {
       }
       return msg.id !== data.author;
     });
+    // Replies quote the message they answer
+    for (const msg of room.chat) {
+      if (
+        msg.replyToMsg &&
+        msg.replyToId === data.author &&
+        (!data.timestamp || msg.replyToTimestamp === data.timestamp)
+      ) {
+        msg.replyToMsg = "";
+      }
+    }
   }
   room.io.of(room.roomId).emit("chatinit", room.chat);
-  return;
+  room.saveRoom();
 }

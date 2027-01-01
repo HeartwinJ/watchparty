@@ -103,6 +103,20 @@ describe("MeetingView", () => {
     expect(2 * h + 8).toBeLessThanOrEqual(640);
   });
 
+  it.each([
+    [false, /^You, muted, camera off$/],
+    [true, /^You, camera off$/],
+  ])("with push to talk our tile follows the key (held: %s)", (held, name) => {
+    setup({
+      status: "joined",
+      session: "mesession",
+      pushToTalk: true,
+      pttHeld: held,
+      members: [member("me", { session: "mesession" })],
+    });
+    expect(tile(name)).toBeTruthy();
+  });
+
   it("shows live camera video, our own mirrored; an avatar until frames arrive", () => {
     const r = setup({
       status: "joined",

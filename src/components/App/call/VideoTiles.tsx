@@ -10,7 +10,7 @@ import { UserAvatar } from "../../Avatar/Avatar";
 import type { Room } from "../hooks/useRoom";
 import { toast } from "../ui/toast";
 import { memberConnection, videoMembers } from "./callReducer";
-import { CALL_PREFS, readPref, writePref } from "./logic";
+import { CALL_PREFS, isTransmitting, readPref, writePref } from "./logic";
 import {
   isDrag,
   parseStripPrefs,
@@ -203,7 +203,7 @@ export const VideoTiles = ({
     const isMe = m.clientId === clientId;
     const stream = isMe ? video.local : video.remote[m.clientId]?.stream;
     const live = isMe ? Boolean(video.local) : video.remote[m.clientId]?.live;
-    const muted = isMe ? c.muted && !c.pttHeld : m.muted;
+    const muted = isMe ? !isTransmitting(c) : m.muted;
     const reconnecting =
       memberConnection(c, m, clientId) === "reconnecting" ||
       (isMe && c.status === "joining");

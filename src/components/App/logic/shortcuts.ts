@@ -73,7 +73,83 @@ export function isInNoShortcutZone(target: EventTarget | null | undefined) {
   return Boolean((target as Element).closest("[data-no-shortcuts]"));
 }
 
-/** Maps a key press to a player action, or null (typing, modifier chords, unknown keys). */
+/** What handles Space, Enter or the arrows itself (Mantine's switches, segmented controls and chips are inputs) */
+const CONTROL_SELECTOR = [
+  "button",
+  "a[href]",
+  "summary",
+  "input",
+  ...[
+    "button",
+    "link",
+    "switch",
+    "checkbox",
+    "radio",
+    "menuitem",
+    "menuitemradio",
+    "menuitemcheckbox",
+    "tab",
+    "option",
+    "slider",
+    "separator",
+  ].map((role) => `[role="${role}"]`),
+].join(",");
+
+/**
+ * Controls that got the focus from a click. `:focus-visible` alone can't tell once a key is down: Chrome then matches
+ * it for a clicked control too.
+ */
+const clicked = new WeakSet<Element>();
+
+/** Keeps track of how the document's controls get the focus, for resolveShortcut. Returns the function that stops it. */
+export function trackControlFocus(doc: Document): () => void {
+  const onFocus = (e: Event) => {
+    const el = e.target as Element;
+    if (el.matches(":focus-visible")) {
+      clicked.delete(el);
+    } else {
+      clicked.add(el);
+    }
+  };
+  // A click on what the keyboard had focused (or its label) doesn't move the focus
+  const onPointerDown = (e: Event) => {
+    const active = doc.activeElement;
+    const target = e.target as Element | null;
+    if (
+      active &&
+      target?.closest &&
+      (active.contains(target) || target.closest("label")?.control === active)
+    ) {
+      clicked.add(active);
+    }
+  };
+  doc.addEventListener("focusin", onFocus, true);
+  doc.addEventListener("pointerdown", onPointerDown, true);
+  return () => {
+    doc.removeEventListener("focusin", onFocus, true);
+    doc.removeEventListener("pointerdown", onPointerDown, true);
+  };
+}
+
+/** Whether the key belongs to a control someone moved to with the keyboard (not one they clicked) */
+function isForFocusedControl(e: KeyLike) {
+  if (!/^( |Enter|Arrow\w+)$/.test(e.key)) {
+    return false;
+  }
+  const el = e.target as Element | null | undefined;
+  return Boolean(
+    el &&
+    typeof el.matches === "function" &&
+    el.matches(CONTROL_SELECTOR) &&
+    el.matches(":focus-visible") &&
+    !clicked.has(el),
+  );
+}
+
+/**
+ * Maps a key press to a player action, or null (typing, modifier chords, unknown keys, and Space, Enter and the arrows
+ * on a control focused with the keyboard, which are that control's own).
+ */
 export function resolveShortcut(e: KeyLike): ShortcutAction | null {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) {
     return null;
@@ -84,7 +160,8 @@ export function resolveShortcut(e: KeyLike): ShortcutAction | null {
   if (
     isTypingTarget(e.target) ||
     isInModal(e.target) ||
-    isInNoShortcutZone(e.target)
+    isInNoShortcutZone(e.target) ||
+    isForFocusedControl(e)
   ) {
     return null;
   }

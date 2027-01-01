@@ -236,12 +236,30 @@ export function getSeriesProgress(
   return row ? toEntry(row) : undefined;
 }
 
-/** These accounts' progress in one series (Pick together: the accounts in the session) */
+/**
+ * These accounts' progress in one series (Pick together: the accounts in the session). A Kitsu id is one season of a
+ * show whose rows are usually stored under its IMDb id, so it's matched on the stored episode's own id: progress in
+ * another season of the same show doesn't count.
+ */
 export function seriesProgressOf(
   db: DatabaseSync,
   userIds: readonly string[],
   seriesId: string,
 ): SeriesProgressEntry[] {
+  const kitsu = /^meta:(kitsu:\d+)$/.exec(seriesId)?.[1];
+  if (kitsu) {
+    const prefix = kitsu + ":";
+    const rows = db.prepare(
+      "SELECT * FROM series_progress WHERE userId = ? AND substr(episodeId, 1, ?) = ?",
+    );
+    return [...new Set(userIds)]
+      .flatMap(
+        (userId) =>
+          rows.all(userId, prefix.length, prefix) as unknown as ProgressRow[],
+      )
+      .map(toEntry)
+      .filter(defined);
+  }
   return [...new Set(userIds)]
     .map((userId) => getSeriesProgress(db, userId, seriesId))
     .filter(defined);

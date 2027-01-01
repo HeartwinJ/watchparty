@@ -12,31 +12,10 @@ import { MantineProvider } from "@mantine/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withDisplayName } from "./logic/media";
 
-type Listener = (...args: any[]) => void;
-class FakeSocket {
-  listeners = new Map<string, Listener[]>();
-  on(event: string, fn: Listener) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
-    return this;
-  }
-  emit() {
-    return this;
-  }
-  disconnect() {
-    return this;
-  }
-  receive(event: string, ...args: unknown[]) {
-    this.listeners.get(event)?.forEach((fn) => fn(...args));
-  }
-}
-const sockets: FakeSocket[] = [];
-vi.mock("socket.io-client", () => ({
-  default: vi.fn(() => {
-    const s = new FakeSocket();
-    sockets.push(s);
-    return s;
-  }),
-}));
+vi.mock(
+  "socket.io-client",
+  async () => (await import("../../test/fakeSocket")).socketIoModule,
+);
 vi.mock("../../utils/generateName", () => ({
   generateName: async () => "Sam",
 }));
@@ -55,6 +34,7 @@ vi.mock("../../utils/clientTranscode", async (importOriginal) => ({
   },
 }));
 
+const { sockets } = await import("../../test/fakeSocket");
 const { App } = await import("./App");
 
 const SECRET_HOST = "aio.example.com";

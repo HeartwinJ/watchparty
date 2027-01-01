@@ -158,6 +158,19 @@ describe("BottomSheet", () => {
     expect(sheetEl().dataset.snap).toBe("full");
   });
 
+  it("a quick drag that's then held still isn't a flick", () => {
+    render(<Harness />);
+    fireEvent.pointerDown(handle(), { clientY: 600, pointerType: "touch" });
+    now += 10;
+    fireEvent.pointerMove(handle(), { clientY: 570 });
+    now += 10;
+    fireEvent.pointerMove(handle(), { clientY: 540 });
+    now += 400;
+    fireEvent.pointerUp(handle(), { clientY: 540 });
+    // 144 + 60 = 204: docked is nearest
+    expect(sheetEl().dataset.snap).toBe("docked");
+  });
+
   it("a quick downward flick moves one step down", () => {
     render(<Harness />);
     fireEvent.pointerDown(handle(), { clientY: 600, pointerType: "touch" });

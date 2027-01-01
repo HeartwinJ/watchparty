@@ -20,6 +20,7 @@ import {
   isEmojiString,
 } from "../../utils/utils";
 import type { RoomCommands } from "../App/socketEvents";
+import { isComposingKey } from "../../utils/ime";
 import { parseShareUrl } from "../App/logic/media";
 import {
   CSSTransition,
@@ -144,7 +145,7 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   sendChatMsg = () => {
-    if (!this.state.chatMsg) {
+    if (!this.state.chatMsg.trim()) {
       return;
     }
     if (this.chatTooLong()) {
@@ -156,12 +157,15 @@ export class Chat extends React.Component<ChatProps> {
         replyToId: this.state.replyTo.id,
         replyToTimestamp: this.state.replyTo.timestamp,
       };
-      this.props.cmd.sendChatV2(chatPayload);
-      this.setState({ chatMsg: "", replyTo: undefined });
+      // False: it couldn't be sent (a notice says so), so the text stays for another try
+      if (this.props.cmd.sendChatV2(chatPayload) !== false) {
+        this.setState({ chatMsg: "", replyTo: undefined });
+      }
       return;
     }
-    this.setState({ chatMsg: "", replyTo: undefined });
-    this.props.cmd.sendChat(this.state.chatMsg);
+    if (this.props.cmd.sendChat(this.state.chatMsg) !== false) {
+      this.setState({ chatMsg: "", replyTo: undefined });
+    }
   };
 
   setReplyTo = (id: string, timestamp: string, msg?: string) => {
@@ -224,7 +228,7 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   formatMessage = (cmd: string, msg?: string): React.ReactNode | string => {
-    if (cmd === "host" && !parseShareUrl(msg)) {
+    if (cmd === "host" && msg && !parseShareUrl(msg)) {
       return (
         <React.Fragment>
           {`changed the video to `}
@@ -398,7 +402,11 @@ export class Chat extends React.Component<ChatProps> {
               ref={this.chatInputRef}
               size="md"
               aria-label="Message"
-              onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key === "Enter" && !isComposingKey(e.nativeEvent)) {
+                  this.sendChatMsg();
+                }
+              }}
               onChange={this.updateChatMsg}
               value={this.state.chatMsg}
               error={
@@ -429,10 +437,10 @@ export class Chat extends React.Component<ChatProps> {
                   </ActionIcon>
                   <ActionIcon
                     variant="subtle"
-                    color={this.state.chatMsg ? "copper" : "gray"}
+                    color={this.state.chatMsg.trim() ? "copper" : "gray"}
                     size={30}
                     aria-label="Send message"
-                    disabled={!this.state.chatMsg}
+                    disabled={!this.state.chatMsg.trim()}
                     onClick={this.sendChatMsg}
                   >
                     <IconSend size={18} />

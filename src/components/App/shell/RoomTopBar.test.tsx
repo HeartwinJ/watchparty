@@ -26,10 +26,13 @@ vi.mock("./download", async (importOriginal) => ({
 const { RoomTopBar } = await import("./RoomTopBar");
 const { fakeRoom, hostState, renderUi } =
   await import("../../../test/renderRoom");
+const { installHttp } = await import("../../../test/fakeHttp");
 const { useRoomUi } = await import("../ui/RoomUi");
 
 const writeText = vi.fn(async (_t: string) => {});
 beforeEach(() => {
+  // The Rooms switcher
+  installHttp({ "GET /rooms/mine": { hosted: [], joined: [] } });
   navigate.mockClear();
   writeText.mockClear();
   window.localStorage.clear();
@@ -38,7 +41,10 @@ beforeEach(() => {
     value: { writeText },
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 let ui: ReturnType<typeof useRoomUi>;
 const Grab = () => {
@@ -190,7 +196,7 @@ describe("RoomTopBar", () => {
     window.removeEventListener("wp:show-shortcuts", shortcuts);
   });
 
-  it("anyone can stop a playing video, but not a share", async () => {
+  it("anyone can stop a playing video, and a share only when its sharer is gone", async () => {
     const { room } = setup(
       { role: "guest" },
       { roomMedia: "https://v.example.com/a.mp4" },
@@ -201,10 +207,20 @@ describe("RoomTopBar", () => {
     );
     expect(room.cmd.stopVideo).toHaveBeenCalled();
     cleanup();
-    setup({}, { roomMedia: "screenshare://bob" });
+    setup(
+      {},
+      {
+        roomMedia: "screenshare://bob",
+        participants: [{ id: "bob", isScreenShare: true }],
+      },
+    );
     more();
     await screen.findByRole("menuitem", { name: /Change video/ });
     expect(screen.queryByRole("menuitem", { name: "Stop video" })).toBeNull();
+    cleanup();
+    setup({}, { roomMedia: "screenshare://bob", participants: [{ id: "me" }] });
+    more();
+    await screen.findByRole("menuitem", { name: "Stop video" });
     cleanup();
     setup();
     more();

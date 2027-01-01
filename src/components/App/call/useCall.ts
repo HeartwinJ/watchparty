@@ -359,6 +359,9 @@ export function useCall(opts: {
         }
         return false;
       }
+      if (store.get().ghost) {
+        return false;
+      }
       dispatch({
         type: "patch",
         patch: { cameraBusy: true, cameraError: null },
@@ -374,6 +377,13 @@ export function useCall(opts: {
         // Phones can't run two cameras at once: let go of the current one and try again
         releaseCamera();
         result = await openCamera(id);
+      }
+      if (store.get().ghost) {
+        // We turned out to be a ghost while the camera was opening
+        if (result.ok) {
+          result.stream.getTracks().forEach((t) => t.stop());
+        }
+        return setCamera(false);
       }
       if (seq !== session.camSeq) {
         // Turned off (or left) while the camera was opening
@@ -497,11 +507,14 @@ export function useCall(opts: {
 
     /** Pre-join: open the mic so the panel can show its level */
     const startPreview = async () => {
+      if (store.get().ghost) {
+        return;
+      }
       session.previewing = true;
       await ensureAudio().start();
       await ensureMic();
-      if (!session.previewing) {
-        // Closed while the mic was opening
+      if (!session.previewing || store.get().ghost) {
+        // Closed (or we turned out to be a ghost) while the mic was opening
         stopPreview();
       }
     };
@@ -835,9 +848,11 @@ export function useCall(opts: {
 
     const onDisconnect = (reason: string) => {
       session.online = false;
-      // The server closed us (another tab took over, kicked): this tab is out. Otherwise media keeps flowing
-      // peer-to-peer while the socket reconnects, and onConnect rejoins.
-      if (reason === "io server disconnect" && inCall(call())) {
+      // The server closed us (another tab took over, kicked): this tab is out, and the preview's mic and camera go
+      // off too, also ones still opening. Otherwise media keeps flowing peer-to-peer while the socket reconnects, and
+      // onConnect rejoins.
+      if (reason === "io server disconnect") {
+        session.previewing = false;
         cleanup();
       }
     };

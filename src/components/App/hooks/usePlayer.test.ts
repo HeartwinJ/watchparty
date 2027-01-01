@@ -3,15 +3,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
+  breakStorage,
   installFullscreen,
   installMatchMedia,
 } from "../../../test/browserFakes";
+import { mockActions } from "../../../test/renderRoom";
+import { ROOM_KEYS } from "../../../test/roomKeys";
 
 let autoplay = true;
+let autoplayTests = 0;
 let mobile = false;
 vi.mock("../../../utils/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/utils")>()),
-  testAutoplay: async () => autoplay,
+  testAutoplay: async () => {
+    autoplayTests++;
+    return autoplay;
+  },
   isMobile: () => mobile,
 }));
 
@@ -27,21 +34,7 @@ const ME = "me";
 const MEDIA = "https://cdn.example.com/movie.mp4";
 const YT = "https://www.youtube.com/watch?v=abc";
 
-function makeCmd() {
-  return {
-    play: vi.fn(),
-    pause: vi.fn(),
-    seek: vi.fn(),
-    setPlaybackRate: vi.fn(),
-    setLoop: vi.fn(),
-    playlistNext: vi.fn(),
-    setMedia: vi.fn(),
-    nextEpisode: vi.fn(),
-    askHost: vi.fn(),
-    reportTime: vi.fn(),
-    reportDuration: vi.fn(),
-  };
-}
+const makeCmd = () => mockActions("cmd", ROOM_KEYS.cmd);
 
 let video: HTMLVideoElement;
 let time = 0;
@@ -144,6 +137,34 @@ describe("usePlayer playback", () => {
     await act(() => api().localPlay());
     expect(get().isAutoPlayable).toBe(false);
     expect(video.muted).toBe(true);
+  });
+
+  it("localPlay doesn't try a test clip once someone used the page: it can make the browser pause the video", async () => {
+    autoplay = false;
+    autoplayTests = 0;
+    vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+    try {
+      const { api, get } = setup({ state: { isAutoPlayable: false } });
+      await act(() => api().localPlay());
+      expect(autoplayTests).toBe(0);
+      expect(get().isAutoPlayable).toBe(true);
+      expect(video.muted).toBe(false);
+      expect(video.play).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("localPlay starts muted, with the Unmute button, when the browser refuses the sound after all", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { api, get } = setup();
+    (video.play as any).mockRejectedValueOnce(
+      Object.assign(new Error("no"), { name: "NotAllowedError" }),
+    );
+    await act(() => api().localPlay());
+    expect(get().isAutoPlayable).toBe(false);
+    expect(video.muted).toBe(true);
+    expect(video.play).toHaveBeenCalledTimes(2);
   });
 
   it("localPlay mutes the screen sharer (no echo)", async () => {
@@ -510,6 +531,12 @@ describe("usePlayer when a video ends", () => {
       action: "ended",
       url: MEDIA,
     });
+    // The server compares it with its own, not with what a player calls it
+    await act(async () => api().onVideoEnded(`${MEDIA}?as-the-player-says-it`));
+    expect(cmd.nextEpisode).toHaveBeenLastCalledWith({
+      action: "ended",
+      url: MEDIA,
+    });
   });
 
   it("ignores ends while loading and videos shorter than the intro skip", async () => {
@@ -539,6 +566,10 @@ describe("usePlayer when a video ends", () => {
     await act(async () => api().onVideoEnded(MEDIA));
     expect(cmd.playlistNext).not.toHaveBeenCalled();
     expect(video.pause).not.toHaveBeenCalled();
+    // Someone sought back to the middle
+    time = duration / 2;
+    await act(async () => api().onVideoEnded(MEDIA));
+    expect(cmd.playlistNext).not.toHaveBeenCalled();
     time = duration;
     await act(async () => api().onVideoEnded(MEDIA));
     expect(cmd.playlistNext).toHaveBeenCalledWith(MEDIA);
@@ -788,7 +819,6 @@ describe("usePlayer YouTube iframe API", () => {
     // Never while the room is paused (a joiner waiting for a ready check)
     set({ roomMedia: YT + "&t=2", roomPaused: true });
     await act(async () => events().onStateChange({ data: 5, target: {} }));
-    await new Promise((r) => setTimeout(r, 250));
     expect(ytPlayer.playVideo).toHaveBeenCalledTimes(5);
   });
 
@@ -906,12 +936,7 @@ describe("usePlayer volume boost", () => {
   it("copes with blocked sessionStorage", () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    breakStorage("blocked");
     const r = setup();
     r.api().html().onBoostBlocked?.();
     expect(reload).toHaveBeenCalled();

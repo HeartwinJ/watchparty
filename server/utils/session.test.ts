@@ -173,3 +173,24 @@ describe("createRateLimiter refund", () => {
     expect(l.hit("a", 0)).toBe(false);
   });
 });
+
+describe("limits of the inputs", () => {
+  it("never accepts a password over 1000 characters, even the right one", () => {
+    expect(checkPassword("x".repeat(1000), "x".repeat(1000))).toBe(true);
+    expect(checkPassword("x".repeat(1001), "x".repeat(1001))).toBe(false);
+  });
+
+  it("a refund without an attempt doesn't give extra ones", () => {
+    const l = createRateLimiter({ max: 2, windowMs: 1000 });
+    l.refund("a");
+    l.hit("a", 0);
+    l.refund("a");
+    l.refund("a");
+    l.refund("a");
+    expect([l.hit("a", 0), l.hit("a", 0), l.hit("a", 0)]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+});

@@ -1,6 +1,10 @@
 import defaultConfig from "./config.ts";
 import fs from "node:fs";
-import express from "express";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import compression from "compression";
 import cors from "cors";
 import https from "node:https";
@@ -20,6 +24,7 @@ import {
   expandYouTubeLink,
 } from "./utils/youtube.ts";
 import { Room } from "./room.ts";
+import { removeFromCall } from "./room/call.ts";
 import {
   isGhostConnection,
   parseGhostSpectate,
@@ -29,6 +34,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   countHostedRooms,
   getRoom,
+  getRoomHost,
   getSubtitle,
   insertRoom,
   openDatabase,
@@ -37,7 +43,7 @@ import {
   saveSubtitle,
 } from "./utils/db.ts";
 import { makeRoomName, makeUserName } from "./utils/moniker.ts";
-import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
+import { assertPublicUrl, limitBody, safeFetch } from "./utils/ssrf.ts";
 import {
   PROXY_PLAYLIST_MAX_BYTES,
   proxyVodSegments,
@@ -60,6 +66,7 @@ import {
   limitKey,
   parseCookies,
 } from "./utils/session.ts";
+import { isOwnOrigin, type TrustsProxy } from "./utils/socketOrigin.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createExploreRouter } from "./explore.ts";
@@ -82,6 +89,7 @@ import {
   createHistoryRouter,
   type OpenRoomResult,
 } from "./utils/historyRoutes.ts";
+import { subtitleOffsetKey } from "./utils/subtitleOffset.ts";
 import { createWatchlistRouter } from "./utils/watchlistRoutes.ts";
 import { listWatchlist } from "./utils/watchlistStore.ts";
 import {
@@ -90,6 +98,7 @@ import {
 } from "./utils/accountRooms.ts";
 import {
   parseMaxIdleDays,
+  deleteStoredRoom,
   persistRooms,
   sweepInactiveRooms,
 } from "./roomLifecycle.ts";
@@ -107,6 +116,8 @@ export type AppConfig = typeof defaultConfig;
 const SUBTITLE_TTL_MS = 24 * 60 * 60 * 1000;
 /** Subtitle uploads per address in 10 minutes (choosing one from the search is an upload too) */
 export const SUBTITLE_UPLOADS_MAX = 100;
+/** The biggest subtitle file taken from OpenSubtitles (text; big styled ones are a few MB) */
+export const SUBTITLE_DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Builds the HTTP server, Socket.IO and every route without listening or starting timers (server.ts does that), so
@@ -168,6 +179,9 @@ export function createApp(
     ? (userId, roomId) => recordAccountRoom(db, userId, roomId)
     : null;
 
+  // Limits per person go by browser when everyone is the same account
+  Room.sharedAccount = !auth.authRequired;
+
   // Ghost spectate (ghost.ts): never in open mode, where everyone is the platform owner
   Room.ghostSpectate =
     parseGhostSpectate(config.GHOST_SPECTATE) && auth.authRequired;
@@ -196,7 +210,12 @@ export function createApp(
         }
       }
     } catch (e) {
-      console.warn("failed to load room %s:", key, e);
+      // Not the message: JSON.parse quotes the stored data, which has the room's password and video URL
+      console.warn(
+        "failed to load room %s:",
+        key,
+        e instanceof Error ? e.name : "error",
+      );
     }
     return room;
   }
@@ -269,34 +288,59 @@ export function createApp(
   });
   // Admission, checked on every connection (see admitRoomSockets in utils/roomAuth.ts).
   // Registered before any room exists, so it runs before each room's own middleware.
-  admitRoomSockets(io, roomAuth);
+  admitRoomSockets(
+    io,
+    roomAuth,
+    // In dev the page comes from the Vite server's port
+    isDev
+      ? undefined
+      : (req) => isOwnOrigin(req, app.get("trust proxy fn") as TrustsProxy),
+  );
 
   if (isDev) {
     app.use(cors({ origin: true, credentials: true }));
   }
   app.use(express.json());
   app.use(express.raw({ type: "text/plain", limit: 1000000 }));
+  // A body they couldn't read. Express's own answer has a stack trace outside production, and logs the error, which
+  // can quote the body.
+  app.use(
+    (
+      err: { status?: unknown },
+      _req: Request,
+      res: Response,
+      _next: NextFunction,
+    ) => {
+      const { status } = err;
+      res
+        .status(typeof status === "number" && status >= 400 ? status : 400)
+        .json({ error: "invalid_body" });
+    },
+  );
 
   app.get("/ping", (_req, res) => {
     res.json("pong");
   });
 
+  /** Sockets whose browser got a new session cookie since they connected (it signed the others out) */
+  const renewedSessions = new WeakMap<Socket, string>();
+  /** The session cookie of a socket's browser */
+  const sessionOf = (s: Socket): string | undefined =>
+    renewedSessions.get(s) ??
+    parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE];
+
   auth.register(app, {
     guestRooms: roomAuth.guestRooms,
-    disconnectOtherSessions: (userId, keepToken) =>
-      disconnectUser(
-        userId,
-        (s) =>
-          !keepToken ||
-          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] !==
-            keepToken,
-      ),
+    disconnectOtherSessions: (userId, keepToken, newToken) =>
+      disconnectUser(userId, (s) => {
+        if (!keepToken || sessionOf(s) !== keepToken) {
+          return true;
+        }
+        renewedSessions.set(s, newToken);
+        return false;
+      }),
     disconnectSession: (userId, token) =>
-      disconnectUser(
-        userId,
-        (s) =>
-          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] === token,
-      ),
+      disconnectUser(userId, (s) => sessionOf(s) === token),
   });
   // GET /rooms/:roomId/info and POST /rooms/:roomId/join (public, rate limited)
   roomAuth.register(app);
@@ -394,11 +438,15 @@ export function createApp(
       }
       const urlData: { link: string } = await urlResp.json();
       // Cache the contents locally (the OpenSubtitles link only lasts a few hours)
-      const subResp = await fetch(urlData.link);
+      const subResp = await fetch(urlData.link, {
+        signal: AbortSignal.timeout(15000),
+      });
       if (!subResp.ok) {
         throw new Error(`Subtitle file fetch failed: ${subResp.status}`);
       }
-      const data = Buffer.from(await subResp.arrayBuffer());
+      const data = Buffer.from(
+        await limitBody(subResp, SUBTITLE_DOWNLOAD_MAX_BYTES).arrayBuffer(),
+      );
       res.json({ link: "/subtitle/" + storeSubtitle(data) });
     } catch (e: any) {
       console.warn("[downloadSubtitles]", e?.message);
@@ -713,11 +761,33 @@ export function createApp(
   }
 
   /**
+   * Whether people in a room are playing this video already (the same episode counts, whatever its stream): resuming it
+   * there from Home leaves playback alone
+   */
+  function isWatching(
+    roomId: unknown,
+    video: string,
+    meta: VideoMeta | null,
+  ): boolean {
+    const room =
+      typeof roomId === "string" ? rooms.get("/" + roomId) : undefined;
+    const key = subtitleOffsetKey(video, meta);
+    return Boolean(
+      room?.roster.length &&
+      // Waiting for someone (ready check) isn't a pause
+      (!room.paused || room.readyCheck.getState().active) &&
+      key &&
+      key === subtitleOffsetKey(room.video, room.videoMeta),
+    );
+  }
+
+  /**
    * Home's Continue watching and Watch later: starts `video` (when given) in a new room hosted by `user` (paused at
    * `position`, 403 room_limit like /createRoom) or, with `roomId` (no slash, untrusted), in one of the caller's
    * rooms: fail closed, only the room's host and the platform owner (403 forbidden), 404 for an unknown room. In a room
    * with people in it the video starts for everyone at `position`, with a personless "Now playing … (started from
-   * Home)" chat line; an empty room gets it paused. Never logs or returns the URL.
+   * Home)" chat line; an empty room gets it paused. `resume`: a room that's watching it already is left alone. Never
+   * logs or returns the URL.
    */
   function openRoom(opts: {
     user: Account;
@@ -725,6 +795,7 @@ export function createApp(
     video: string | null;
     meta: VideoMeta | null;
     position: number;
+    resume?: boolean;
     hint: { name: string | null; img: string | null } | null;
   }): OpenRoomResult {
     const { user, video, meta, position, hint } = opts;
@@ -738,7 +809,7 @@ export function createApp(
         return undefined;
       }
       if (video) {
-        room.preloadVideo(video, meta, position);
+        room.preloadVideo(video, meta, position, hint?.name);
         if (hint) {
           room.history.setHint(video, hint);
         }
@@ -759,7 +830,7 @@ export function createApp(
     if (!user.platformOwner && room.hostUserId !== user.id) {
       return { status: 403, error: "forbidden" };
     }
-    if (video) {
+    if (video && !(opts.resume && isWatching(opts.roomId, video, meta))) {
       room.cmdHost(
         null,
         video,
@@ -773,6 +844,8 @@ export function createApp(
       if (!room.roster.length) {
         // Nobody's there: wait for them, like a new room
         room.paused = true;
+        // They're on their way, so the inactivity sweep must not delete it
+        room.lastUpdateTime = new Date();
       }
       room.saveRoom();
     }
@@ -827,8 +900,11 @@ export function createApp(
           video,
           meta,
           position,
+          resume: true,
           hint: { name: name ?? null, img: img ?? null },
         }),
+      isWatching,
+      onChange: (roomId) => rooms.get(roomId)?.historyChanged(),
       nextEpisode: async (meta) => {
         const ep = await addonServices.catalog.nextEpisode(meta.type, meta.id);
         return ep
@@ -851,6 +927,7 @@ export function createApp(
           video: link?.url ?? null,
           meta: null,
           position: 0,
+          resume: true,
           hint: link ? { name: link.title, img: link.poster } : null,
         }),
     }),
@@ -888,7 +965,7 @@ export function createApp(
         newRoom.preloadVideo(preload);
       } else if ("videos" in expanded) {
         const [first, ...rest] = expanded.videos;
-        newRoom.preloadVideo(first.url);
+        newRoom.preloadVideo(first.url, null, 0, first.name);
         newRoom.playlist.push(...rest);
       }
       // A link that can't play (a private playlist, a channel) just opens an empty room
@@ -911,6 +988,8 @@ export function createApp(
         for (const item of prePlaylist) {
           try {
             await newRoom.playlistAdd(null, item);
+            // Nobody may join before a restart
+            newRoom.saveRoom();
           } catch (e) {
             console.warn(e);
           }
@@ -920,6 +999,16 @@ export function createApp(
     res.json({ name });
   });
 
+  /** Deletes a room that can't be loaded. False when that fails. */
+  function deleteUnloadable(roomId: string, actorId: string | null): boolean {
+    try {
+      return deleteStoredRoom(db, roomId, { actorId });
+    } catch (e) {
+      console.warn("failed to delete room %s:", roomId, e);
+      return false;
+    }
+  }
+
   // The host or the platform owner: delete a room for good (Home's room lists). The room page uses the
   // CMD:deleteRoom socket command.
   app.delete("/rooms/:roomId", requireAccount, (req, res) => {
@@ -928,17 +1017,20 @@ export function createApp(
       res.status(400).json({ error: "invalid_params" });
       return;
     }
-    const room = loadRoom("/" + raw);
-    if (!room) {
+    const roomId = "/" + raw;
+    const room = loadRoom(roomId);
+    // A room whose saved data is corrupt can't be loaded, but its host can still delete it
+    const hostUserId = room ? room.hostUserId : getRoomHost(db, roomId);
+    if (hostUserId === undefined) {
       res.status(404).json({ error: "not_found" });
       return;
     }
     const user: Account = res.locals.user;
-    if (!user.platformOwner && room.hostUserId !== user.id) {
+    if (!user.platformOwner && hostUserId !== user.id) {
       res.status(403).json({ error: "forbidden" });
       return;
     }
-    if (!room.deleteRoom(null)) {
+    if (!(room ? room.deleteRoom(null) : deleteUnloadable(roomId, user.id))) {
       res.status(500).json({ error: "delete_failed" });
       return;
     }
@@ -1048,6 +1140,35 @@ export function createApp(
     });
   });
 
+  // Whatever else went wrong in a request (a malformed URL parameter, a route that threw). Express's own answer has a
+  // stack trace outside production, and logs the error, which can quote the request.
+  app.use(
+    (
+      err: { status?: unknown; name?: unknown } | null,
+      _req: Request,
+      res: Response,
+      _next: NextFunction,
+    ) => {
+      const status =
+        typeof err?.status === "number" &&
+        err.status >= 400 &&
+        err.status <= 599
+          ? err.status
+          : 500;
+      if (status >= 500) {
+        console.warn("[http] request failed:", String(err?.name));
+      }
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res
+        .status(status)
+        .json({ error: status >= 500 ? "internal_error" : "invalid_request" });
+    },
+  );
+
   /** Saves rooms with people in them and unloads idle empty ones (roomLifecycle.ts). Run every second. */
   function persist() {
     try {
@@ -1085,22 +1206,30 @@ export function createApp(
 
   /**
    * Disconnects every socket of an account (after disabling it or bumping its session epoch, so it can't keep using
-   * rooms it's already in), or only those `which` picks. Returns how many were disconnected.
+   * rooms it's already in), or only those `which` picks. They're out of the voice call right away, like after a kick
+   * (with every socket gone, also a member who was reconnecting). Returns how many were disconnected.
    */
   function disconnectUser(
     userId: string,
-    which: (s: Socket) => boolean = () => true,
+    which?: (s: Socket) => boolean,
   ): number {
-    let count = 0;
+    const sockets: Socket[] = [];
     for (const nsp of io._nsps.values()) {
       for (const s of nsp.sockets.values()) {
-        if (s.data?.userId === userId && which(s)) {
-          s.disconnect();
-          count += 1;
+        if (s.data?.userId === userId && (!which || which(s))) {
+          sockets.push(s);
         }
       }
     }
-    return count;
+    for (const room of rooms.values()) {
+      removeFromCall(room, (data) =>
+        which ? sockets.some((s) => s.data === data) : data?.userId === userId,
+      );
+    }
+    for (const s of sockets) {
+      s.disconnect();
+    }
+    return sockets.length;
   }
 
   /** Deletes usage and audit events older than `retentionDays` (usage.ts, audit.ts; 0 keeps them by age) */

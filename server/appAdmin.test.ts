@@ -137,12 +137,13 @@ async function createRoom() {
   return r.json.name as string;
 }
 
-async function joinRoom(roomId: string) {
+/** Joins as the platform owner, or whoever `cookie` belongs to */
+async function joinRoom(roomId: string, cookie = owner) {
   const socket = connect(`${base}${roomId}`, {
     transports: ["websocket"],
     query: { clientId: randomUUID(), roomId: roomId.slice(1) },
     auth: { sessionId: randomUUID() + randomUUID() },
-    extraHeaders: { Cookie: owner },
+    extraHeaders: { Cookie: cookie },
     forceNew: true,
   });
   clients.push(socket);
@@ -153,7 +154,20 @@ async function joinRoom(roomId: string) {
   return socket;
 }
 
-const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+/** Until the server handled everything the sockets sent so far */
+const settle = () =>
+  Promise.all(
+    clients
+      .filter((c) => c.connected)
+      .map(
+        (c) =>
+          new Promise<void>((resolve) => {
+            c.once("REC:host", () => resolve());
+            c.once("disconnect", () => resolve());
+            c.emit("CMD:askHost");
+          }),
+      ),
+  );
 
 describe("access", () => {
   it("needs the platform owner's session", async () => {
@@ -294,11 +308,9 @@ describe("users", () => {
     await start();
     addUser("u1", "alex");
     const roomId = await createRoom();
-    const socket = await joinRoom(roomId);
-    // The socket belongs to alex (the session sets this)
-    for (const s of ctx!.io.of(roomId).sockets.values()) {
-      s.data.userId = "u1";
-    }
+    const cookie = await login("alex", "alex-password");
+    const socket = await joinRoom(roomId, cookie);
+    const mine = await joinRoom(roomId);
     const disconnected = new Promise((r) => socket.once("disconnect", r));
     const r = await call("PATCH", "/admin/users/u1", {
       body: { disabled: true },
@@ -306,6 +318,8 @@ describe("users", () => {
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ id: "u1", disabled: true });
     await disconnected;
+    expect(mine.connected).toBe(true);
+    await expect(joinRoom(roomId, cookie)).rejects.toThrow("unauthorized");
     const epoch = getUserById(ctx!.db, "u1")!.sessionEpoch;
     expect(epoch).toBe(1);
     const back = await call("PATCH", "/admin/users/u1", {
@@ -395,6 +409,21 @@ describe("users", () => {
     expect(
       ctx!.db.prepare("SELECT COUNT(*) AS n FROM password_resets").get(),
     ).toEqual({ n: 0 });
+  });
+
+  it("deleting an account disconnects its sockets, in every room", async () => {
+    await start();
+    addUser("u1", "alex");
+    const cookie = await login("alex", "alex-password");
+    const sockets = [
+      await joinRoom(await createRoom(), cookie),
+      await joinRoom(await createRoom(), cookie),
+    ];
+    const gone = sockets.map(
+      (s) => new Promise((resolve) => s.once("disconnect", resolve)),
+    );
+    expect((await call("DELETE", "/admin/users/u1")).status).toBe(200);
+    await Promise.all(gone);
   });
 
   it("answers 500 when deleting fails", async () => {
@@ -565,10 +594,7 @@ describe("usage", () => {
     await start();
     addUser("u1", "alex");
     const roomId = await createRoom();
-    const socket = await joinRoom(roomId);
-    for (const s of ctx!.io.of(roomId).sockets.values()) {
-      s.data.userId = "u1";
-    }
+    const socket = await joinRoom(roomId, await login("alex", "alex-password"));
     socket.emit("CMD:host", "https://x.example/a/film.mp4");
     await settle();
 
@@ -580,8 +606,9 @@ describe("usage", () => {
     });
     const byUser = await call("GET", "/admin/usage?by=user&range=30d");
     expect(byUser.json).toMatchObject({ range: "30d", by: "user" });
-    // The session started before the test marked it as alex's
-    expect(byUser.json.rows[0]).toMatchObject({ userId: "owner" });
+    expect(byUser.json.rows).toMatchObject([
+      { userId: "u1", sessions: 1, videosPlayed: 1 },
+    ]);
 
     const room = await call("GET", `/admin/usage/room${roomId}?range=7d`);
     expect(room.json).toMatchObject({
@@ -888,6 +915,18 @@ describe("room management", () => {
     ]);
   });
 
+  it("gives a pinned room no date it's deleted on, until it's unpinned", async () => {
+    await start({ ROOM_MAX_IDLE_DAYS: 30 });
+    const id = (await createRoom()).slice(1);
+    const listed = async (pinned: boolean) => {
+      await call("POST", `/admin/rooms/${id}/pin`, { body: { pinned } });
+      return (await call("GET", "/admin/rooms")).json[0];
+    };
+    expect(await listed(true)).toMatchObject({ pinned: true, expiresAt: null });
+    const room = await listed(false);
+    expect(room.expiresAt).toBe(room.lastUpdateTime + 30 * 24 * 60 * 60 * 1000);
+  });
+
   it("never sweeps a pinned room", async () => {
     await start({ ROOM_MAX_IDLE_DAYS: 1 });
     const a = await createRoom();
@@ -943,13 +982,7 @@ describe("room management", () => {
     addUser("u1", "alex");
     const roomId = await createRoom();
     const host = await joinRoom(roomId);
-    const guest = await joinRoom(roomId);
-    for (const s of ctx!.io.of(roomId).sockets.values()) {
-      if (s.handshake.query.clientId === guest.io.opts.query!.clientId) {
-        s.data.userId = "u1";
-        s.data.platformOwner = false;
-      }
-    }
+    const guest = await joinRoom(roomId, await login("alex", "alex-password"));
     await settle();
     host.emit("CMD:roomPassword", { action: "enable", enabled: false });
     host.emit("CMD:transferHost", {

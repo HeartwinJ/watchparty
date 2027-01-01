@@ -465,6 +465,7 @@ export type YoutubeLookup = (
  * - beforeHostChange() with the outgoing video right before the video changes,
  * - metaAttached() when CMD:videoMeta gives the current video a title/episode identity,
  * - setDuration() for a viewer's CMD:duration report, markEnded() when the video played to its end,
+ * - seeked() when the room goes to another position,
  * - setIntroSkip() when the new video started past its intro (and with 0 once someone seeks).
  * Database errors are logged and swallowed: history must never break playback.
  */
@@ -481,6 +482,8 @@ export class HistoryRecorder {
   public durationOf = (video: string): number | null =>
     video && video === this.current ? this.duration : null;
   private ended = false;
+  /** Whether this play's last saved entry says it's finished */
+  private savedFinished = false;
   /** Seconds the current video started in (skip intro): the skipped part doesn't count as watched */
   private introSkip = 0;
   private hint: { name?: string | null; img?: string | null } | null = null;
@@ -526,6 +529,7 @@ export class HistoryRecorder {
       this.current = video;
       this.duration = null;
       this.ended = false;
+      this.savedFinished = false;
       this.introSkip = 0;
       this.hint = null;
       this.lastWriteAt = 0;
@@ -561,6 +565,12 @@ export class HistoryRecorder {
     this.ended = true;
   }
 
+  /** Someone moved the room to another position: a video that had ended isn't over anymore */
+  seeked(video: string | null) {
+    this.sync(video);
+    this.ended = false;
+  }
+
   /** Writes now (pause, seek, host change) */
   save(snap: PlaybackSnapshot) {
     this.sync(snap.video);
@@ -568,7 +578,12 @@ export class HistoryRecorder {
       // Live streams report negative positions: nothing to resume
       return;
     }
-    if (snap.position < HISTORY_MIN_POSITION + this.introSkip && !this.ended) {
+    if (
+      snap.position < HISTORY_MIN_POSITION + this.introSkip &&
+      !this.ended &&
+      // Sought back to the start after it was finished: it isn't anymore
+      !this.savedFinished
+    ) {
       return;
     }
     const desc = describeHistoryItem(snap.video, snap.meta, this.hint);
@@ -591,6 +606,7 @@ export class HistoryRecorder {
     try {
       upsertHistory(this.db, write, this.now());
       this.lastWriteAt = this.now();
+      this.savedFinished = write.finished;
     } catch (e) {
       console.warn("[history] failed to save:", e);
       return;

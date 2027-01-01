@@ -5,7 +5,6 @@ import {
   Button,
   Group,
   Menu,
-  Modal,
   NumberInput,
   SegmentedControl,
   Select,
@@ -57,6 +56,7 @@ import {
   useAdmin,
   useLoad,
 } from "./shared";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./Admin.module.css";
 
 /** The platform owner first, then who's online, then by last seen; disabled accounts last */

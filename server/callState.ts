@@ -224,6 +224,10 @@ export function createWindowLimiter(max: number, windowMs: number) {
   const windows = new Map<string, { start: number; count: number }>();
   return {
     allow(key: string, now = Date.now()): boolean {
+      return this.hit(key, now) <= max;
+    },
+    /** Counts one; returns how many that makes in the current window */
+    hit(key: string, now = Date.now()): number {
       let w = windows.get(key);
       if (!w || now - w.start >= windowMs) {
         w = { start: now, count: 0 };
@@ -236,8 +240,7 @@ export function createWindowLimiter(max: number, windowMs: number) {
           }
         }
       }
-      w.count++;
-      return w.count <= max;
+      return ++w.count;
     },
     forget(key: string) {
       windows.delete(key);

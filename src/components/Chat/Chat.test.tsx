@@ -37,6 +37,18 @@ describe("Chat", () => {
     expect(input.value).toBe("");
   });
 
+  it("keeps the text when it couldn't be sent yet", () => {
+    const cmd = renderChat();
+    cmd.sendChat.mockReturnValueOnce(false);
+    const input = screen.getByPlaceholderText("Message") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("hello");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(cmd.sendChat).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe("");
+  });
+
   it("describes subtitle offset changes instead of showing the raw command", () => {
     renderChat([
       {

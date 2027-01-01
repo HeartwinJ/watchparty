@@ -5,7 +5,7 @@
  * Shift+Enter adds to the queue, Esc goes back one level then closes, Backspace in an empty input goes back.
  */
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ActionIcon, Loader, Modal } from "@mantine/core";
+import { ActionIcon, Loader } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import {
   IconChevronLeft,
@@ -30,6 +30,7 @@ import {
 } from "./RootViews";
 import { EpisodeView, TitleView } from "./TitleViews";
 import type { Frame, PickerActions, SearchFilter } from "./types";
+import { Modal } from "../../Dialog/Dialog";
 import styles from "./SourcePicker.module.css";
 
 const ROOT: Frame = { kind: "root" };

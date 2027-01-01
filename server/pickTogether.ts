@@ -239,7 +239,8 @@ export class PickSession {
   readonly id: string;
   readonly startedBy: PlaybackActor;
   readonly types: PickContentType[];
-  readonly deadline: number;
+  /** Renewed when people keep swiping after it passed */
+  deadline: number;
   status: "active" | "shortlist" | "matched" = "active";
   /** Catalog fetches in flight */
   loading = 0;
@@ -601,13 +602,16 @@ export class PickSession {
     return true;
   }
 
-  /** After a match: back to swiping for another title */
-  keepSwiping(): boolean {
+  /** After a match: back to swiping for another title, with a fresh time limit when it ran out meanwhile */
+  keepSwiping(now: number): boolean {
     if (this.status !== "matched" || this.result?.via !== "match") {
       return false;
     }
     this.status = "active";
     this.result = null;
+    if (now >= this.deadline) {
+      this.deadline = now + PICK_LIMITS.timeLimitMs;
+    }
     return true;
   }
 

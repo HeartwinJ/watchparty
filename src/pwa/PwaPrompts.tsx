@@ -10,6 +10,7 @@ import {
   writeNudgeStore,
   type NudgeKind,
 } from "./installNudge";
+import { deviceStorage } from "../utils/storage";
 
 export const NUDGE_TOAST_ID = "wp-install-nudge";
 export const UPDATE_TOAST_ID = "wp-update";
@@ -32,9 +33,7 @@ export function isStandalone(win: Window = window): boolean {
 export const PwaPrompts = () => {
   const pwa = usePwa();
   const [delayed, setDelayed] = useState(false);
-  const [stored, setStored] = useState(() =>
-    readNudgeStore(window.localStorage),
-  );
+  const [stored, setStored] = useState(() => readNudgeStore(deviceStorage));
   const [updateDismissed, setUpdateDismissed] = useState(false);
 
   useEffect(() => {
@@ -65,10 +64,10 @@ export const PwaPrompts = () => {
       label: "Not now",
       onClick: () => {
         const next = {
-          ...readNudgeStore(window.localStorage),
+          ...readNudgeStore(deviceStorage),
           dismissedAt: Date.now(),
         };
-        writeNudgeStore(window.localStorage, next);
+        writeNudgeStore(deviceStorage, next);
         setStored(next);
       },
     };

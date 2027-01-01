@@ -6,7 +6,8 @@ import type {
   RequestHandler,
   Response,
 } from "express";
-import type { Server } from "socket.io";
+import type { IncomingMessage } from "node:http";
+import type { Server, Socket } from "socket.io";
 import type { RoomAccess } from "../roomAccess.ts";
 import {
   GUEST_COOKIE,
@@ -290,12 +291,17 @@ export function createRoomAuth(opts: {
  * before creating any room and its middleware runs first) admits accounts (unless kicked from that room) and guests
  * with a valid grant for that room (with the password off, the join screen gets one without a password). Sets
  * socket.data (RoomSocketData), which room.ts uses to decide who may control the room. Refused sockets get a
- * connect_error with message "unauthorized", kicked accounts "kicked".
+ * connect_error with message "unauthorized", kicked accounts "kicked", and pages of other websites "wrong_origin"
+ * (`fromOwnPage`, see socketOrigin.ts), whoever is signed in there.
  */
 export function admitRoomSockets(
   io: Server,
   roomAuth: Pick<ReturnType<typeof createRoomAuth>, "getUser" | "admitSocket">,
+  fromOwnPage: (req: IncomingMessage) => boolean = () => true,
 ) {
+  const checkOrigin = (socket: Socket, next: (err?: Error) => void) =>
+    next(fromOwnPage(socket.request) ? undefined : new Error("wrong_origin"));
+  io.use(checkOrigin);
   io.use((socket, next) => {
     const user = roomAuth.getUser(socket.request.headers.cookie);
     if (user) {
@@ -310,7 +316,8 @@ export function admitRoomSockets(
       next(new Error("unauthorized"));
     }
   });
-  io.on("new_namespace", (nsp) =>
+  io.on("new_namespace", (nsp) => {
+    nsp.use(checkOrigin);
     nsp.use((socket, next) => {
       const admission = roomAuth.admitSocket(
         socket.request.headers.cookie,
@@ -330,6 +337,6 @@ export function admitRoomSockets(
           : { userId: null, platformOwner: false, guestId: admission.guestId };
       Object.assign(socket.data, data);
       next();
-    }),
-  );
+    });
+  });
 }

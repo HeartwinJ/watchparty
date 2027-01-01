@@ -306,4 +306,22 @@ describe("useScheduleAlarm", () => {
     act(() => vi.advanceTimersByTime(HOUR));
     expect(toastMock).not.toHaveBeenCalled();
   });
+
+  it("a laptop that slept through the start says nothing hours later, but a few seconds late is fine", () => {
+    vi.useFakeTimers();
+    const wakesUpAfter = (ms: number) => {
+      toastMock.mockClear();
+      const at = Date.now() + 5 * 60_000;
+      const hook = renderHook(() =>
+        useScheduleAlarm(fakeRoom({ schedule: { at } }) as never, ROOM_ID),
+      );
+      // Asleep: the clock moves on without the timer, whose last 5 minutes only run after waking up
+      vi.setSystemTime(at + ms - 5 * 60_000);
+      act(() => vi.runOnlyPendingTimers());
+      hook.unmount();
+      return toastMock.mock.calls.length;
+    };
+    expect(wakesUpAfter(10_000)).toBe(1);
+    expect(wakesUpAfter(3 * HOUR)).toBe(0);
+  });
 });

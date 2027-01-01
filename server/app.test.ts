@@ -780,7 +780,8 @@ describe("auth wiring", () => {
     });
   });
 
-  it("treats a room whose stored data is corrupt as unknown", async () => {
+  // Deleting one: corruptRoom.test.ts
+  it("doesn't open a room whose stored data is corrupt", async () => {
     const app = await start();
     app.db
       .prepare(

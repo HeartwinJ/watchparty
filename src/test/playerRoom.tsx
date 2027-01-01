@@ -132,7 +132,7 @@ export function createFakePlayer(media: FakeMedia) {
       media.fullscreen = !media.fullscreen;
       document.dispatchEvent(new Event("fullscreenchange"));
     }),
-    onVideoEnded: vi.fn(),
+    onElementEnded: vi.fn(),
     setWaiting: vi.fn(),
     checkStall: vi.fn(),
     resync: vi.fn(),
@@ -162,6 +162,7 @@ export function createPlayerRoomMocks(
 ): PlayerRoomMocks {
   const m = { ...defaultMedia(), ...media };
   const socket = new FakeSocket();
+  socket.receive("connect");
   return {
     media: m,
     player: createFakePlayer(m),

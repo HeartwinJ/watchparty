@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Button, Loader, Modal } from "@mantine/core";
+import { Button, Loader } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import {
   IconBookmark,
@@ -28,6 +28,7 @@ import {
   shortEpisode,
 } from "./titleDetail";
 import type { WatchLater } from "../../utils/watchLaterList";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./TitleModal.module.css";
 
 type Load =

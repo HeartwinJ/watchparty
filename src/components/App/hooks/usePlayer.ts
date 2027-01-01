@@ -132,7 +132,12 @@ export function usePlayer(opts: {
       if (!store.get().roomMedia) {
         return;
       }
-      const canAutoplay = store.get().isAutoPlayable || (await testAutoplay());
+      // Someone who used the page may have sound. Not testing it then matters: Chromium can confuse the test clip with
+      // our video, which starts at the same moment, and pause the wrong one
+      const canAutoplay =
+        store.get().isAutoPlayable ||
+        navigator.userActivation?.hasBeenActive ||
+        (await testAutoplay());
       store.set({ roomPaused: false, isAutoPlayable: canAutoplay });
       if (store.get().playback?.mode === "probing") {
         // No source yet: onHost starts playing once the probe has picked one (roomPaused is now false)
@@ -150,6 +155,14 @@ export function usePlayer(opts: {
         console.warn(e, e.name);
         if (e.name === "NotSupportedError" && usingNative()) {
           store.set({ loading: false, nonPlayableMedia: true });
+        }
+        if (e.name === "NotAllowedError" && !current().isMuted()) {
+          // No sound yet after all (Safari wants a click on the player itself): muted, with the Unmute button
+          store.set({ isAutoPlayable: false });
+          localSetMute(true);
+          await current()
+            .playVideo()
+            .catch((err: unknown) => console.warn(err));
         }
       }
     };
@@ -401,6 +414,15 @@ export function usePlayer(opts: {
       }
     };
 
+    /** The <video> got to its end */
+    const onElementEnded = () => {
+      const { media } = htmlRef.current;
+      // Else a file whose share is still starting: the room plays something else
+      if (media && media === store.get().roomMedia) {
+        onVideoEnded(media);
+      }
+    };
+
     /**
      * Drift correction, run on every REC:tsMap (~1 s): small drift nudges the playback rate (0.95–1.05× the room
      * speed), large drift seeks (see logic/sync.ts nextDriftAction). Updates the sync indicator.
@@ -569,9 +591,14 @@ export function usePlayer(opts: {
       updateSyncStatus,
       resync,
       onTsMap,
-      roomSetPlaybackRate: (rate: number, opts?: { hold?: boolean }) => {
-        if (!isGhost()) {
-          cmd.setPlaybackRate(rate, opts);
+      roomSetPlaybackRate: (
+        rate: number,
+        opts?: { hold?: boolean; end?: boolean },
+      ) => {
+        if (!isGhost() && cmd.setPlaybackRate(rate, opts) === false) {
+          // Offline: only here, until REC:host after the reconnect
+          store.set({ roomPlaybackRate: rate });
+          current().setPlaybackRate(rate);
         }
       },
       roomSetLoop: (loop: boolean) => {
@@ -580,6 +607,7 @@ export function usePlayer(opts: {
         }
       },
       onVideoEnded,
+      onElementEnded,
       loadYouTube,
     };
   }, [store, cmd, clientId, share]);

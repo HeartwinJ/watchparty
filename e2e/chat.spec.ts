@@ -149,21 +149,26 @@ test("quick chat (c) closes by itself after 5 s empty, not while there's text", 
   const a = await join(room, "A");
   await enterFullscreen(a.page);
   const quick = a.page.getByRole("textbox", { name: "Message everyone" });
+  // The page's timers only move when told to
+  await a.page.clock.install();
+  await a.page.clock.pauseAt(Date.now() + 60_000);
 
   await a.page.keyboard.press("c");
   await expect(quick).toBeFocused();
-  const opened = Date.now();
-  await expect(quick).toHaveCount(0, { timeout: 8000 });
-  expect(Date.now() - opened).toBeGreaterThan(4000);
+  await a.page.clock.runFor(4500);
+  await expect(quick).toBeVisible();
+  await a.page.clock.runFor(1000);
+  await expect(quick).toHaveCount(0);
 
   await a.page.keyboard.press("c");
   await expect(quick).toBeFocused();
   await a.page.keyboard.type("hello");
-  await a.page.waitForTimeout(6000); // longer than the idle timeout: text keeps it open
+  await a.page.clock.runFor(30_000);
   await expect(quick).toBeVisible();
   for (let i = 0; i < 5; i++) await a.page.keyboard.press("Backspace");
-  const cleared = Date.now();
-  await expect(quick).toHaveCount(0, { timeout: 8000 });
-  expect(Date.now() - cleared).toBeGreaterThan(4000);
+  await a.page.clock.runFor(4500);
+  await expect(quick).toBeVisible();
+  await a.page.clock.runFor(1000);
+  await expect(quick).toHaveCount(0);
   expect(await isFullscreen(a.page)).toBe(true);
 });

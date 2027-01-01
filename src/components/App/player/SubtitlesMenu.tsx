@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   IconCheck,
   IconEye,
@@ -436,8 +436,10 @@ function OffsetInput({
   onChange: (offset: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  // Esc leaves the field like Enter does, but without applying what was typed
+  const reverting = useRef(false);
   const commit = () => {
-    if (draft !== null) {
+    if (draft !== null && !reverting.current) {
       const parsed = parseOffsetInput(draft);
       if (parsed !== undefined && parsed !== offset) {
         onChange(parsed);
@@ -454,6 +456,8 @@ function OffsetInput({
       aria-label="Subtitle offset in seconds"
       title="Type an offset in seconds (e.g. -45.5) or minutes:seconds (1:30)"
       value={draft ?? formatOffset(offset)}
+      // While typing, Esc is this field's (see PlayerMenu)
+      data-own-escape={draft !== null || undefined}
       onFocus={(e) => {
         setDraft(offset === 0 ? "0" : String(offset));
         const el = e.currentTarget;
@@ -464,13 +468,14 @@ function OffsetInput({
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
-          commit();
+          // Leaving the field applies it (once)
           e.currentTarget.blur();
         } else if (e.key === "Escape") {
           // Revert without closing the menu
           e.stopPropagation();
-          setDraft(null);
+          reverting.current = true;
           e.currentTarget.blur();
+          reverting.current = false;
         }
       }}
     />

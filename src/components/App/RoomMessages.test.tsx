@@ -75,8 +75,35 @@ describe("RoomMessages", () => {
 
   it("toasts the server's error and success messages", () => {
     setup({ errorMessage: "Nope", successMessage: "Done!" });
-    expect(toastMock).toHaveBeenCalledWith("Nope", { tone: "danger" });
-    expect(toastMock).toHaveBeenCalledWith("Done!", { tone: "success" });
+    expect(toastMock).toHaveBeenCalledWith("Nope", {
+      tone: "danger",
+      id: "wp-message-Nope",
+    });
+    expect(toastMock).toHaveBeenCalledWith("Done!", {
+      tone: "success",
+      id: "wp-message-Done!",
+    });
+  });
+
+  it("toasts the same message again when it's sent twice", () => {
+    const { room, rerender } = setup({
+      errorMessage: "Nope",
+      errorMessageCount: 1,
+    });
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    const again = { ...room, state: { ...room.state, errorMessageCount: 2 } };
+    rerender(<RoomMessages room={again} />);
+    expect(toastMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("guests aren't offered Go home, which would be the owner's login", () => {
+    const room = fakeRoom({ overlayMsg: "Disconnected from server." });
+    room.player.current.mockReturnValue({
+      getSubtitleMode: () => "hidden",
+    } as any);
+    renderUi(<RoomMessages room={room} />, { role: "guest" });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Go home" })).toBeNull();
   });
 
   it("opens the share and subtitle modals and closes them through the store", () => {

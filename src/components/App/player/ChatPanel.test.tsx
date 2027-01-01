@@ -11,45 +11,30 @@ import {
 } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRef } from "react";
+import { ChatPanel } from "./ChatPanel";
+import { renderWithPlayerRoom } from "../../../test/playerRoom";
+import { installVisualViewport } from "../../../test/browserFakes";
 
-type Listener = (...args: any[]) => void;
-class FakeSocket {
-  listeners = new Map<string, Listener[]>();
-  emitted: [string, ...unknown[]][] = [];
-  on(event: string, fn: Listener) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
-    return this;
-  }
-  emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
-    return this;
-  }
-  disconnect() {
-    return this;
-  }
-  receive(event: string, ...args: unknown[]) {
-    this.listeners.get(event)?.forEach((fn) => fn(...args));
-  }
-}
-const sockets: FakeSocket[] = [];
-vi.mock("socket.io-client", () => ({
-  default: vi.fn(() => {
-    const s = new FakeSocket();
-    sockets.push(s);
-    return s;
-  }),
-}));
+vi.mock(
+  "socket.io-client",
+  async () => (await import("../../../test/fakeSocket")).socketIoModule,
+);
+
 vi.mock("../../../utils/generateName", () => ({
   generateName: async () => "Sam",
 }));
+
 vi.mock("../../../utils/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/api")>()),
   apiFetch: vi.fn(async () => new Response("[]")),
 }));
+
 vi.mock("../../../utils/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/utils")>()),
   testAutoplay: async () => true,
 }));
+
 // emoji-mart's web component fetches its data from a CDN; a plain element stands in for it
 vi.mock("emoji-mart", () => ({
   Picker: class {
@@ -61,7 +46,10 @@ vi.mock("emoji-mart", () => ({
   },
 }));
 
+const { sockets } = await import("../../../test/fakeSocket");
+
 const { App } = await import("../App");
+
 const { AuthContext } = await import("../../AuthGate/AuthGate");
 
 beforeEach(() => {
@@ -82,8 +70,10 @@ beforeEach(() => {
     toJSON: () => ({}),
   } as DOMRect);
 });
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -126,8 +116,10 @@ async function renderRoom(env: "test" | "default" = "test") {
 
 const playerEl = () =>
   document.querySelector("[data-fullscreen]") as HTMLElement;
+
 const panelEl = () =>
   document.querySelector("section[data-no-shortcuts]") as HTMLElement | null;
+
 const pressShiftC = () =>
   act(async () => {
     fireEvent.keyDown(document.body, { key: "C", shiftKey: true });
@@ -241,5 +233,75 @@ describe("chat panel over the player", () => {
     });
     expect(panelEl()!.getAttribute("data-open")).toBe("false");
     expect(socket.emitted.some(([e]) => e === "CMD:pause")).toBe(false);
+  });
+});
+
+describe("ChatPanel", () => {
+  let innerHeight: number;
+  beforeEach(() => {
+    innerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: innerHeight,
+    });
+    delete (window as any).visualViewport;
+  });
+
+  function setup(open = true) {
+    const onClose = vi.fn();
+    const onHoverChange = vi.fn();
+    const r = renderWithPlayerRoom(
+      (room) => (
+        <ChatPanel
+          room={room}
+          open={open}
+          width={320}
+          container={null}
+          chatRef={createRef()}
+          onClose={onClose}
+          onHoverChange={onHoverChange}
+        />
+      ),
+      { state: { roomMedia: "https://example.com/a.mp4" } },
+    );
+    const panel = document.querySelector(
+      'section[aria-label="Chat"]',
+    ) as HTMLElement;
+    return { ...r, onClose, onHoverChange, panel };
+  }
+
+  it("lifts above the on-screen keyboard while open", () => {
+    const vv = installVisualViewport(800, 0);
+    const { panel } = setup();
+    expect(panel.getAttribute("data-kb")).toBeNull();
+    act(() => vv.update({ height: 450 }));
+    expect(panel.getAttribute("data-kb")).toBe("true");
+    expect(panel.style.getPropertyValue("--wp-kb-inset")).toBe("350px");
+    act(() => vv.update({ height: 790 }));
+    expect(panel.getAttribute("data-kb")).toBeNull();
+  });
+
+  it("ignores the keyboard while closed", () => {
+    installVisualViewport(400, 0);
+    const { panel } = setup(false);
+    expect(panel.getAttribute("data-kb")).toBeNull();
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("reports mouse hover, closes from its button", () => {
+    const { panel, onHoverChange, onClose } = setup();
+    expect(panel.style.getPropertyValue("--wp-chat-panel-w")).toBe("320px");
+    fireEvent.pointerEnter(panel, { pointerType: "touch" });
+    fireEvent.pointerEnter(panel, { pointerType: "mouse" });
+    fireEvent.pointerLeave(panel, { pointerType: "mouse" });
+    expect(onHoverChange.mock.calls).toEqual([[true], [false]]);
+    fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
+    expect(onClose).toHaveBeenCalled();
   });
 });

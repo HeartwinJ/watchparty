@@ -5,7 +5,7 @@
  * them) and a key-hint footer.
  */
 import React, { useEffect, useRef } from "react";
-import { ActionIcon, Loader, Modal } from "@mantine/core";
+import { ActionIcon, Loader } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import {
   IconAlertTriangle,
@@ -16,6 +16,7 @@ import {
 } from "@tabler/icons-react";
 import { cx } from "../picker/RootViews";
 import picker from "../picker/SourcePicker.module.css";
+import { Modal } from "../../Dialog/Dialog";
 import styles from "./SubtitleSearch.module.css";
 
 export { cx, picker, styles };

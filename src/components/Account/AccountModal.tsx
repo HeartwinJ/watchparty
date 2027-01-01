@@ -4,7 +4,6 @@ import {
   Button,
   Group,
   Loader,
-  Modal,
   PasswordInput,
   Text,
 } from "@mantine/core";
@@ -24,6 +23,7 @@ import {
 import { PASSWORD_MIN } from "../../utils/auth";
 import { UserAvatar } from "../Avatar/Avatar";
 import { toast } from "../App/ui/toast";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./Account.module.css";
 
 /**

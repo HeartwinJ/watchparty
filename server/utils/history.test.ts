@@ -199,6 +199,17 @@ describe("history table", () => {
     expect(listHistory(db)[0].finished).toBe(false);
   });
 
+  it("keeps the poster when a later save has none", () => {
+    const db = newDb();
+    const poster = "https://images.example.com/poster.jpg";
+    upsertHistory(db, write({ poster }), 1);
+    upsertHistory(db, write({ position: 200, poster: null }), 2);
+    expect(listHistory(db)).toMatchObject([{ position: 200, poster }]);
+    const other = "https://images.example.com/other.jpg";
+    upsertHistory(db, write({ poster: other }), 3);
+    expect(listHistory(db)).toMatchObject([{ poster: other }]);
+  });
+
   it("caps each room on its own, so a busy room can't push out the others", () => {
     const db = newDb();
     upsertHistory(db, write({ roomId: "/quiet" }), 0);

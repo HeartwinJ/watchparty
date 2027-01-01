@@ -245,6 +245,18 @@ describe("CallPanel in the call", () => {
     expect(screen.getAllByText("Muted").length).toBeGreaterThan(0);
   });
 
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("with push to talk (held: %s) we're listed as muted or not", (held, n) => {
+    const { room } = fakeRoom(
+      joinedCall({ pushToTalk: true, pttHeld: held, members: [member(ME)] }),
+    );
+    renderPanel(room);
+    const list = screen.getByRole("list", { name: "In the call" });
+    expect(within(list).queryAllByLabelText("Muted")).toHaveLength(n);
+  });
+
   it("mute, switches and leave", () => {
     const { room, api } = fakeRoom(joinedCall());
     renderPanel(room);

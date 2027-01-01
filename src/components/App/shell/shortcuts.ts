@@ -16,9 +16,13 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** Whether a modal dialog is open (room shortcuts are ignored then; the picker has its own keys). */
+/**
+ * Whether a modal dialog is open (room shortcuts are ignored then; the picker has its own keys). One that's fading out
+ * isn't: Esc and `/` right after it opens the picker again.
+ */
 export function isModalOpen(doc: Document = document): boolean {
-  return Boolean(doc.querySelector('[role="dialog"][aria-modal="true"]'));
+  const dialogs = doc.querySelectorAll('[role="dialog"][aria-modal="true"]');
+  return Array.from(dialogs).some((d) => !d.closest("[data-closing]"));
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   type BoostSettings,
   type BoostStatus,
 } from "./audioBoost";
+import { deviceStorage } from "../../utils/storage";
 
 const readCallPrefs = () => ({
   pushToTalk: readPref(CALL_PREFS.pushToTalk) === "1",
@@ -125,6 +126,9 @@ export interface RoomState {
   overlayMsg: string;
   errorMessage: string;
   successMessage: string;
+  /** How many of each there were: the same message again is a new one */
+  errorMessageCount: number;
+  successMessageCount: number;
   warningMessage: string;
   // Layout (sidebar collapse, picker and settings live in ui/RoomUi.tsx)
   fullScreen: boolean;
@@ -245,7 +249,7 @@ export function createInitialRoomState(): RoomState {
     chatInitCount: 0,
     currentTab:
       new URLSearchParams(window.location.search).get("tab") ?? "chat",
-    myName: window.localStorage.getItem("watchparty-username") ?? "",
+    myName: deviceStorage.getItem("watchparty-username") ?? "",
     loading: true,
     isAutoPlayable: true,
     nonPlayableMedia: false,
@@ -276,6 +280,8 @@ export function createInitialRoomState(): RoomState {
     overlayMsg: "",
     errorMessage: "",
     successMessage: "",
+    errorMessageCount: 0,
+    successMessageCount: 0,
     warningMessage: "",
     fullScreen: false,
     isScreenShareModalOpen: false,

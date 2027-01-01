@@ -61,6 +61,8 @@ export const theme = createTheme({
     xl: "var(--wp-sh-3)",
   },
   headings: { fontWeight: "700" },
+  // The × of dialogs: without a name a screen reader only says "button"
+  components: { CloseButton: { defaultProps: { "aria-label": "Close" } } },
 });
 
 export const cssVariablesResolver: CSSVariablesResolver = () => ({

@@ -156,4 +156,22 @@ describe("QueuePanel", () => {
     fireEvent.dragEnd(two);
     expect(two.dataset.dragging).toBeUndefined();
   });
+
+  it("dropping something that left the queue during the drag moves nothing else", () => {
+    const first = item("https://a.example.com/1.mp4", { name: "One" });
+    const rest = [
+      item("https://a.example.com/2.mp4", { name: "Two" }),
+      item("https://a.example.com/3.mp4", { name: "Three" }),
+    ];
+    const room = fakeRoom({ playlist: [first, ...rest] });
+    const { rerender } = renderUi(<QueuePanel room={room} />);
+    const dataTransfer = { setData: () => {}, effectAllowed: "" };
+    fireEvent.dragStart(screen.getAllByRole("listitem")[0], { dataTransfer });
+    // It started playing: "Two" is first now
+    room.store.set({ playlist: rest });
+    rerender(<QueuePanel room={{ ...room }} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.drop(screen.getAllByRole("listitem")[1], { dataTransfer });
+    expect(room.playlist.move).not.toHaveBeenCalled();
+  });
 });

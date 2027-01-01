@@ -158,6 +158,16 @@ describe("Continue watching", () => {
     expect(cards[1].textContent).toContain("A");
   });
 
+  it("a double click resumes once", async () => {
+    historyItems = [item({ id: 7 })];
+    renderHome();
+    const card = await screen.findByRole("button", { name: /^Resume / });
+    fireEvent.click(card);
+    fireEvent.click(card);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(calls.filter((c) => c.url.endsWith("/resume"))).toHaveLength(1);
+  });
+
   it("resumes in a new room", async () => {
     historyItems = [item({ id: 7 })];
     renderHome();

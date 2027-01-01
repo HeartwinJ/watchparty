@@ -1,7 +1,12 @@
 // Screen and file share: starting/stopping a share (it becomes the room's video) and relaying its P2P signaling.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
+import { FLOOD_LIMITS } from "../floodLimits.ts";
+import { playlistNext } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
+
+/** How long a share waits for a sharer who dropped out before it ends for everyone */
+export const SHARE_GRACE_MS = 10_000;
 
 export function registerScreenShareHandlers(
   room: Room,
@@ -14,6 +19,11 @@ export function registerScreenShareHandlers(
   on("signalSS", (data: unknown) => sendSignal(room, socket, data));
 }
 
+/** Always answers: the page is capturing already, and stops when it hears this */
+function refuseShare(socket: Socket, message: string) {
+  socket.emit("REC:shareRefused", { message });
+}
+
 function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
   const data = raw as { file?: boolean } | null;
   if (!data) {
@@ -22,10 +32,11 @@ function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
   const sharer = room.getRosterForApp().find((user) => user.isScreenShare);
   if (sharer) {
     // Someone's already sharing
-    socket.emit(
-      "errorMessage",
-      "There is already an active share in this room",
-    );
+    refuseShare(socket, "There is already an active share in this room");
+    return;
+  }
+  if (!room.floodLimits.allow("video", socket)) {
+    refuseShare(socket, FLOOD_LIMITS.video.message);
     return;
   }
   if (data.file) {
@@ -38,12 +49,37 @@ function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
 
 function leaveScreenSharing(room: Room, socket: Socket) {
   const sharer = room.getRosterForApp().find((user) => user.isScreenShare);
-  if (!sharer || sharer?.id !== socket.clientId) {
+  if (!sharer) {
+    // It already ended (a viewer pressed Stop video, the grace period ran out)
+    return;
+  }
+  if (sharer.id !== socket.clientId) {
     socket.emit("errorMessage", "Not the active sharer");
     return;
   }
-  room.cmdHost(socket, "");
-  room.io.of(room.roomId).emit("roster", room.getRosterForApp());
+  endShare(room);
+}
+
+/** The share is over for everyone: the queue goes on, or nothing plays */
+function endShare(room: Room) {
+  room.cmdHost(null, "");
+  playlistNext(room, null);
+}
+
+/**
+ * Called about once a second: ends a share (like Stop sharing) whose sharer has been out of the room for
+ * SHARE_GRACE_MS, so viewers aren't left on its frozen last frame. A short network drop doesn't end it.
+ */
+export function expireShare(room: Room, now: number) {
+  const sharerId = room.getSharerId();
+  if (!sharerId || room.roster.some((user) => user.id === sharerId)) {
+    room.sharerGoneSince = null;
+    return;
+  }
+  room.sharerGoneSince ??= now;
+  if (now - room.sharerGoneSince >= SHARE_GRACE_MS) {
+    endShare(room);
+  }
 }
 
 function sendSignal(room: Room, socket: Socket, raw: unknown) {

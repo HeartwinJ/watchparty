@@ -177,6 +177,21 @@ describe("createNextEpisodeResolver", () => {
     });
   });
 
+  it("keeps the release when more than 60 streams rank above it", async () => {
+    const { resolve } = resolverWith({
+      streams: [
+        ...Array.from({ length: 65 }, (_, i) => rawStream(i, `other-${i}`)),
+        // Needs converting, so every other one comes first
+        rawStream(99, "aio|1080p|grp", "🎞️ HEVC\n🎧 AAC"),
+      ],
+    });
+    expect(await resolve(current)).toMatchObject({
+      kind: "found",
+      url: expect.stringContaining("/opaque99/"),
+      meta: { bingeGroup: "aio|1080p|grp" },
+    });
+  });
+
   it("is none for the finale / unknown ids, without a stream lookup", async () => {
     for (const next of [null, new NotFoundError()]) {
       const { resolve, rawStreams } = resolverWith({ next });

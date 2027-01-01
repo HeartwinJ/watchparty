@@ -160,6 +160,11 @@ export class RoomAccess {
     return this.revoked.includes(USER_PREFIX + userId);
   }
 
+  /** Lifts an account's kick (they became the room's host) */
+  restoreUser(userId: string) {
+    this.revoked = this.revoked.filter((id) => id !== USER_PREFIX + userId);
+  }
+
   revoke(guestId: string) {
     if (!this.revoked.includes(guestId)) {
       this.revoked.push(guestId);

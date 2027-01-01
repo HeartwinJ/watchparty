@@ -20,6 +20,32 @@ export interface ManagedRoom {
   ): boolean;
 }
 
+/**
+ * Deletes a room straight from the database, for one that isn't loaded (the inactivity sweep) or can't be: its saved
+ * data is corrupt. False when there's no such room; throws when the database does.
+ */
+export function deleteStoredRoom(
+  db: DatabaseSync,
+  roomId: string,
+  audit: { actorId?: string | null; detail?: string } = {},
+  now = Date.now(),
+): boolean {
+  if (!deleteRoomData(db, roomId)) {
+    return false;
+  }
+  recordAudit(
+    db,
+    {
+      kind: "room.deleted",
+      actorId: audit.actorId ?? null,
+      roomId,
+      detail: audit.detail ?? null,
+    },
+    now,
+  );
+  return true;
+}
+
 export const ROOM_IDLE_UNLOAD_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A room loaded this recently may be about to get its first socket (join screen → connect), so the sweep skips it */
@@ -94,12 +120,7 @@ export function sweepInactiveRooms(opts: {
         rooms.delete(roomId);
         deleted++;
       }
-    } else if (deleteRoomData(db, roomId)) {
-      recordAudit(
-        db,
-        { kind: "room.deleted", roomId, detail: "inactive" },
-        now,
-      );
+    } else if (deleteStoredRoom(db, roomId, { detail: "inactive" }, now)) {
       deleted++;
     }
   }
