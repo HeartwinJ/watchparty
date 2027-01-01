@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActionIcon, Button, Modal, TextInput } from "@mantine/core";
 import { IconArrowsShuffle } from "@tabler/icons-react";
 import { useAuth } from "../../AuthGate/AuthGate";
@@ -39,6 +39,8 @@ export const GuestNamePrompt = ({ room }: { room: Room }) => {
   const [draft, setDraft] = useState(room.state.myName);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** Goes up with every edit, so a random name that arrives late doesn't replace what was typed meanwhile */
+  const edits = useRef(0);
   const myName = room.state.myName;
 
   // The random name arrives once the socket connects: show it unless they already typed
@@ -66,9 +68,13 @@ export const GuestNamePrompt = ({ room }: { room: Room }) => {
   };
   const randomize = async () => {
     setBusy(true);
+    const before = edits.current;
     try {
-      setDraft(await generateName());
-      setTouched(true);
+      const generated = await generateName();
+      if (edits.current === before) {
+        setDraft(generated);
+        setTouched(true);
+      }
     } catch {
       // Keep the current draft
     } finally {
@@ -101,6 +107,7 @@ export const GuestNamePrompt = ({ room }: { room: Room }) => {
           onChange={(e) => {
             setDraft(e.currentTarget.value);
             setTouched(true);
+            edits.current++;
           }}
           onFocus={(e) => e.currentTarget.select()}
           error={touched && !name ? "Enter a name" : undefined}

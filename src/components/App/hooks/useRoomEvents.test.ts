@@ -8,8 +8,9 @@ vi.mock(
   "socket.io-client",
   async () => (await import("../../../test/fakeSocket")).socketIoModule,
 );
+const generateName = vi.fn(async () => "Random Name");
 vi.mock("../../../utils/generateName", () => ({
-  generateName: async () => "Random Name",
+  generateName: () => generateName(),
 }));
 const apiFetch = vi.fn(async (_url: string) => new Response(""));
 vi.mock("../../../utils/api", async (importOriginal) => ({
@@ -160,6 +161,22 @@ describe("useRoom connection messages", () => {
     const { socket } = await setup();
     await act(async () => socket.receive("connect"));
     expect(socket.emits("CMD:name")).toEqual([["Kim"]]);
+  });
+
+  it("a guest's typed name survives the random one that arrives late", async () => {
+    let arrive!: (name: string) => void;
+    generateName.mockImplementationOnce(
+      () => new Promise((resolve) => (arrive = resolve)),
+    );
+    const { socket, state, result } = await setup("guest");
+    await act(async () => socket.receive("connect"));
+    act(() => result.current.updateName("Popcorn Pat"));
+    await act(async () => arrive("Icky Kite"));
+    expect(state().myName).toBe("Popcorn Pat");
+    expect(window.localStorage.getItem("watchparty-username")).toBe(
+      "Popcorn Pat",
+    );
+    expect(socket.emits("CMD:name")).toEqual([["Popcorn Pat"]]);
   });
 
   it("error and success messages disappear after 3 s", async () => {
@@ -342,7 +359,6 @@ describe("useRoom with the connection gone", () => {
     await act(async () => share(true));
     expect(state().roomPaused).toBe(true);
   });
-
   it("shows only the reconnecting notice while the server is away, and the card when it refuses us", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { socket, state } = await setupPlaying();

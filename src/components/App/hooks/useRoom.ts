@@ -352,11 +352,17 @@ export function useRoom(roomId: string) {
         }
         // Use the name in our state; signed-in people start with their username, others with a random name
         const { authRequired, user } = authRef.current;
-        updateName(
-          store.get().myName ||
-            (authRequired && user ? user.username : "") ||
-            (await generateName()),
-        );
+        const known =
+          store.get().myName || (authRequired && user ? user.username : "");
+        if (known) {
+          updateName(known);
+          return;
+        }
+        const generated = await generateName();
+        // They may have typed a name meanwhile: that one stays
+        if (!store.get().myName) {
+          updateName(generated);
+        }
       },
       connectError: (err, retrying) => {
         if (retrying && store.get().connection === "connected") {

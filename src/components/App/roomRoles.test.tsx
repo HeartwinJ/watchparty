@@ -414,6 +414,21 @@ describe("room page roles", () => {
     await waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 
+  it("a random name that arrives after the guest typed their own doesn't replace it", async () => {
+    await renderRoom("guest", { askName: true });
+    const input = (await screen.findByLabelText(
+      "Your name",
+    )) as HTMLInputElement;
+    let arrive!: (name: string) => void;
+    generateName.mockImplementationOnce(
+      () => new Promise((resolve) => (arrive = resolve)),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Random name" }));
+    fireEvent.change(input, { target: { value: "Popcorn Pat" } });
+    await act(async () => arrive("Icky Kite"));
+    expect(input.value).toBe("Popcorn Pat");
+  });
+
   it("doesn't ask signed-in people for a name", async () => {
     await renderRoom("member", { askName: true });
     expect(
