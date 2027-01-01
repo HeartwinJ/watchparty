@@ -490,6 +490,17 @@ describe("what this device remembers", () => {
     return r;
   };
 
+  it("with the sidebar collapsed C opens the quick chat, but not for a ghost", async () => {
+    window.localStorage.setItem("wp-sidebar-collapsed", "1");
+    const member = await watching();
+    await act(async () => fireEvent.keyDown(document.body, { key: "c" }));
+    expect(screen.getByRole("textbox", { name: /message/i })).toBeTruthy();
+    member.unmount();
+    await watching({ role: "ghost" });
+    await act(async () => fireEvent.keyDown(document.body, { key: "c" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   it("the collapsed sidebar stays collapsed", async () => {
     const r = await watching();
     fireEvent.click(button("Hide sidebar"));
