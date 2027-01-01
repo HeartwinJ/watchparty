@@ -68,8 +68,8 @@ function startHosting(room: Room, socket: Socket, data: string) {
 async function hostYouTubeList(room: Room, socket: Socket, data: string) {
   const { hostChanges } = room;
   const expanded = await expandYouTubeLink(data);
-  if (room.destroyed || room.hostChanges !== hostChanges) {
-    // Gone, or someone chose another video during the lookup: that one stays
+  if (room.destroyed || !socket.connected || room.hostChanges !== hostChanges) {
+    // Room deleted, or they left (or were kicked), or someone chose another video during the lookup: that one stays
     return;
   }
   if (!expanded) {

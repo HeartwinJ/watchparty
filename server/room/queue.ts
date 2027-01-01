@@ -260,7 +260,8 @@ async function playlistAddCommand(room: Room, socket: Socket, raw: unknown) {
       return;
     }
     await turn.ready;
-    if (room.destroyed) {
+    if (room.destroyed || !socket.connected) {
+      // Deleted, or they left (or were kicked) during the lookup
       return;
     }
     if ("error" in expanded) {
