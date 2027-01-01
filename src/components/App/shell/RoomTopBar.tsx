@@ -25,7 +25,7 @@ import {
   IconTrash,
   IconUser,
 } from "@tabler/icons-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DeleteRoomModal } from "../../DeleteRoomModal/DeleteRoomModal";
 import { AccountModal } from "../../Account/AccountModal";
 import { navigate } from "../../../router";
@@ -88,6 +88,7 @@ export const RoomTopBar = ({
   }));
   const unread = ui.sidebarCollapsed && state.unreadCount > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
 
   return (
@@ -194,6 +195,7 @@ export const RoomTopBar = ({
         <Menu position="bottom-end" width={240} zIndex={400} withinPortal>
           <Menu.Target>
             <ActionIcon
+              ref={moreRef}
               variant="subtle"
               color="gray"
               size={36}
@@ -202,7 +204,10 @@ export const RoomTopBar = ({
               <IconDots size={20} />
             </ActionIcon>
           </Menu.Target>
-          <Menu.Dropdown>
+          <Menu.Dropdown
+            // So a dialog opened from here gives the focus back to the button, not to an item that's gone
+            onClickCapture={() => moreRef.current?.focus()}
+          >
             {!ghost && (
               <Menu.Item
                 leftSection={<IconSearch size={16} />}
