@@ -230,7 +230,9 @@ export function createHealth(opts: {
         (e.message === "timeout" ||
           e.name === "TimeoutError" ||
           e.name === "AbortError" ||
-          (e as { code?: unknown }).code === "upstream_timeout");
+          (e as { code?: unknown }).code === "upstream_timeout" ||
+          // The addon clients' errors (addons/http.ts)
+          (e as { kind?: unknown }).kind === "timeout");
       return {
         ok: false,
         ms: Math.round(performance.now() - start),
