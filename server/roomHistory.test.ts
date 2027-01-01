@@ -317,6 +317,27 @@ describe("the History tab", () => {
     expect(guest.got("REC:history")).toHaveLength(11);
   });
 
+  it("is empty, and the room goes on, when the database fails", async () => {
+    await watch(FILM, 100);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const prepare = vi.spyOn(app.db, "prepare").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    try {
+      expect(await openTab(guest)).toEqual([]);
+      await send(guest, "CMD:pause");
+      expect(mei.got("REC:pause")).toHaveLength(1);
+      expect(warn.mock.calls.length).toBeGreaterThan(0);
+    } finally {
+      prepare.mockRestore();
+      warn.mockRestore();
+    }
+    await app.advance(10_000);
+    await send(guest, "CMD:play");
+    await send(guest, "CMD:pause");
+    expect(await openTab(guest)).toMatchObject([{ title: "movie.mp4" }]);
+  });
+
   it("says nothing after the room is deleted with a change on the way", async () => {
     await openTab(guest);
     await watch(FILM, 100);

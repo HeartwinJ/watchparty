@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 import { addWatchlistTitle } from "./utils/watchlistStore.ts";
+import { setYoutubeClient } from "./utils/youtube.ts";
 import {
   episodeMeta,
   film,
@@ -219,6 +220,39 @@ describe("changing it", () => {
       ],
     ]);
     expect(JSON.stringify(host.log)).not.toContain("files.example.com");
+  });
+
+  it("a YouTube link gets the video's title when it can be looked up, and is saved without one when not", async () => {
+    const link = (c: string) =>
+      `https://www.youtube.com/watch?v=${c.repeat(11)}`;
+    setYoutubeClient({
+      apiKey: "YTSECRET",
+      fetchFn: (async (url: URL) => {
+        if (url.searchParams.get("id") !== "a".repeat(11)) {
+          throw new Error(`no answer from ${url}`);
+        }
+        const thumbnails = { default: { url: "https://i.example/a.jpg" } };
+        return Response.json({
+          items: [
+            { id: "a".repeat(11), snippet: { title: "Trailer", thumbnails } },
+          ],
+        });
+      }) as unknown as typeof fetch,
+    });
+    try {
+      await addLink(host, link("a"));
+      await app.until(() => expect(titles(host)).toEqual(["Trailer"]));
+      expect(list(host)[0].poster).toBe("https://i.example/a.jpg");
+      await addLink(host, link("b"));
+      await app.until(() =>
+        expect(titles(host)).toEqual(["Trailer", "YouTube video"]),
+      );
+      expect(warn.mock.calls).toEqual([
+        ["[watchlist] YouTube lookup failed:", "Error"],
+      ]);
+    } finally {
+      setYoutubeClient({ apiKey: "" });
+    }
   });
 
   it("holds 100: only who adds one more is told", async () => {
