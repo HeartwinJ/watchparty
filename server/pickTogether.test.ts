@@ -320,6 +320,25 @@ describe("PickSession", () => {
     expect(s.participantIds()).toEqual(["a", "b"]);
   });
 
+  it("other genres replace the cards someone is holding", () => {
+    const s = session(["movie"]);
+    const of = (genre: string) =>
+      Array.from({ length: 30 }, (_, i) =>
+        item(`${genre}-${i}`, { genres: [genre] }),
+      );
+    s.addItems([...of("Comedy"), ...of("Horror")]);
+    const held = () => [
+      ...new Set(s.dealtCards("a").map((c) => c.id.split("-")[0])),
+    ];
+    s.join("a");
+    s.setGenres("a", ["Comedy"], ["movie"]);
+    s.deal("a");
+    expect(held()).toEqual(["Comedy"]);
+    s.setGenres("a", ["Horror"], ["movie"]);
+    expect(s.deal("a")).not.toEqual([]);
+    expect(held()).toEqual(["Horror"]);
+  });
+
   it("skips titles a person finished or marked seen (taste)", () => {
     const s = session();
     s.addItems([item("tt1"), item("tt2"), item("x", {}, 0.5, null)]);
@@ -509,6 +528,26 @@ describe("PickSession", () => {
     // A shortlist pick can't "keep swiping"
     expect(s.keepSwiping(0)).toBe(false);
     expect(s.choose("one", { id: "b" })).toBe(false);
+  });
+
+  it("no match: fewer no's come before more yes's", () => {
+    const s = withPeople(session(), "a", "b", "c", "d");
+    s.addItems([item("liked", {}, 0.9), item("fine", {}, 0.1)]);
+    const votes: Record<string, [PickVote, PickVote]> = {
+      a: ["yes", "yes"],
+      b: ["yes", "seen"],
+      c: ["no", "seen"],
+      d: ["no", "no"],
+    };
+    for (const who of Object.keys(votes)) {
+      swipeAll(s, who, (id) => votes[who][id === "liked" ? 0 : 1]);
+    }
+    s.toShortlist();
+    const snap = s.snapshot() as Extract<PickState, { status: "shortlist" }>;
+    expect(snap.shortlist.map((x) => [x.card.id, x.yes, x.no])).toEqual([
+      ["fine", 1, 1],
+      ["liked", 2, 2],
+    ]);
   });
 
   it("Watch later: never a match, neither yes nor no on the shortlist, catalog titles only", () => {
