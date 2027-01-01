@@ -1,49 +1,22 @@
 import { expect, type Page } from "@playwright/test";
 import { E2E_ADMIN } from "./env.ts";
-import { login, test, uniqueName, waitForRoom } from "./helpers.ts";
+import {
+  login,
+  nameGuest,
+  openPeople,
+  openPasswordSettings,
+  readRoomPassword,
+  test,
+  uniqueName,
+  waitForRoom,
+} from "./helpers.ts";
 
 // Runs against the server started with accounts on (ADMIN_PASSWORD set, the "auth" project).
-
-/** The anonymous guest's one-time name prompt */
-async function pickGuestName(page: Page, name: string) {
-  const dialog = page.getByRole("dialog", { name: "What should we call you?" });
-  await expect(dialog).toBeVisible();
-  // Prefilled with a random name
-  await expect(dialog.getByLabel("Your name")).not.toHaveValue("");
-  await dialog.getByLabel("Your name").fill(name);
-  await dialog.getByRole("button", { name: "Join the room" }).click();
-  await expect(dialog).toHaveCount(0);
-}
 
 async function createRoom(page: Page) {
   const res = await page.request.post("/createRoom", { data: {} });
   expect(res.ok()).toBe(true);
   return ((await res.json()) as { name: string }).name;
-}
-
-async function openPeople(page: Page) {
-  await page.getByRole("tab", { name: /People/ }).click();
-}
-
-async function openPasswordSettings(page: Page) {
-  await page.getByRole("button", { name: "More options" }).click();
-  await page.getByRole("menuitem", { name: "Room settings" }).click();
-  const dialog = page.getByRole("dialog", { name: "Room settings" });
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-async function readRoomPassword(page: Page) {
-  const dialog = await openPasswordSettings(page);
-  if (await dialog.getByRole("button", { name: "Show password" }).isVisible()) {
-    await dialog.getByRole("button", { name: "Show password" }).click();
-  }
-  const value = dialog.getByLabel("Room password", { exact: true });
-  await expect(value).not.toContainText("•");
-  const password = (await value.textContent())!.trim();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  return password;
 }
 
 test("owner login, guest joins with the room password, is kicked out by a new password and can't reach Home", async ({
@@ -76,7 +49,7 @@ test("owner login, guest joins with the room password, is kicked out by a new pa
   ).toBeVisible();
 
   // ...and asks them for a name once, which everyone sees
-  await pickGuestName(guest.page, "Popcorn Pat");
+  await nameGuest(guest.page, "Popcorn Pat");
   await openPeople(owner.page);
   await expect(owner.page.getByText("Popcorn Pat")).toBeVisible();
   await guest.page.reload();

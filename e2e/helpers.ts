@@ -402,9 +402,38 @@ export async function moreMenu(page: Page, item: string | RegExp) {
 export const chatLog = (page: Page) =>
   page.getByRole("log", { name: "Chat messages" }).first();
 
-/** Makes everyone but the caller's own name known: answers the guest's one-time name prompt */
+export async function openPeople(page: Page) {
+  await page.getByRole("tab", { name: /People/ }).click();
+}
+
+/** Opens Room settings (with the password, for whoever has the room controls) */
+export async function openPasswordSettings(page: Page) {
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Room settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Room settings" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** The room password, as the host reads it in Room settings */
+export async function readRoomPassword(page: Page) {
+  const dialog = await openPasswordSettings(page);
+  if (await dialog.getByRole("button", { name: "Show password" }).isVisible()) {
+    await dialog.getByRole("button", { name: "Show password" }).click();
+  }
+  const value = dialog.getByLabel("Room password", { exact: true });
+  await expect(value).not.toContainText("•");
+  const password = (await value.textContent())!.trim();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  return password;
+}
+
+/** Answers the anonymous guest's one-time name prompt */
 export async function nameGuest(page: Page, name: string) {
   const dialog = page.getByRole("dialog", { name: "What should we call you?" });
+  // Prefilled with a random name
+  await expect(dialog.getByLabel("Your name")).not.toHaveValue("");
   await dialog.getByLabel("Your name").fill(name);
   await dialog.getByRole("button", { name: "Join the room" }).click();
   await expect(dialog).toHaveCount(0);
