@@ -277,6 +277,7 @@ describe("messages", () => {
       { id: "u1", timestamp: "6", cmd: "playbackRate", msg: "0" },
       { id: "u1", timestamp: "7", cmd: "playbackRate", msg: "1.5" },
       { id: "u1", timestamp: "8", cmd: "someFutureCommand" },
+      { id: "u1", timestamp: "9", cmd: "host", msg: "" },
     ]);
     const text = screen.getByRole("log").textContent!;
     expect(text).toContain(
@@ -291,6 +292,7 @@ describe("messages", () => {
     expect(text).toContain("set the playback rate to auto");
     expect(text).toContain("set the playback rate to 1.5x");
     expect(text).toContain("someFutureCommand");
+    expect(text).toContain("stopped the video");
     // No reply button on command lines
     expect(screen.queryByLabelText("Reply to Alex")).toBeNull();
   });

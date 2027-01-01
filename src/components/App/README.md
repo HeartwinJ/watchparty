@@ -58,7 +58,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   sent with `CMD:name` and stored like any rename; `localStorage["watchparty-name-confirmed"]` stops it showing
   again. Signed-in people start with their username.
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
-  `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
+  `CMD:host`. Everyone's player clears, the chat says "stopped the video" and
   the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop
   sharing"), unless the sharer isn't in the room (`canStopMedia`).
 - **Download video** (host and platform owner): ⋯ menu → "Download video", shown when `canDownloadVideo(state)`

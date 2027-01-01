@@ -120,7 +120,8 @@ export function playlistNext(room: Room, data: string | null) {
   // viewer's report, or one lagging from before a host change): ignore it. A video that ends within its first
   // second still advances; only a report for the same URL right after it was hosted again (or an undone intro
   // skip) can't be told apart from a stale one, and is ignored for a second.
-  if (data && room.video && !isSameVideo(data, room.video)) {
+  // Nothing playing (someone pressed Stop video): what ended is that video, and the queue waits for someone.
+  if (data && !(room.video && isSameVideo(data, room.video))) {
     return;
   }
   if (

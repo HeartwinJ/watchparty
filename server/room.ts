@@ -56,11 +56,7 @@ import {
 import type { HostOnly, On, SocketHandlers } from "./room/types.ts";
 import { registerChatHandlers } from "./room/chat.ts";
 import { endRateHold, registerPlaybackHandlers } from "./room/playback.ts";
-import {
-  playlistAdd,
-  playlistNext,
-  registerQueueHandlers,
-} from "./room/queue.ts";
+import { playlistAdd, registerQueueHandlers } from "./room/queue.ts";
 import {
   announceSubtitleSyncEnds,
   hasSubtitleTiming,
@@ -825,7 +821,7 @@ export class Room {
   /**
    * Changes the room's video. `socket` is who chose it (chat: "Alex changed the video to …"); without one, `auto`
    * says why it changed on its own (the queue advanced, the next episode started), which posts a `nowPlaying` chat
-   * line without a person.
+   * line without a person. "" leaves the room without a video ("Alex stopped the video"); the queue stays as it is.
    */
   public cmdHost = (
     socket: Socket | null,
@@ -844,6 +840,7 @@ export class Room {
       return;
     }
     this.hostChanges++;
+    const hadVideo = Boolean(this.video);
     this.history.beforeHostChange(this.historySnapshot());
     // A late "ended" for the previous video only matters when the new video is the same URL
     this.ignoreEnded = { url: this.video, until: Date.now() + 1000 };
@@ -892,7 +889,7 @@ export class Room {
     }
     loadSponsorSegments(this);
     loadEpisodeSegments(this);
-    if (socket && data) {
+    if (socket && (data || hadVideo)) {
       const chatMsg = { id: socket.clientId, cmd: "host", msg: data };
       this.addChatMessage(socket, chatMsg);
     } else if (!socket && data && auto) {
@@ -900,9 +897,6 @@ export class Room {
         null,
         nowPlayingChatLine(auto.via, data, meta, auto.name),
       );
-    }
-    if (data === "") {
-      playlistNext(this, null);
     }
     // Resend the roster (updates screenshare state etc)
     this.io.of(this.roomId).emit("roster", this.getRosterForApp());

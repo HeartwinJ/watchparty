@@ -355,7 +355,7 @@ const TABLE: Record<string, Command> = {
   "CMD:leaveScreenShare": {
     who: "anyone",
     before: (s) => s.sender.emit("CMD:joinScreenShare", { file: false }),
-    ...same("REC:host", "REC:videoMeta", "playlist", "roster", "roster"),
+    ...same("REC:host", "REC:videoMeta", "roster", "playlist"),
   },
   signalSS: {
     who: "anyone",

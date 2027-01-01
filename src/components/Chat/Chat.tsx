@@ -225,7 +225,7 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   formatMessage = (cmd: string, msg?: string): React.ReactNode | string => {
-    if (cmd === "host" && !parseShareUrl(msg)) {
+    if (cmd === "host" && msg && !parseShareUrl(msg)) {
       return (
         <React.Fragment>
           {`changed the video to `}

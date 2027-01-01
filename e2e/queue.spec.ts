@@ -170,3 +170,25 @@ test("everyone's player ending at the same moment moves the queue on by one", as
   await expect(upNext(b.page).getByRole("listitem")).toHaveCount(1);
   await expect(upNext(b.page)).toContainText("Third");
 });
+
+test("Stop video clears the player for everyone and keeps the queue", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  await playUrl(a.page, LONG);
+  await expectMedia(b.page, playing(LONG), "B plays it too");
+  await playUrl(a.page, `${SHORT}#wp-name=Later`, { queue: true });
+
+  await showControls(b.page);
+  await b.page.getByRole("button", { name: "More", exact: true }).click();
+  await b.page.getByRole("menuitem", { name: "Stop video" }).click();
+  await expect(a.page.getByText("stopped the video")).toBeVisible();
+  await a.page.getByRole("tab", { name: /Queue/ }).click();
+  await expect(
+    a.page.getByRole("list", { name: "Up next" }).getByRole("listitem"),
+  ).toHaveText(/Later/);
+  await expectMedia(a.page, (m) => m.paused, "nothing plays for A");
+});

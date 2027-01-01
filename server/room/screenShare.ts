@@ -1,6 +1,7 @@
 // Screen and file share: starting/stopping a share (it becomes the room's video) and relaying its P2P signaling.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
+import { playlistNext } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
 
 /** How long a share waits for a sharer who dropped out before it ends for everyone */
@@ -49,8 +50,13 @@ function leaveScreenSharing(room: Room, socket: Socket) {
     socket.emit("errorMessage", "Not the active sharer");
     return;
   }
-  room.cmdHost(socket, "");
-  room.io.of(room.roomId).emit("roster", room.getRosterForApp());
+  endShare(room);
+}
+
+/** The share is over for everyone: the queue goes on, or nothing plays */
+function endShare(room: Room) {
+  room.cmdHost(null, "");
+  playlistNext(room, null);
 }
 
 /**
@@ -65,7 +71,7 @@ export function expireShare(room: Room, now: number) {
   }
   room.sharerGoneSince ??= now;
   if (now - room.sharerGoneSince >= SHARE_GRACE_MS) {
-    room.cmdHost(null, "");
+    endShare(room);
   }
 }
 

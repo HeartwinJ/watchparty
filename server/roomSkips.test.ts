@@ -658,7 +658,6 @@ describe("the fixed intro skip", () => {
     await send(ann, "CMD:leaveScreenShare");
     await send(ann, "CMD:joinScreenShare", { file: true });
     expect([startOf(ben), ben.got("REC:introSkip")]).toEqual([0, []]);
-    await send(ann, "CMD:leaveScreenShare");
 
     app.room(roomId).playlist.push({
       name: "Short clip",
@@ -667,7 +666,7 @@ describe("the fixed intro skip", () => {
       url: yt(id1),
       type: "youtube",
     });
-    await send(ann, "CMD:host", "");
+    await send(ann, "CMD:leaveScreenShare");
     expect([ben.last("REC:host").video, startOf(ben)]).toEqual([yt(id1), 0]);
 
     await send(host, "CMD:roomSettings", { skipIntro: false });

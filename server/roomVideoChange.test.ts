@@ -193,13 +193,22 @@ const WAYS: Record<string, Way> = {
     line: "host",
     last: ["roster"],
   },
-  "an empty link stops it, and the queue goes on": {
+  "someone stops it": {
     go: () => other.emit("CMD:host", ""),
+    video: "",
+    line: "host",
+  },
+  "the sharer stops sharing, and the queue goes on": {
+    before: async () => {
+      other.emit("CMD:joinScreenShare", { file: false });
+      await app.settle();
+      await dirty();
+    },
+    go: () => other.emit("CMD:leaveScreenShare"),
     video: QUEUED,
     ...nowPlaying,
-    // The stop, then the queue's next within it: the rosters follow
-    first: ["REC:host", "REC:videoMeta", "playlist"],
-    last: ["roster"],
+    // The stop, then the queue's next
+    first: ["REC:host", "REC:videoMeta", "roster", "playlist"],
     queue: [],
   },
 };

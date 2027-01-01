@@ -19,7 +19,7 @@ export function registerPlaybackHandlers(
   room: Room,
   { socket, on }: SocketHandlers,
 ) {
-  // "" stops the video
+  // "" stops the video (and leaves the queue)
   on("CMD:host", (data: unknown) =>
     typeof data === "string" ? startHosting(room, socket, data) : undefined,
   );
