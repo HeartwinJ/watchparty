@@ -55,6 +55,38 @@ describe("a video that ended", () => {
     });
   });
 
+  it.each([
+    ["played to its end", 3600],
+    ["nearly did", 3500],
+  ])("that %s is unfinished again at its very start", async (_how, at) => {
+    owner.emit("CMD:host", VIDEO);
+    owner.emit("CMD:duration", 3600);
+    await app.settle();
+    await app.advance(1100);
+    owner.emit("CMD:ts", at);
+    if (at === 3600) {
+      owner.emit("CMD:playlistNext", VIDEO);
+    }
+    owner.emit("CMD:pause");
+    await app.settle();
+    expect((await history())[0]).toMatchObject({ finished: true });
+    owner.emit("CMD:seek", 4);
+    await app.settle();
+    expect((await history())[0]).toMatchObject({
+      position: 4,
+      finished: false,
+    });
+  });
+
+  it("stays finished when it's only started again", async () => {
+    await playToTheEnd();
+    owner.emit("CMD:host", VIDEO);
+    owner.emit("CMD:seek", 4);
+    owner.emit("CMD:pause");
+    await app.settle();
+    expect((await history())[0]).toMatchObject({ finished: true });
+  });
+
   it("is still finished when the seek stays near the end", async () => {
     await playToTheEnd();
     owner.emit("CMD:seek", 3500);
