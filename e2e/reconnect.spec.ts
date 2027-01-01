@@ -1,12 +1,17 @@
 import { expect, type Page } from "@playwright/test";
 import {
   LONG,
+  SHORT,
   createRoom,
+  expectInSync,
   expectMedia,
   focusPlayer,
+  goOffline,
+  goOnline,
   media,
   playUrl,
   playing,
+  seekBarTo,
   sendChat,
   test,
   waitForRoom,
@@ -99,4 +104,110 @@ test("the video keeps playing under a small notice, which goes away by itself", 
   await sendChat(page, "back again");
   await expect(chat(page)).toContainText("back again");
   expect(await page.evaluate(() => (window as any).__cards)).toBe(0);
+});
+
+test("someone who drops out while holding Space doesn't leave the room at double speed", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  await playUrl(a.page, LONG);
+  for (const v of [a, b]) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays`);
+  }
+  const normal = (m: { rate: number }) => m.rate > 0.9 && m.rate < 1.1;
+  await focusPlayer(b.page);
+  await b.page.keyboard.down("Space");
+  await expectMedia(a.page, (m) => m.rate > 1.8, "A is at double speed");
+  await goOffline(b);
+  await expectMedia(a.page, normal, "A is back to normal");
+  await b.page.keyboard.up("Space");
+  await expectMedia(b.page, normal, "B too, as soon as Space is released");
+  await goOnline(b);
+  await expect(banner(b.page)).toHaveCount(0, { timeout: 20_000 });
+  await expectInSync([a, b]);
+  for (const v of [a, b]) {
+    await expectMedia(v.page, normal, `${v.label} plays at normal speed`);
+  }
+});
+
+test("a connection that drops for a moment, twice, never pauses the others", async ({
+  join,
+  baseURL,
+}) => {
+  const room = await createRoom(baseURL!);
+  const a = await join(room, "A");
+  const b = await join(room, "B");
+  await playUrl(a.page, LONG);
+  for (const v of [a, b]) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays`);
+  }
+  await expectInSync([a, b]);
+  // Every pause of A's video from here on, however short
+  await a.page.evaluate(() => {
+    (window as any).__pauses = 0;
+    document
+      .querySelector("#leftVideo")!
+      .addEventListener("pause", () => (window as any).__pauses++);
+  });
+  for (let i = 0; i < 2; i++) {
+    await goOffline(b);
+    await expect(banner(b.page)).toBeVisible();
+    await goOnline(b);
+    await expect(banner(b.page)).toHaveCount(0, { timeout: 12_000 });
+  }
+  const { time } = await media(a.page);
+  await expectMedia(a.page, (m) => m.time > time + 2, "A keeps playing");
+  expect(await a.page.evaluate(() => (window as any).__pauses)).toBe(0);
+  await expectInSync([a, b]);
+});
+
+test("after a server restart everyone is back in the same room: video, queue, chat and sync", async ({
+  join,
+  ownServer,
+}) => {
+  const { url } = ownServer;
+  await ownServer.start();
+  const room = await createRoom(url);
+  const people = [await join(null, "A"), await join(null, "B")];
+  const [a, b] = people;
+  for (const v of people) {
+    await v.page.goto(`${url}/watch${room}`);
+    await waitForRoom(v.page);
+  }
+  await playUrl(a.page, LONG);
+  for (const v of people) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays`);
+  }
+  await playUrl(b.page, `${SHORT}#wp-name=Kept%20item`, { queue: true });
+  await sendChat(b.page, "before the restart");
+  await expect(chat(a.page)).toContainText("before the restart");
+
+  await ownServer.stop();
+  for (const v of people) {
+    await expect(banner(v.page)).toBeVisible();
+  }
+  await ownServer.start({ keepData: true });
+  for (const v of people) {
+    await expect(banner(v.page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(v.page.getByRole("tab", { name: /People\s*2/ })).toBeVisible();
+  }
+  for (const v of people) {
+    await expectMedia(v.page, playing(LONG), `${v.label} plays again`);
+  }
+  await expectInSync(people);
+  // The room works, both ways
+  await seekBarTo(a.page, 300);
+  for (const v of people) {
+    await expectMedia(v.page, (m) => m.time > 290, `${v.label} seeked`);
+  }
+  await sendChat(a.page, "after the restart");
+  await expect(chat(b.page)).toContainText("after the restart");
+  await expect(chat(b.page)).toContainText("before the restart");
+  await b.page.getByRole("tab", { name: /Queue/ }).click();
+  await expect(b.page.getByRole("list", { name: "Up next" })).toContainText(
+    "Kept item",
+  );
 });
