@@ -1056,6 +1056,18 @@ describe("useCall: nothing stays on by accident", () => {
     expect(ctx.call().camera).toBe(true);
   });
 
+  it("nor when they joined from the panel, and it's still open", async () => {
+    window.localStorage.setItem(CALL_PREFS.camera, "old");
+    window.localStorage.setItem(CALL_PREFS.cameraName, "Webcam");
+    const ctx = setup();
+    await act(() => ctx.api().startPreview());
+    await joined(ctx);
+    devices.getUserMedia.mockRejectedValueOnce({ name: "NotFoundError" });
+    await act(async () => void (await ctx.api().setCamera(true)));
+    expect(ctx.call().camera).toBe(false);
+    expect(liveTracks().map((t) => t.kind)).toEqual(["audio"]);
+  });
+
   it("accepts the same camera under a new id", async () => {
     window.localStorage.setItem(CALL_PREFS.camera, "old");
     window.localStorage.setItem(CALL_PREFS.cameraName, "Desk cam");

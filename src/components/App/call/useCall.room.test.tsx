@@ -14,6 +14,7 @@ import {
   type OpenOptions,
   type OpenRoom,
 } from "../../../test/roomHarness";
+import { CallAudio } from "./audio";
 import { createMeshTransport, type CallTransport } from "./transport";
 
 let bob: CallTransport | undefined;
@@ -387,6 +388,23 @@ describe("joining", () => {
     expect(calls(r)).toEqual([]);
   });
 
+  it("nor when it turns out to be a ghost before the microphone was even asked for", async () => {
+    const r = await openRoom({ role: "platformOwner" });
+    let started!: () => void;
+    const starting = vi
+      .spyOn(CallAudio.prototype, "start")
+      .mockReturnValueOnce(new Promise((resolve) => (started = resolve)));
+    let preview!: Promise<void>;
+    await act(async () => void (preview = r.room().call.startPreview()));
+    await r.receive("REC:ghost", { active: true });
+    await act(async () => {
+      started();
+      await preview;
+    });
+    starting.mockRestore();
+    expect(r.devices.tracks.filter((t) => t.readyState === "live")).toEqual([]);
+  });
+
   it("nor the camera, also when it turns out to be a ghost while that opens", async () => {
     const r = await openRoom({ role: "ghost" });
     await r.does((room) => room.call.setCamera(true));
@@ -517,6 +535,25 @@ describe("the host", () => {
     await r.does((room) => room.call.toggleCamera());
     expect(r.devices.tracks[0].enabled).toBe(true);
     expect(states(r, "video")).toEqual(["ended", "live"]);
+  });
+
+  it("turns off a camera that's still opening: allowing it then keeps it off", async () => {
+    const r = await inCall();
+    let opened!: (s: FakeStream) => void;
+    r.devices.getUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => (opened = resolve)),
+    );
+    let turningOn!: Promise<boolean>;
+    await act(async () => void (turningOn = r.room().call.setCamera(true)));
+    await r.receive("REC:callModerated", { action: "camera", by });
+    const camera = new FakeTrack("video");
+    await act(async () => {
+      opened(new FakeStream([camera]));
+      await turningOn;
+    });
+    expect(camera.readyState).toBe("ended");
+    expect(bobGets().video).toBeNull();
+    expect(r.state().call).toMatchObject({ camera: false, cameraBusy: false });
   });
 
   it("removing us also forgets the call for the next reload", async () => {
