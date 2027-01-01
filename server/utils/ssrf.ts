@@ -149,7 +149,7 @@ export const publicLookup: net.LookupFunction = (
 const publicAgent = new Agent({ connect: { lookup: publicLookup } });
 
 /** The same response, erroring once its body passes `maxBytes` (a chunked one has no Content-Length to check) */
-function limitBody(resp: Response, maxBytes: number): Response {
+export function limitBody(resp: Response, maxBytes: number): Response {
   if (!resp.body || !Number.isFinite(maxBytes)) {
     return resp;
   }

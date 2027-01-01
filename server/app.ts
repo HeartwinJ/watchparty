@@ -42,7 +42,7 @@ import {
   saveSubtitle,
 } from "./utils/db.ts";
 import { makeRoomName, makeUserName } from "./utils/moniker.ts";
-import { assertPublicUrl, safeFetch } from "./utils/ssrf.ts";
+import { assertPublicUrl, limitBody, safeFetch } from "./utils/ssrf.ts";
 import {
   PROXY_PLAYLIST_MAX_BYTES,
   proxyVodSegments,
@@ -114,6 +114,8 @@ export type AppConfig = typeof defaultConfig;
 const SUBTITLE_TTL_MS = 24 * 60 * 60 * 1000;
 /** Subtitle uploads per address in 10 minutes (choosing one from the search is an upload too) */
 export const SUBTITLE_UPLOADS_MAX = 100;
+/** The biggest subtitle file taken from OpenSubtitles (text; big styled ones are a few MB) */
+export const SUBTITLE_DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Builds the HTTP server, Socket.IO and every route without listening or starting timers (server.ts does that), so
@@ -421,11 +423,15 @@ export function createApp(
       }
       const urlData: { link: string } = await urlResp.json();
       // Cache the contents locally (the OpenSubtitles link only lasts a few hours)
-      const subResp = await fetch(urlData.link);
+      const subResp = await fetch(urlData.link, {
+        signal: AbortSignal.timeout(15000),
+      });
       if (!subResp.ok) {
         throw new Error(`Subtitle file fetch failed: ${subResp.status}`);
       }
-      const data = Buffer.from(await subResp.arrayBuffer());
+      const data = Buffer.from(
+        await limitBody(subResp, SUBTITLE_DOWNLOAD_MAX_BYTES).arrayBuffer(),
+      );
       res.json({ link: "/subtitle/" + storeSubtitle(data) });
     } catch (e: any) {
       console.warn("[downloadSubtitles]", e?.message);
