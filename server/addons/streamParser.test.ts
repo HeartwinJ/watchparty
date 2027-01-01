@@ -271,6 +271,19 @@ describe("parseStream", () => {
     expect(parseStream(mk({ lines: [], filename }))!.videoCodec).toBe(codec);
   });
 
+  it("reads file names with underscores", () => {
+    expect(
+      parseStream(
+        mk({ lines: [], filename: "Movie_2020_1080p_WEB-DL_AAC_x264.mp4" }),
+      ),
+    ).toMatchObject({
+      resolution: "1080p",
+      source: "WEB-DL",
+      videoCodec: "h264",
+      audio: ["aac"],
+    });
+  });
+
   it.each([
     ["🔥4K UHD", "x.mkv", "2160p"],
     ["✨ QHD", "x.mkv", "1440p"],
@@ -318,6 +331,9 @@ describe("parseStream", () => {
     expect(
       parseStream(mk({ name: "[RD+] Torrentio 1080p", lines: [] }))!.cached,
     ).toBe(true);
+    expect(
+      parseStream(mk({ name: "[RD download] Torrentio 1080p", lines: [] })),
+    ).toMatchObject({ cached: false, service: "RD" });
     expect(parseStream(mk({ lines: [] }))!.cached).toBeNull();
   });
 
@@ -408,10 +424,10 @@ describe("classifyStream", () => {
     expect(c.reasons).toContain("Audio codec unknown, will be probed");
   });
 
-  it("MPEG-TS needs a remux", () => {
-    expect(
-      cls(mk({ lines: ["🎞️ AVC", "🎧 AAC"], filename: "x.ts" })).tier,
-    ).toBe("convert-light");
+  it.each(["x.ts", "x.mts"])("MPEG-TS needs a remux (%s)", (filename) => {
+    expect(cls(mk({ lines: ["🎞️ AVC", "🎧 AAC"], filename })).tier).toBe(
+      "convert-light",
+    );
   });
 
   it("HEVC with decodable audio is a heavy conversion", () => {
@@ -541,6 +557,12 @@ describe("scoreStream", () => {
     );
     expect(with_({ bitrateMbps: 8 })).toBeGreaterThan(
       with_({ bitrateMbps: 0.5 }),
+    );
+  });
+
+  it("puts a cinema recording below even a low-quality release", () => {
+    expect(with_({ source: "CAM", resolution: "1080p" })).toBeLessThan(
+      with_({ source: "DVDRip", resolution: "480p" }),
     );
   });
 
