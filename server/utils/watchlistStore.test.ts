@@ -215,6 +215,34 @@ describe("migration 11: room lists move to the host's account", () => {
     db.close();
   });
 
+  it("keeps every saved link", () => {
+    const urls = ["a", "b", "c"].map((n) => `https://example.com/${n}.mp4`);
+    const db = before([
+      {
+        id: "/a",
+        host: "u1",
+        data: { watchlist: urls.map((url, i) => link(`${i}`, url, i + 1)) },
+      },
+    ]);
+    migrate(db);
+    expect(listWatchlist(db, "u1").map((i) => i.url)).toEqual(urls);
+    db.close();
+  });
+
+  it("leaves a room whose data is damaged as it is, and moves the others' lists", () => {
+    const damaged = '{"video":"v","watchlist":[{"id":"1","kind":"ti';
+    const db = before([
+      { id: "/a", host: "u1", data: damaged },
+      { id: "/b", host: "u1", data: { watchlist: [title("2", "tt2", 1)] } },
+    ]);
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(listWatchlist(db, "u1").map((i) => i.catalogId)).toEqual(["tt2"]);
+    expect(
+      db.prepare("SELECT data FROM rooms WHERE roomId = '/a'").get(),
+    ).toEqual({ data: damaged });
+    db.close();
+  });
+
   it("keeps at most the limit per account", () => {
     const many = Array.from({ length: 70 }, (_, i) =>
       title(`i${i}`, `tt${i + 1}`, i),
