@@ -342,6 +342,32 @@ describe("useRoom with the connection gone", () => {
     await act(async () => share(true));
     expect(state().roomPaused).toBe(true);
   });
+
+  it("shows only the reconnecting notice while the server is away, and the card when it refuses us", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { socket, state } = await setupPlaying();
+    act(() => socket.receive("disconnect", "transport close"));
+    act(() => socket.receive("connect_error", new Error("websocket error")));
+    act(() => socket.receive("connect_error", new Error("timeout")));
+    expect(state().overlayMsg).toBe("");
+    expect(state().warningMessage).toBe("Reconnecting...");
+    await act(async () => socket.receive("connect"));
+    expect(state().warningMessage).toBe("");
+
+    // The room is gone: socket.io doesn't retry
+    act(() => socket.receive("disconnect", "transport close"));
+    act(() => socket.refuse("Invalid namespace"));
+    expect(state().overlayMsg).toBe("Couldn't load this room.");
+  });
+
+  it("keeps the card when the first connection fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { socket, state } = await setup();
+    act(() => socket.receive("connect_error", new Error("websocket error")));
+    expect(state().overlayMsg).toBe("websocket error");
+    await act(async () => socket.receive("connect"));
+    expect(state().overlayMsg).toBe("");
+  });
 });
 
 describe("useRoom REC:roomDeleted", () => {

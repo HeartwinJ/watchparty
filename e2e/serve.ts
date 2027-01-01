@@ -9,7 +9,10 @@ import { MEDIA_PORT } from "./env.ts";
 const [port, password = ""] = process.argv.slice(2);
 const root = path.join(import.meta.dirname, "..");
 const dataDir = path.join(root, "e2e", ".data", port);
-fs.rmSync(dataDir, { recursive: true, force: true });
+if (!process.env.E2E_KEEP_DATA) {
+  // Kept when a test starts its own server again (reconnect.spec.ts)
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}
 fs.mkdirSync(dataDir, { recursive: true });
 if (!fs.existsSync(path.join(root, "build", "index.html"))) {
   console.error("build/ is missing: run `npx vite build` first");

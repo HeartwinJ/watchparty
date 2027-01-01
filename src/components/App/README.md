@@ -35,6 +35,9 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   (`SENT_AFTER_RECONNECT`): chat messages, ending our own share and the History tab's read. Commands from before the
   first connection wait for it. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
   starting something slow (a share).
+- **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
+  full-screen card is for a failed first connection and for refusals (room gone, opened in another tab). Guests get no
+  Go home on it.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.

@@ -12,7 +12,11 @@ import {
 export type RoomSocketHandlers = ServerToClientEvents & {
   connect: () => void;
   /** Connection errors other than "unauthorized" (back to the login) and "kicked" (handled like the kicked event) */
-  connectError: (err: Error) => void;
+  connectError: (
+    err: Error,
+    /** The server couldn't be reached and socket.io keeps trying (false: the server refused us) */
+    retrying: boolean,
+  ) => void;
   disconnect: (reason: string) => void;
 };
 
@@ -146,7 +150,8 @@ export function useRoomSocket(
         s.disconnect();
         handlers().kicked();
       } else {
-        handlers().connectError(err);
+        // A refusal closes the socket for good; anything else is retried
+        handlers().connectError(err, s.active);
       }
     });
     s.on("disconnect", (reason) => {

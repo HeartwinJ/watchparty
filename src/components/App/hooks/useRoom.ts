@@ -358,7 +358,12 @@ export function useRoom(roomId: string) {
             (await generateName()),
         );
       },
-      connectError: (err) => {
+      connectError: (err, retrying) => {
+        if (retrying && store.get().connection === "connected") {
+          // Already in the room (the server restarts, the network is gone): the video plays on meanwhile
+          store.set({ warningMessage: RECONNECTING });
+          return;
+        }
         if (err.message === "Invalid namespace") {
           store.set({ overlayMsg: "Couldn't load this room." });
         } else if (err.message === "password") {
@@ -378,7 +383,7 @@ export function useRoom(roomId: string) {
         } else {
           // else the socket will automatically try to reconnect
           // Use the alert pill since it's less disruptive
-          store.set({ warningMessage: "Reconnecting..." });
+          store.set({ warningMessage: RECONNECTING });
         }
       },
       errorMessage: (err) => showMessage("errorMessage", err),
