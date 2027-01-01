@@ -1,0 +1,305 @@
+// The voice call through the real room page logic and real transports: I'm in the room, Bob is another client on the
+// same (fake) network. Who hears whom, when the microphone and camera are opened and given back, and who can't join.
+import { act, cleanup, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  FakeAudioContext,
+  FakeTrack,
+  installAudioContext,
+} from "../../../test/browserFakes";
+import { installNetwork, network } from "../../../test/fakeNetwork";
+import {
+  openRoom,
+  type OpenOptions,
+  type OpenRoom,
+} from "../../../test/roomHarness";
+import { createMeshTransport, type CallTransport } from "./transport";
+
+let bob: CallTransport | undefined;
+const bobsMic = new FakeTrack("audio", "bob's mic");
+/** What of ours Bob gets: our track, or null */
+let bobGets: () => { audio: FakeTrack | null; video: FakeTrack | null };
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem("wp-auto-convert", "0");
+  window.sessionStorage.clear();
+  installNetwork();
+  installAudioContext();
+  // The elements that play the others' voices
+  vi.stubGlobal(
+    "Audio",
+    class {
+      srcObject: unknown = null;
+      play = async () => {};
+      pause = () => {};
+    },
+  );
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(() => {
+  // Hangs up while the fakes are still there
+  cleanup();
+  bob?.close();
+  bob = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const calls = (r: OpenRoom) =>
+  r.sent("CMD:call").map(([m]) => m as Record<string, unknown>);
+const joinOf = (r: OpenRoom) =>
+  calls(r).findLast((m) => m.action === "join") as {
+    session: string;
+    muted: boolean;
+    camera: boolean;
+  };
+const member = (clientId: string, session: string, extra = {}) => ({
+  clientId,
+  session,
+  muted: false,
+  camera: false,
+  joinedAt: 1,
+  reconnecting: false,
+  wantsVideo: true,
+  ...extra,
+});
+
+/** The server lists us and Bob, whose client connects to ours */
+async function listed(r: OpenRoom) {
+  const mine = joinOf(r);
+  const members = [member(r.me, mine.session), member("bob", "bob-1")];
+  const before = network.all.length;
+  bob ??= createMeshTransport({
+    selfId: "bob",
+    session: "bob-1",
+    iceServers: [],
+    send: (_to, toSession, payload) =>
+      // Not in act(): these arrive while others are running
+      r.socket().receive("REC:callSignal", {
+        from: "bob",
+        session: "bob-1",
+        toSession,
+        ...payload,
+      }),
+    events: { onTrack() {}, onPeerClosed() {}, onPeerStatus() {} },
+  });
+  bob.setLocalTrack("audio", bobsMic as never);
+  bob.setPeers(members);
+  const pc = network.all[before];
+  bobGets = () => ({ audio: pc.hears("audio"), video: pc.hears("video") });
+  const { socket } = r;
+  const emit = socket().emit.bind(socket());
+  socket().emit = ((event: string, arg: any) => {
+    if (event === "CMD:callSignal") {
+      const { to: _to, ...payload } = arg;
+      queueMicrotask(() =>
+        bob?.handleSignal({
+          from: r.me,
+          session: mine.session,
+          ...payload,
+        }),
+      );
+    }
+    return emit(event, arg);
+  }) as never;
+  await r.receive("REC:callState", { members });
+  await waitFor(() => expect(pc.connectionState).toBe("connected"));
+  expect(r.state().call).toMatchObject({ status: "joined" });
+}
+
+async function inCall(opts: OpenOptions = {}) {
+  const r = await openRoom(opts);
+  await r.does((room) => room.call.join());
+  await listed(r);
+  return r;
+}
+const states = (r: OpenRoom, kind?: string) =>
+  r.devices.tracks
+    .filter((t) => !kind || t.kind === kind)
+    .map((t) => t.readyState);
+
+describe("talking", () => {
+  it("Bob hears us, but silence while muted, and never stops hearing for a new video", async () => {
+    const r = await inCall();
+    const mic = r.devices.tracks[0];
+    expect(bobGets().audio).toBe(mic);
+    expect(mic.enabled).toBe(true);
+    await r.does((room) => room.call.toggleMute());
+    expect(mic.enabled).toBe(false);
+    await r.does((room) => room.call.toggleMute());
+    expect(mic.enabled).toBe(true);
+    await r.play();
+    await r.receive("REC:host", {
+      ...{ video: "", videoTS: 0, subtitle: "", paused: false },
+      ...{ playbackRate: 1, loop: false },
+    });
+    expect(bobGets().audio).toBe(mic);
+    expect(mic).toMatchObject({ enabled: true, readyState: "live" });
+    expect(calls(r).filter((m) => m.action === "join")).toHaveLength(1);
+  });
+
+  it("joins muted while the film plays", async () => {
+    const r = await openRoom();
+    await r.play();
+    await r.does((room) => room.call.join());
+    expect(joinOf(r).muted).toBe(true);
+    expect(r.devices.tracks[0].enabled).toBe(false);
+  });
+
+  it("the camera reaches Bob while it's on, and is given back when off", async () => {
+    const r = await inCall();
+    await r.does((room) => room.call.setCamera(true));
+    const camera = r.devices.tracks.find((t) => t.kind === "video")!;
+    await waitFor(() => expect(bobGets().video).toBe(camera));
+    await r.does((room) => room.call.setCamera(false));
+    expect(camera.readyState).toBe("ended");
+    expect(bobGets().video).toBeNull();
+    expect(states(r, "audio")).toEqual(["live"]);
+  });
+
+  it("a microphone plugged out is replaced for Bob too", async () => {
+    const r = await inCall();
+    const [old] = r.devices.tracks;
+    old.readyState = "ended";
+    await act(async () =>
+      r.devices.change([
+        { kind: "audioinput", deviceId: "mic-2", label: "Laptop mic" },
+      ]),
+    );
+    await waitFor(() => expect(r.devices.tracks).toHaveLength(2));
+    expect(bobGets().audio).toBe(r.devices.tracks[1]);
+  });
+
+  it("the film gets quieter while Bob talks, and is back to normal after hanging up", async () => {
+    const r = await inCall();
+    await r.play();
+    await r.does((room) => room.player.localSetVolume(0.8));
+    await r.does((room) => room.call.setDucking(true));
+    FakeAudioContext.instances.forEach((ctx) => (ctx.level = 0.5));
+    await waitFor(() => expect(r.video.el.volume).toBeLessThan(0.8));
+    await r.does((room) => room.call.leave());
+    expect(r.video.el.volume).toBe(0.8);
+  });
+});
+
+describe("hanging up", () => {
+  const ways: [string, (r: OpenRoom) => unknown][] = [
+    ["Leave", (r) => r.does((room) => room.call.leave())],
+    ["leaving the page", (r) => r.unmount()],
+    [
+      "the host removing us",
+      (r) => r.receive("REC:callModerated", { action: "remove", by: "bob" }),
+    ],
+    ["another tab taking over", (r) => r.drop("io server disconnect")],
+    [
+      "the server not listing us any more",
+      (r) => r.receive("REC:callState", { members: [member("bob", "bob-1")] }),
+    ],
+    [
+      "opening another room",
+      (r) => act(async () => r.rerender({ roomId: "calm-heron" })),
+    ],
+  ];
+  it.each(ways)(
+    "%s closes the microphone, the camera and the connections",
+    async (_how, end) => {
+      const r = await inCall();
+      await r.does((room) => room.call.setCamera(true));
+      expect(new Set(states(r))).toEqual(new Set(["live"]));
+      await end(r);
+      expect(new Set(states(r))).toEqual(new Set(["ended"]));
+      expect(bobGets()).toEqual({ audio: null, video: null });
+    },
+  );
+
+  it.each([ways[0], ways[1]])("%s tells the server", async (_how, end) => {
+    const r = await inCall();
+    await end(r);
+    expect(calls(r).at(-1)).toEqual({ action: "leave" });
+  });
+
+  it("a short drop of the connection keeps the call, and joins again with the same session", async () => {
+    const r = await inCall();
+    await r.drop();
+    expect(bobGets().audio).toBe(r.devices.tracks[0]);
+    await r.connect();
+    const joins = calls(r).filter((m) => m.action === "join");
+    expect(joins).toHaveLength(2);
+    expect(joins[1].session).toBe(joins[0].session);
+    expect(states(r)).toEqual(["live"]);
+  });
+});
+
+describe("joining", () => {
+  /** getUserMedia that waits until told */
+  function slowMic(r: OpenRoom) {
+    const open = r.devices.getUserMedia.getMockImplementation()!;
+    let go!: () => void;
+    const wait = new Promise<void>((resolve) => (go = resolve));
+    r.devices.getUserMedia.mockImplementation(async (c) => {
+      await wait;
+      return open(c);
+    });
+    return () => act(async () => go());
+  }
+
+  it("pressing Join twice joins once, with one microphone", async () => {
+    const r = await openRoom();
+    const go = slowMic(r);
+    await act(async () => {
+      void r.room().call.join();
+      void r.room().call.join();
+    });
+    await go();
+    expect(calls(r).filter((m) => m.action === "join")).toHaveLength(1);
+    expect(states(r)).toEqual(["live"]);
+    await r.does((room) => room.call.join());
+    expect(calls(r).filter((m) => m.action === "join")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the page is left", (r: OpenRoom) => r.unmount()],
+    [
+      "it turns out we're spectating",
+      (r: OpenRoom) => r.receive("REC:ghost", { active: true }),
+    ],
+  ])("a microphone that opens after %s is closed", async (_why, happen) => {
+    const r = await openRoom({ role: "platformOwner" });
+    const go = slowMic(r);
+    await act(async () => void r.room().call.join());
+    await waitFor(() => expect(r.devices.getUserMedia).toHaveBeenCalled());
+    await happen(r);
+    await go();
+    expect(states(r)).toEqual(["ended"]);
+    expect(calls(r).filter((m) => m.action === "join")).toEqual([]);
+    expect(network.all).toHaveLength(0);
+  });
+
+  it("a ghost never opens the microphone", async () => {
+    const r = await openRoom({ role: "ghost" });
+    await r.does((room) => room.call.join());
+    expect(r.devices.getUserMedia).not.toHaveBeenCalled();
+    expect(calls(r)).toEqual([]);
+  });
+
+  it("isn't done until the server lists this tab: another tab of ours doesn't count", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.call.join());
+    await r.receive("REC:callState", { members: [member(r.me, "other-tab")] });
+    expect(r.state().call.status).toBe("joining");
+    await listed(r);
+  });
+
+  it("without a microphone nothing is joined and it says why", async () => {
+    const r = await openRoom();
+    r.devices.getUserMedia.mockRejectedValue(
+      new DOMException("denied", "NotAllowedError"),
+    );
+    await r.does((room) => room.call.join());
+    expect(calls(r)).toEqual([]);
+    expect(r.state().call).toMatchObject({ status: "idle", busy: false });
+    expect(r.state().call.micError).toBeTruthy();
+  });
+});
