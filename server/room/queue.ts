@@ -13,6 +13,28 @@ import type { SocketHandlers } from "./types.ts";
 /** Videos in a room's queue at most: the whole list is saved and sent to everyone on every change */
 export const QUEUE_MAX = 500;
 
+/** How long an add waits for earlier ones whose YouTube lookup is still running (ms) */
+const ADD_ORDER_WAIT_MS = 5000;
+
+/**
+ * Keeps adds in the order they arrived although their lookups finish in any order: call it when the add arrives, await
+ * `ready` after the lookup and call `done` once it's in the queue (or won't be). A lookup that hangs holds up later
+ * adds for ADD_ORDER_WAIT_MS at most; it's added whenever it does finish.
+ */
+function takeTurn(room: Room) {
+  const before = room.queueTurn;
+  let done = () => {};
+  room.queueTurn = new Promise((resolve) => (done = resolve));
+  let timer: NodeJS.Timeout | undefined;
+  const ready = Promise.race([
+    before,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ADD_ORDER_WAIT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  return { ready, done };
+}
+
 /** Whether the queue is full; says so to who wanted to add something */
 export function queueIsFull(room: Room, socket: Socket | null) {
   if (room.playlist.length < QUEUE_MAX) {
@@ -99,6 +121,23 @@ export async function playlistAdd(
   data: string,
   extra?: { name: string | null; img: string | null; meta: VideoMeta | null },
 ) {
+  const turn = takeTurn(room);
+  try {
+    await addInTurn(room, socket, data, extra, turn.ready);
+  } finally {
+    turn.done();
+  }
+}
+
+async function addInTurn(
+  room: Room,
+  socket: Socket | null,
+  data: string,
+  extra:
+    | { name: string | null; img: string | null; meta: VideoMeta | null }
+    | undefined,
+  ready: Promise<void>,
+) {
   if (typeof data !== "string" || !data || data.length > 20000) {
     return;
   }
@@ -122,6 +161,7 @@ export async function playlistAdd(
     // Failed to fetch YouTube video info but can still add the URL
     console.warn(e);
   }
+  await ready;
   if (room.destroyed) {
     // Deleted or unloaded while the YouTube lookup ran
     return;
@@ -192,18 +232,25 @@ async function playlistAddCommand(room: Room, socket: Socket, raw: unknown) {
   if (!item) {
     return;
   }
-  const expanded = await expandYouTubeLink(item.url);
-  if (room.destroyed) {
-    return;
+  const turn = takeTurn(room);
+  try {
+    const expanded = await expandYouTubeLink(item.url);
+    if (!expanded) {
+      await addInTurn(room, socket, item.url, item, turn.ready);
+      return;
+    }
+    await turn.ready;
+    if (room.destroyed) {
+      return;
+    }
+    if ("error" in expanded) {
+      socket.emit("errorMessage", expanded.error);
+      return;
+    }
+    queueVideos(room, socket, expanded.videos, expanded.title);
+  } finally {
+    turn.done();
   }
-  if (!expanded) {
-    return playlistAdd(room, socket, item.url, item);
-  }
-  if ("error" in expanded) {
-    socket.emit("errorMessage", expanded.error);
-    return;
-  }
-  queueVideos(room, socket, expanded.videos, expanded.title);
 }
 
 /**

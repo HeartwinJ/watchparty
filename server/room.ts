@@ -245,6 +245,8 @@ export class Room {
   /** SponsorBlock segments of the current YouTube video and what was skipped (sponsorBlock.ts), in memory only */
   public sponsor = new SponsorSkipTracker();
   public sponsorLimiter = createWindowLimiter(20, 10_000);
+  /** Settles once the latest CMD:playlistAdd so far is in the queue (room/queue.ts takeTurn) */
+  public queueTurn: Promise<void> = Promise.resolve();
   public watchlistLimiter = createWatchlistLimiter();
   /** SponsorBlock lookups (set by app.ts; null = SPONSORBLOCK_URL is off) */
   public static sponsorBlock: SponsorBlockService | null = null;
