@@ -311,22 +311,25 @@ export function createApp(
     res.json("pong");
   });
 
+  /** Sockets whose browser got a new session cookie since they connected (it signed the others out) */
+  const renewedSessions = new WeakMap<Socket, string>();
+  /** The session cookie of a socket's browser */
+  const sessionOf = (s: Socket): string | undefined =>
+    renewedSessions.get(s) ??
+    parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE];
+
   auth.register(app, {
     guestRooms: roomAuth.guestRooms,
-    disconnectOtherSessions: (userId, keepToken) =>
-      disconnectUser(
-        userId,
-        (s) =>
-          !keepToken ||
-          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] !==
-            keepToken,
-      ),
+    disconnectOtherSessions: (userId, keepToken, newToken) =>
+      disconnectUser(userId, (s) => {
+        if (!keepToken || sessionOf(s) !== keepToken) {
+          return true;
+        }
+        renewedSessions.set(s, newToken);
+        return false;
+      }),
     disconnectSession: (userId, token) =>
-      disconnectUser(
-        userId,
-        (s) =>
-          parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] === token,
-      ),
+      disconnectUser(userId, (s) => sessionOf(s) === token),
   });
   // GET /rooms/:roomId/info and POST /rooms/:roomId/join (public, rate limited)
   roomAuth.register(app);

@@ -177,19 +177,21 @@ export function createAuth(opts: {
     req: Request,
     res: Response,
     user: { id: string; sessionEpoch: number },
-  ) => {
-    res.cookie(
-      SESSION_COOKIE,
-      signSession(secret, { userId: user.id, epoch: user.sessionEpoch }, now()),
-      {
-        httpOnly: true,
-        sameSite: "lax",
-        // req.secure honors X-Forwarded-Proto from a trusted proxy (cloudflared)
-        secure: req.secure,
-        maxAge: SESSION_TTL_MS,
-        path: "/",
-      },
+  ): string => {
+    const token = signSession(
+      secret,
+      { userId: user.id, epoch: user.sessionEpoch },
+      now(),
     );
+    res.cookie(SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      // req.secure honors X-Forwarded-Proto from a trusted proxy (cloudflared)
+      secure: req.secure,
+      maxAge: SESSION_TTL_MS,
+      path: "/",
+    });
+    return token;
   };
 
   /** Answers 429 with the wait when `key` is over the limit; returns whether the request may go on */
@@ -222,14 +224,15 @@ export function createAuth(opts: {
     extra: {
       guestRooms?: (cookieHeader: string | undefined) => string[];
       /**
-       * Drops the account's open sockets except those opened with `keepToken` (this browser's session cookie), so
-       * "sign out other devices" also ends rooms they're in right now.
+       * Drops the account's open sockets except those of `keepToken` (this browser's session cookie), so "sign out
+       * other devices" also ends rooms they're in right now. The kept ones belong to `newToken` from now on.
        */
       disconnectOtherSessions?: (
         userId: string,
         keepToken: string | undefined,
+        newToken: string,
       ) => void;
-      /** Drops the sockets opened with this session cookie (it logged out) */
+      /** Drops the sockets of this session cookie (it logged out) */
       disconnectSession?: (userId: string, token: string) => void;
     } = {},
   ) => {
@@ -309,10 +312,11 @@ export function createAuth(opts: {
       res: Response,
       userId: string,
     ) => {
-      setSessionCookie(req, res, getUserById(db, userId)!);
+      const token = setSessionCookie(req, res, getUserById(db, userId)!);
       extra.disconnectOtherSessions?.(
         userId,
         parseCookies(req.headers.cookie)[SESSION_COOKIE],
+        token,
       );
     };
 
