@@ -183,6 +183,15 @@ describe("the top bar", () => {
     });
   });
 
+  it("a double click makes one room", async () => {
+    renderHome();
+    const create = screen.getByRole("button", { name: "Create room" });
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(createCalls()).toHaveLength(1);
+  });
+
   it("explains the room limit", async () => {
     handler = (url, init) =>
       url === "/createRoom"
@@ -435,6 +444,23 @@ describe("search", () => {
     expect(JSON.parse(createCalls()[0][1]!.body as string)).toEqual({
       video: "https://cdn.example.com/live.m3u8",
     });
+  });
+
+  it("at the room limit a pasted link closes the search, so the rooms to delete show", async () => {
+    handler = (url, init) =>
+      url === "/createRoom"
+        ? new Response(JSON.stringify({ error: "room_limit", limit: 3 }), {
+            status: 403,
+          })
+        : defaultHandler(url, init);
+    renderHome();
+    fireEvent.change(search(), {
+      target: { value: "https://cdn.example.com/live.m3u8" },
+    });
+    const card = await screen.findByRole("region", { name: "Pasted link" });
+    fireEvent.click(within(card).getByRole("button", { name: /Watch/ }));
+    await waitFor(() => expect(search()).toHaveProperty("value", ""));
+    expect(screen.queryByRole("region", { name: "Pasted link" })).toBeNull();
   });
 
   it("finds titles and hides the rows while searching", async () => {
