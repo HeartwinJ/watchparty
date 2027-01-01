@@ -12,7 +12,7 @@ import { isClientTranscodeSupported } from "../../../utils/clientTranscode";
 import { isDirectVideoUrl } from "../../../utils/utils";
 import type { StreamDTO } from "../../../api/addons";
 import type { Room } from "../hooks/useRoom";
-import { findSharer, isWebRTCShare, withDisplayName } from "../logic/media";
+import { canStopMedia, findSharer, withDisplayName } from "../logic/media";
 import { toast, type ToastAction } from "../ui/toast";
 import { useRoomUi } from "../ui/RoomUi";
 import { PickerPalette } from "./PickerPalette";
@@ -67,7 +67,7 @@ export function usePickerActions(room: Room): PickerActions {
       : "none";
   const currentMeta = room.state.videoMeta;
   const media = room.state.roomMedia;
-  const canStopVideo = !!media && !isWebRTCShare(media);
+  const canStopVideo = canStopMedia(media, room.state.participants);
   const watchlist = room.state.watchlist;
   // Guests have no Watch later list: no save buttons
   const canSave = useCanWatchLater(room);

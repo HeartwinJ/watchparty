@@ -190,7 +190,7 @@ describe("RoomTopBar", () => {
     window.removeEventListener("wp:show-shortcuts", shortcuts);
   });
 
-  it("anyone can stop a playing video, but not a share", async () => {
+  it("anyone can stop a playing video, and a share only when its sharer is gone", async () => {
     const { room } = setup(
       { role: "guest" },
       { roomMedia: "https://v.example.com/a.mp4" },
@@ -201,10 +201,20 @@ describe("RoomTopBar", () => {
     );
     expect(room.cmd.stopVideo).toHaveBeenCalled();
     cleanup();
-    setup({}, { roomMedia: "screenshare://bob" });
+    setup(
+      {},
+      {
+        roomMedia: "screenshare://bob",
+        participants: [{ id: "bob", isScreenShare: true }],
+      },
+    );
     more();
     await screen.findByRole("menuitem", { name: /Change video/ });
     expect(screen.queryByRole("menuitem", { name: "Stop video" })).toBeNull();
+    cleanup();
+    setup({}, { roomMedia: "screenshare://bob", participants: [{ id: "me" }] });
+    more();
+    await screen.findByRole("menuitem", { name: "Stop video" });
     cleanup();
     setup();
     more();

@@ -175,7 +175,9 @@ Rules for changing it:
 
 ## Screen and file share (`server/room/screenShare.ts`)
 
-Screen/file share is P2P WebRTC, signaled via `CMD:joinScreenShare`/`CMD:leaveScreenShare`/`signalSS`. Starting a share hosts `screenshare://<clientId>` or `fileshare://<clientId>` as the room's video (one share at a time: `errorMessage` "There is already an active share in this room"); `CMD:leaveScreenShare` from the sharer clears the video. `signalSS {to, msg, sharer?}` is relayed to that person's socket with `from`.
+Screen/file share is P2P WebRTC, signaled via `CMD:joinScreenShare`/`CMD:leaveScreenShare`/`signalSS`. Starting a share hosts `screenshare://<clientId>` or `fileshare://<clientId>` as the room's video (one share at a time: `errorMessage` "There is already an active share in this room"); `CMD:leaveScreenShare` from the sharer clears the video (from anyone else: `errorMessage` "Not the active sharer", or nothing when nobody is sharing). `signalSS {to, msg, sharer?}` is relayed to that person's socket with `from`.
+
+**When the sharer drops out**: their video lives in their browser, so viewers would be left on its last frame. The room's one-second timer (`expireShare`) ends the share like Stop sharing (the queue's next item plays) once the sharer has been out of the room for `SHARE_GRACE_MS` (10 s); back within that, the share carries on (the peer connections survive a network blip). A share loaded from the database after a restart gets the same 10 s. A ghost is never in the roster, so it doesn't count as the sharer being there. Meanwhile anyone may press Stop video (`CMD:host ""`) or start their own share, which replaces the old one. A sharer who reloads has lost the stream: the page sees its own share in `REC:host` without a stream for it and sends `CMD:leaveScreenShare` at once (also after stopping while offline).
 
 ## History and usage hooks
 

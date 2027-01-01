@@ -72,6 +72,7 @@ vi.mock("dashjs", () => ({
 }));
 
 const { sockets, resetSockets } = await import("../../../test/fakeSocket");
+const { installMediaDevices } = await import("../../../test/browserFakes");
 const { useRoom } = await import("./useRoom");
 const { AuthContext } = await import("../../AuthGate/AuthGate");
 const React = await import("react");
@@ -730,31 +731,115 @@ describe("useRoom REC:host", () => {
     expect(state().loading).toBe(true);
   });
 
-  it("joining a screen share stops loading; a reconnect to the same kind of share is ignored", async () => {
+  it("joining a screen share stops loading; a reconnect to the same share is ignored", async () => {
     const { socket, state } = await setup();
     await act(async () =>
       socket.receive("REC:host", host({ video: "screenshare://alex" })),
     );
     expect(state().roomMedia).toBe("screenshare://alex");
     expect(state().loading).toBe(false);
+    const stream = new MediaStream();
+    video.srcObject = stream;
+    await act(async () =>
+      socket.receive("REC:host", host({ video: "screenshare://alex" })),
+    );
+    expect(video.srcObject).toBe(stream);
+  });
+
+  it("someone else's share takes the place of one that was left behind", async () => {
+    const { socket, state } = await setup();
+    await act(async () =>
+      socket.receive("REC:host", host({ video: "screenshare://alex" })),
+    );
+    video.srcObject = new MediaStream();
     await act(async () =>
       socket.receive("REC:host", host({ video: "screenshare://bob" })),
     );
-    expect(state().roomMedia).toBe("screenshare://alex");
+    expect(state().roomMedia).toBe("screenshare://bob");
+    expect(video.srcObject).toBeNull();
   });
 
   it("leaving a share for a normal video stops publishing", async () => {
     const { socket, result, state } = await setup();
     await act(async () =>
-      socket.receive("REC:host", host({ video: "fileshare://me" })),
+      socket.receive("REC:host", host({ video: "fileshare://x" })),
     );
     act(() => result.current.store.set({ isPublishing: true }));
-    await act(async () =>
-      socket.receive("REC:host", host({ video: "screenshare://x" })),
-    );
-    expect(state().roomMedia).toBe("screenshare://x");
     await act(async () => socket.receive("REC:host", host({ video: "" })));
     expect(state().roomMedia).toBe("");
     expect(state().loading).toBe(false);
+    expect(state().isPublishing).toBe(false);
+  });
+});
+
+describe("useRoom and our own share", () => {
+  const sharing = async () => {
+    installMediaDevices();
+    const room = await setup();
+    const mine = `screenshare://${room.result.current.clientId}`;
+    await act(async () => room.socket.receive("connect"));
+    return { ...room, mine };
+  };
+  const leaves = (socket: { emits: (e: string) => unknown[] }) =>
+    socket.emits("CMD:leaveScreenShare").length;
+
+  it("a reloaded page, which lost the stream, ends its share at once", async () => {
+    const { socket, state, mine } = await sharing();
+    await act(async () => socket.receive("REC:host", host({ video: mine })));
+    expect(leaves(socket)).toBe(1);
+    expect(state().isPublishing).toBe(false);
+  });
+
+  it("a short drop keeps it: the page still has the stream", async () => {
+    const { socket, state, mine, result } = await sharing();
+    await act(() => result.current.share.startScreenShare());
+    await act(async () => socket.receive("REC:host", host({ video: mine })));
+    act(() => socket.receive("disconnect", "transport close"));
+    await act(async () => {
+      socket.receive("connect");
+      socket.receive("REC:host", host({ video: mine }));
+    });
+    expect(leaves(socket)).toBe(0);
+    expect(state().isPublishing).toBe(true);
+  });
+
+  it("stopped while offline, it ends once the connection is back", async () => {
+    const { socket, state, mine, result } = await sharing();
+    await act(() => result.current.share.startScreenShare());
+    await act(async () => socket.receive("REC:host", host({ video: mine })));
+    act(() => socket.receive("disconnect", "transport close"));
+    toast.mockClear();
+    await act(() => result.current.share.stopPublishing());
+    expect(state().isPublishing).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+    await act(async () => {
+      socket.receive("connect");
+      socket.receive("REC:host", host({ video: mine }));
+    });
+    expect(leaves(socket)).toBe(1);
+  });
+
+  it("gives the screen back when the room moved on meanwhile, without ending the new share", async () => {
+    const { socket, state, mine, result } = await sharing();
+    await act(() => result.current.share.startScreenShare());
+    await act(async () => socket.receive("REC:host", host({ video: mine })));
+    await act(async () =>
+      socket.receive("REC:host", host({ video: "screenshare://bob" })),
+    );
+    expect(state().roomMedia).toBe("screenshare://bob");
+    expect(state().isPublishing).toBe(false);
+    expect(leaves(socket)).toBe(0);
+  });
+
+  it("starting one over a share that was left behind keeps the new stream", async () => {
+    const { socket, state, mine, result } = await sharing();
+    await act(async () =>
+      socket.receive("REC:host", host({ video: "screenshare://gone" })),
+    );
+    await act(() => result.current.share.startScreenShare());
+    await act(async () => socket.receive("REC:host", host({ video: mine })));
+    expect(state().roomMedia).toBe(mine);
+    expect(state().isPublishing).toBe(true);
+    expect(leaves(socket)).toBe(0);
   });
 });

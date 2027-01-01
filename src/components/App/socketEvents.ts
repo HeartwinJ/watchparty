@@ -276,8 +276,6 @@ const SENT_AFTER_RECONNECT: ReadonlySet<string> = new Set<
   // Something a person typed
   "CMD:chat",
   "CMD:chatV2",
-  // Only ends our own share (the server checks), which would otherwise stay up as a frozen picture
-  "CMD:leaveScreenShare",
   // A read
   "CMD:historyList",
 ]);
@@ -286,7 +284,8 @@ export const isSentAfterReconnect = (event: unknown) =>
 
 /**
  * Whether the page sends this by itself rather than because someone pressed something: dropping it offline needs no
- * notice. The name is here because connecting sends the current one anyway.
+ * notice. The name is here because connecting sends the current one anyway, and ending our share because the page does
+ * it after reconnecting (useShare's endLostShare).
  */
 function isAutomatic(event: keyof ClientToServerEvents, arg: unknown) {
   const { action, manual } = (
@@ -294,6 +293,7 @@ function isAutomatic(event: keyof ClientToServerEvents, arg: unknown) {
   ) as Record<string, unknown>;
   switch (event) {
     case "CMD:name":
+    case "CMD:leaveScreenShare":
     case "CMD:ts":
     case "CMD:duration":
     case "CMD:readyState":

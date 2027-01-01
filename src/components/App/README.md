@@ -32,7 +32,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Offline** (`useRoomSocket`, `createRoomCommands`): once the connection has dropped, commands aren't buffered for the
   reconnect. What a person pressed shows a "You're offline" toast (and a line on the player) and only affects this
   device; `REC:host` puts the player back on the room after reconnecting. Exceptions, sent once reconnected
-  (`SENT_AFTER_RECONNECT`): chat messages, ending our own share and the History tab's read. Commands from before the
+  (`SENT_AFTER_RECONNECT`): chat messages and the History tab's read. Commands from before the
   first connection wait for it. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
   starting something slow (a share).
 - **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
@@ -58,7 +58,8 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   again. Signed-in people start with their username.
 - **Stop video** (anyone): ⋯ menu → "Stop video" or the picker's "Stop video" row → `room.cmd.stopVideo()`, an empty
   `CMD:host` (the same server path as ending a share). Everyone's player clears, the chat says "stopped the video" and
-  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop sharing").
+  the queue is untouched. Hidden for screen/file shares, which only the sharer ends ("Stop
+  sharing"), unless the sharer isn't in the room (`canStopMedia`).
 - **Download video** (host and platform owner): ⋯ menu → "Download video", shown when `canDownloadVideo(state)`
   (`shell/download.ts`: `canControlRoom`, not a ghost, and `state.videoMeta.source === "aiostreams"` with a non-share
   video). `downloadRoomVideo(roomId)` asks `GET /rooms/:roomId/download?check=1` (a refusal is a toast), then clicks a
@@ -91,7 +92,9 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
   ENDED (else `onVideoEnded` took the end for a stale one and the queue didn't advance), and `seekVideo` caps at the
   duration (YouTube restarts a video seeked well past its end).
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
-  state. `state.isPublishing` drives the UI.
+  state. `state.isPublishing` drives the UI. `REC:host` with our own share but no stream for it (a reload, or we
+  stopped offline) ends it at once (`endLostShare`); with someone else's share or another video, `leaveShare` closes the
+  connections and gives our stream back. The server ends a share whose sharer stays away for 10 s.
 
 ## Files
 

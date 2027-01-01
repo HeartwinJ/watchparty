@@ -61,6 +61,10 @@ export const isWebRTCShare = (url: string) =>
 export const findSharer = (participants: User[]) =>
   participants.find((p) => p.isScreenShare);
 
+/** Whether anyone may press Stop video: not on a share, which its sharer ends, unless they've dropped out */
+export const canStopMedia = (url: string, participants: User[]) =>
+  Boolean(url) && (!isWebRTCShare(url) || !findSharer(participants));
+
 /** `screenshare://<clientId>` / `fileshare://<clientId>` (optionally `@...`) → the kind and the sharer's client id */
 export function parseShareUrl(
   url: string | undefined,

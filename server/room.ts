@@ -76,7 +76,10 @@ import {
   loadEpisodeSegments,
   registerEpisodeSegmentHandlers,
 } from "./room/episodeSegments.ts";
-import { registerScreenShareHandlers } from "./room/screenShare.ts";
+import {
+  expireShare,
+  registerScreenShareHandlers,
+} from "./room/screenShare.ts";
 import {
   applyRoomPassword,
   expireSchedule,
@@ -215,6 +218,8 @@ export class Room {
   public ignoreEnded: { url: string | null; until: number } | null = null;
   /** Who holds Space (the room plays faster until they all let go) and the speed to go back to; null = nobody */
   public rateHold: { holders: Set<string>; rate: number } | null = null;
+  /** When the share's sharer was first missing from the room (ms), see room/screenShare.ts expireShare */
+  public sharerGoneSince: number | null = null;
   /** Positions reported before this time (ms) are ignored: they were sent before a seek or a new video reached the player */
   public ignoreTsUntil = 0;
   public db: DatabaseSync;
@@ -379,6 +384,7 @@ export class Room {
       announceSubtitleSyncEnds(this, this.subtitleSync.expireStale(Date.now()));
       this.pick.tick();
       expireSchedule(this);
+      expireShare(this, Date.now());
     }, 1000);
 
     // clientId identifies a user within rooms (chat, names, signaling). See claimClientId.
@@ -865,6 +871,7 @@ export class Room {
     this.loop = false;
     this.playbackRate = 1;
     this.rateHold = null;
+    this.sharerGoneSince = null;
     setLoadedTiming(this, loadSubtitleTiming(this, data, meta));
     this.subtitleSync.reset(data, hasSubtitleTiming(this));
     this.sponsor.reset(data);

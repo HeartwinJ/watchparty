@@ -14,12 +14,15 @@ import {
   isDirectVideoUrl,
   isFileShare,
   isHls,
-  isScreenShare,
   testAutoplay,
 } from "../../../utils/utils";
 import type { Chat } from "../../Chat/Chat";
 import { createInitialRoomState } from "../roomState";
-import { getMediaDisplayName } from "../logic/media";
+import {
+  getMediaDisplayName,
+  isWebRTCShare,
+  parseShareUrl,
+} from "../logic/media";
 import { useStore } from "./useStore";
 import { useSponsorBlock } from "./useSponsorBlock";
 import { useEpisodeSegments } from "./useEpisodeSegments";
@@ -201,28 +204,29 @@ export function useRoom(roomId: string) {
     const onHost = async (data: HostState) => {
       const currentMedia = data.video || "";
       const prevMedia = store.get().roomMedia;
-      if (isScreenShare(prevMedia) && !isScreenShare(currentMedia)) {
-        share.stopPublishing();
-      }
-      if (isFileShare(prevMedia) && !isFileShare(currentMedia)) {
-        share.stopPublishing();
-      }
-      if (
-        (isScreenShare(prevMedia) && isScreenShare(currentMedia)) ||
-        (isFileShare(prevMedia) && isFileShare(currentMedia))
-      ) {
-        // Ignore, it's probably a reconnection. A file may have been paused or resumed meanwhile (here or there)
-        if (
-          isFileShare(currentMedia) &&
-          data.paused !== store.get().roomPaused
-        ) {
-          if (data.paused) {
-            player.localPause();
-          } else {
-            player.localPlay();
-          }
-        }
+      if (share.endLostShare(currentMedia)) {
+        // What the room plays instead comes with the next REC:host
         return;
+      }
+      if (isWebRTCShare(prevMedia)) {
+        if (prevMedia !== currentMedia) {
+          share.leaveShare({
+            keepStream: parseShareUrl(currentMedia)?.sharerId === clientId,
+          });
+        } else {
+          // Ignore, it's probably a reconnection. A file may have been paused or resumed meanwhile (here or there)
+          if (
+            isFileShare(currentMedia) &&
+            data.paused !== store.get().roomPaused
+          ) {
+            if (data.paused) {
+              player.localPause();
+            } else {
+              player.localPlay();
+            }
+          }
+          return;
+        }
       }
       subsync.onVideoChange();
       // Before the old video and its tracks are cleared

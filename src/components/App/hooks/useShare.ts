@@ -8,7 +8,7 @@ import type { RoomStore } from "../roomState";
 import type { RoomCommands, SignalMessage } from "../socketEvents";
 import type { PlayerApi } from "./usePlayer";
 import type { ConvertApi } from "./useConvert";
-import { findSharer } from "../logic/media";
+import { findSharer, parseShareUrl } from "../logic/media";
 import { stripExtmapAllowMixed, tuneAnswerSdp } from "../logic/sdp";
 
 /**
@@ -61,25 +61,53 @@ export function useShare(opts: {
       store.set({ isPublishing: Boolean(stream) });
     };
 
-    const stopPublishing = async () => {
+    /**
+     * The room's video isn't this share anymore (it ended, or someone replaced it): close its connections and, unless
+     * we're just starting our own, give our stream back.
+     */
+    const leaveShare = ({ keepStream = false } = {}) => {
+      session.consumerConn?.close();
+      session.consumerConn = undefined;
+      Object.values(session.publisherConns).forEach((pc) => {
+        pc.close();
+      });
+      session.publisherConns = {};
+      if (keepStream) {
+        return;
+      }
       convert.stopConvert();
       if (session.localStream) {
-        cmd.leaveScreenShare();
         // We don't actually need to unmute if it's a fileshare but this is fine
         player.localSetMute(false);
       }
       session.localStream?.getTracks().forEach((track) => {
         track.stop();
       });
-      if (session.consumerConn) {
-        session.consumerConn.close();
-        session.consumerConn = undefined;
-      }
-      Object.values(session.publisherConns).forEach((pc) => {
-        pc.close();
-      });
-      session.publisherConns = {};
       setLocalStream(undefined, false);
+    };
+
+    /** Ends our share for everyone (offline: once we're back, see endLostShare) */
+    const stopPublishing = async () => {
+      if (session.localStream) {
+        cmd.leaveScreenShare();
+      }
+      leaveShare();
+    };
+
+    /**
+     * REC:host says the room shows our share, but this page has no stream for it: it was reloaded, or we stopped
+     * while offline. Ends the share and returns true.
+     */
+    const endLostShare = (media: string) => {
+      if (
+        session.localStream ||
+        store.get().ghost ||
+        parseShareUrl(media)?.sharerId !== clientId
+      ) {
+        return false;
+      }
+      cmd.leaveScreenShare();
+      return true;
     };
 
     /** The share couldn't be announced (the connection dropped while it was starting): give everything back */
@@ -345,6 +373,8 @@ export function useShare(opts: {
       startFileShare,
       startUrlShare,
       stopPublishing,
+      leaveShare,
+      endLostShare,
       setupRTCConnections,
       handleSignal,
     };

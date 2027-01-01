@@ -45,7 +45,7 @@ import { SyncIndicator } from "../PlayerArea";
 import { ConvertStatus } from "../picker/ConvertStatus";
 import { CallControl } from "../call/CallControl";
 import { openPickTogether, PickPill } from "../pick/PickTogether";
-import { isWebRTCShare } from "../logic/media";
+import { canStopMedia } from "../logic/media";
 import { GhostIndicator } from "./GhostIndicator";
 import { ScheduleChip } from "./Schedule";
 import { showMeeting } from "../call/meeting";
@@ -76,9 +76,8 @@ export const RoomTopBar = ({
     state.roomMedia,
     room.getMediaDisplayName(state.roomMedia),
   );
-  // Shares end with "Stop sharing" (by the sharer), so only other videos can be stopped from here
   const canStopVideo =
-    !ghost && !!state.roomMedia && !isWebRTCShare(state.roomMedia);
+    !ghost && canStopMedia(state.roomMedia, state.participants);
   // The host and the platform owner, while an AIOStreams stream is on (the server checks again)
   const canDownload = canDownloadVideo(state);
   const roomName = roomDisplayName(roomId, state.roomSettings.title);
