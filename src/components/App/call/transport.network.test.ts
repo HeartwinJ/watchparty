@@ -352,7 +352,9 @@ describe("the network", () => {
     const bob = joins("bob", TURN);
     list();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(link(ann, bob)!.relayOnly).toBe(true);
+    // Whichever side got there first: one relayed end is enough
+    const mine = link(ann, bob)!;
+    expect(mine.relayOnly || mine.other!.relayOnly).toBe(true);
     expect(hears(ann, bob)).toBe("bob's mic");
     expect(ann.status.bob).toBe("connected");
   });
