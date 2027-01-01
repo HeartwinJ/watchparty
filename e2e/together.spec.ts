@@ -100,6 +100,11 @@ test("a call goes on while the video is in picture-in-picture, then in fullscree
   await expect
     .poll(() => a.page.evaluate(() => Boolean(document.fullscreenElement)))
     .toBe(true);
+  // The page knows it too
+  await showControls(a.page);
+  await expect(
+    a.page.getByRole("button", { name: "Exit fullscreen" }),
+  ).toBeVisible();
   await shortcut(a.page, "Shift+C");
   const panel = a.page.getByRole("region", { name: "Chat" });
   await panel.getByRole("textbox", { name: "Message" }).fill("in fullscreen");

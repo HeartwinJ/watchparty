@@ -8,6 +8,8 @@ import {
 } from "./e2e/env.ts";
 
 const ARGS = [
+  // Nothing leaves this machine (the room page would load YouTube's player)
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
   "--use-fake-ui-for-media-stream",
   "--use-fake-device-for-media-stream",
 ];

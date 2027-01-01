@@ -98,9 +98,9 @@ export const test = base.extend<
         contexts.push(context);
         await noExternalIce(context);
         if (initScript) {
-          // Not on the blank page a context starts with (no localStorage there)
+          // Not on the blank page a context starts with, nor in frames that failed to load (no localStorage there)
           await context.addInitScript({
-            content: `if (location.protocol !== "about:") (${initScript})();`,
+            content: `if (/^https?:/.test(location.protocol)) (${initScript})();`,
           });
         }
         context.on("weberror", (e) => {
