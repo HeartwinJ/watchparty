@@ -267,6 +267,16 @@ describe("remembering the timing", () => {
     expect(timingOf(there)).toEqual({ offset: 1.5, scale: 1 });
   });
 
+  it("for a YouTube video, whichever form its link has", async () => {
+    await send(host, "CMD:host", "https://youtu.be/aqz-KE-bpKQ");
+    await send(ann, "CMD:subtitleOffset", 1.5);
+    const second = await app.createRoom(hostBrowser, {
+      video: "https://youtu.be/aqz-KE-bpKQ",
+    });
+    const there = await app.connect(hostBrowser, second);
+    expect(timingOf(there)).toEqual({ offset: 1.5, scale: 1 });
+  });
+
   it("a scale without an offset is worth keeping too", async () => {
     await send(ann, "CMD:subtitleTiming", { offset: 0, scale: 1.04 });
     expect(savedTiming(V)).toEqual({ offset: 0, scale: 1.04 });
