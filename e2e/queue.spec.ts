@@ -6,7 +6,6 @@ import {
   expectMedia,
   playUrl,
   playing,
-  seekBarTo,
   showControls,
   test,
 } from "./helpers.ts";
@@ -121,15 +120,15 @@ test("two people changing the queue at once end up with the same queue, with not
   expect(await titles(upNext(b.page))).toEqual(queued);
 
   // The same item removed by both at once: it goes, and nothing else with it
-  const remove = (page: Page, title: string) =>
-    upNext(page)
-      .getByRole("button", { name: `Remove ${title} from the queue` })
-      .click();
-  await Promise.all([
-    remove(a.page, queued[1]),
-    // Gone already on this side when the other click won
-    remove(b.page, queued[1]).catch(() => {}),
-  ]);
+  await Promise.all(
+    [a, b].map(({ page }) =>
+      upNext(page)
+        .getByRole("button", { name: `Remove ${queued[1]} from the queue` })
+        .click({ timeout: 3000 })
+        // Gone already on this side when the other click won
+        .catch(() => {}),
+    ),
+  );
   const left = queued.filter((t) => t !== queued[1]);
   for (const { page } of [a, b]) {
     await expect.poll(() => titles(upNext(page))).toEqual(left);
@@ -150,7 +149,16 @@ test("everyone's player ending at the same moment moves the queue on by one", as
   }
   await playUrl(a.page, `${LONG}#wp-name=Second`, { queue: true });
   await playUrl(a.page, `${SHORT}?third#wp-name=Third`, { queue: true });
-  await seekBarTo(a.page, 57);
+  await expectMedia(b.page, (m) => m.time > 2, "B has played a moment");
+  // Both players at the very end at once. Left alone, one of them is nearly always told about the next video before its own ends
+  await Promise.all(
+    [a, b].map(({ page }) =>
+      page.evaluate(() => {
+        const video = document.querySelector<HTMLVideoElement>("#leftVideo")!;
+        video.currentTime = video.duration - 0.1;
+      }),
+    ),
+  );
   for (const v of [a, b]) {
     await expectMedia(
       v.page,
