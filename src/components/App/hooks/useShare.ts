@@ -227,6 +227,12 @@ export function useShare(opts: {
         }
         session.wasMuted = player.current().isMuted();
         setLocalStream(stream, false);
+        const [picture] = stream.getVideoTracks();
+        if (picture) {
+          // "Stop sharing" in the browser's own bar, which can come before the room heard of the share
+          picture.onended = () =>
+            session.announced ? void stopPublishing() : abandonShare();
+        }
         // Warm the ICE server cache before viewers start connecting
         await getIceServers();
         if (session.localStream === stream) {

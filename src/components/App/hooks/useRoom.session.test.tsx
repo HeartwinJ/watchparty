@@ -12,6 +12,7 @@ import {
   resetPeers,
 } from "../../../test/browserFakes";
 import { status } from "../../../test/fakeHttp";
+import { resetIceServersCache } from "../../../utils/iceServers";
 import {
   hostState,
   MOVIE,
@@ -201,6 +202,20 @@ describe("subtitles", () => {
     expect(r.room().subtitles.getOffset()).toBe(4);
   });
 
+  it("'Just me' is for one video: on the next one a nudge is for everyone again", async () => {
+    const r = await openRoom();
+    await r.does(({ subtitles }) => {
+      subtitles.setScope("me");
+      subtitles.nudgeOffset(-0.5);
+    });
+    expect(r.sent("CMD:subtitleOffset")).toEqual([]);
+    await r.receive("REC:host", hostState({ video: MOVIE, subtitleOffset: 2 }));
+    expect(r.state().subtitleScope).toBe("everyone");
+    expect(r.room().subtitles.getOffset()).toBe(2);
+    await r.does((room) => room.subtitles.nudgeOffset(0.5));
+    expect(r.sent("CMD:subtitleOffset")).toEqual([[2.5]]);
+  });
+
   it("nudges keep the time scale; setting the timing and Reset change both", async () => {
     const r = await openRoom({
       host: { subtitleOffset: 1, subtitleScale: 1.041667 },
@@ -321,6 +336,52 @@ describe("sharing", () => {
       expect(r.sent("CMD:leaveScreenShare")).toEqual([]);
     },
   );
+
+  it.each([
+    ["in the room", (r: OpenRoom) => r.room().share.stopPublishing()],
+    [
+      "in the browser's own bar",
+      // The browser ends every track, and only says so once
+      (r: OpenRoom) => r.devices.tracks.forEach((t) => t.dispatch("ended")),
+    ],
+  ])(
+    "stopped %s before the room knew of it: no share without a picture",
+    async (_where, stop) => {
+      resetIceServersCache();
+      let answer!: (list: unknown) => void;
+      const r = await openRoom({
+        http: {
+          "GET /iceServers": () => new Promise((resolve) => (answer = resolve)),
+        },
+      });
+      let starting!: Promise<void>;
+      await act(
+        async () => void (starting = r.room().share.startScreenShare()),
+      );
+      await waitFor(() => expect(answer).toBeDefined());
+      expect(r.state().isPublishing).toBe(true);
+      await act(async () => void stop(r));
+      await act(async () => {
+        answer([{ urls: "stun:stun.example.com:3478" }]);
+        await starting;
+      });
+      expect(r.sent("CMD:joinScreenShare")).toEqual([]);
+      expect(r.state().isPublishing).toBe(false);
+      expect(new Set(r.devices.tracks.map((t) => t.readyState))).toEqual(
+        new Set(["ended"]),
+      );
+      resetIceServersCache();
+    },
+  );
+
+  it("stopped in the browser's own bar right after the room heard of it: it ends for everyone", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.share.startScreenShare());
+    expect(r.sent("CMD:joinScreenShare")).toHaveLength(1);
+    await act(async () => r.devices.tracks.forEach((t) => t.dispatch("ended")));
+    expect(r.sent("CMD:leaveScreenShare")).toHaveLength(1);
+    expect(r.state().isPublishing).toBe(false);
+  });
 
   it("leaving the page ends the share and the capture, while still connected", async () => {
     const r = await sharing();
