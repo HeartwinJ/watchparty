@@ -764,9 +764,11 @@ export class Room {
     });
   };
 
-  /** The current socket of a person in the room */
+  /** The current socket of a person in the room (none once it's deleted: io.of() would recreate its namespace) */
   public socketOf = (clientId: string): Socket | undefined =>
-    this.io.of(this.roomId).sockets.get(this.socketIdMap[clientId]);
+    this.destroyed
+      ? undefined
+      : this.io.of(this.roomId).sockets.get(this.socketIdMap[clientId]);
 
   public historySnapshot = (): PlaybackSnapshot => ({
     video: this.video,
