@@ -145,3 +145,23 @@ describe("guest grant tokens", () => {
     expect(newGuestId()).not.toBe(id);
   });
 });
+
+describe("the guest key", () => {
+  it("stays the same, so guests keep their rooms after an update, and isn't the session secret", () => {
+    const key = deriveGuestKey("fixed-secret");
+    expect(key.toString("hex")).toBe(
+      "1225f0a3828436ef862f87010553b5185e7de9411bec33459b61104b3c308673",
+    );
+    const plain = Buffer.from("fixed-secret");
+    const token = signGuestGrants(plain, [
+      {
+        roomId: "/r",
+        epoch: 0,
+        guestId: "guest-abc-123",
+        expiresAt: Date.now() + 1000,
+      },
+    ]);
+    expect(verifyGuestGrants(plain, token)).toHaveLength(1);
+    expect(verifyGuestGrants(key, token)).toEqual([]);
+  });
+});

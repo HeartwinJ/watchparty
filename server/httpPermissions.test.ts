@@ -480,7 +480,9 @@ function routesOf(app: TestApp) {
         expect(layer.slash).toBe(true);
         walk(layer.handle.stack);
       } else {
-        middleware.push(layer.name + (layer.slash ? "" : " (under a path)"));
+        // Express tells error handlers by their four parameters
+        const name = layer.handle.length === 4 ? "error handler" : layer.name;
+        middleware.push(name + (layer.slash ? "" : " (under a path)"));
       }
     }
   };
@@ -584,6 +586,8 @@ describe("with accounts", () => {
     expect(middleware).toEqual([
       "jsonParser",
       "rawParser",
+      // A body they couldn't read
+      "error handler",
       "compression",
       // /addon/*
       "requireMember (under a path)",
@@ -591,6 +595,8 @@ describe("with accounts", () => {
       // Missing build files, and the page itself for every other path
       "<anonymous> (under a path)",
       "<anonymous> (under a path)",
+      // What any route throws
+      "error handler",
     ]);
   });
 

@@ -125,17 +125,24 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
       return;
     case "queue": {
       const item = getWatchlistItem(db, userId, cmd.id);
-      // Checked before it leaves the list
       if (!item?.url || queueIsFull(room, socket)) {
         return;
       }
-      removeWatchlistItem(db, userId, item.id);
-      emitWatchlist(room, userId);
-      await playlistAdd(room, socket, item.url, {
-        name: item.title,
-        img: item.poster,
-        meta: null,
-      });
+      // It leaves the list only when it gets into the queue (which may fill up during the title lookup), and only gets
+      // in if it's still on the list: pressing twice, or removing it meanwhile, doesn't queue it again
+      await playlistAdd(
+        room,
+        socket,
+        item.url,
+        { name: item.title, img: item.poster, meta: null },
+        () => {
+          const removed = Boolean(removeWatchlistItem(db, userId, item.id));
+          if (removed) {
+            emitWatchlist(room, userId);
+          }
+          return removed;
+        },
+      );
       return;
     }
     case "open": {

@@ -472,9 +472,26 @@ export function createExploreRouter(opts: ExploreRouterOptions) {
       const defs = exploreRowDefs(taste.genres);
       const tasteRows = defs.filter((d) => d.id.startsWith("taste:")).length;
       const eager = tasteRows + EAGER_ROWS;
-      const pages = await Promise.allSettled(
-        defs.slice(0, eager).map((d) => rowPage(discover, d, 0, taste.exclude)),
-      );
+      // The hero's pool: the first pages of the taste and popular lists (the same
+      // requests: asked for together, so that a catalog that hangs is waited for once)
+      const poolSources: RowSource[] = [
+        ...defs.slice(0, tasteRows).flatMap((d) => d.sources),
+        { type: "movie", catalog: "popular", genre: null },
+        { type: "series", catalog: "popular", genre: null },
+        { type: "anime", catalog: "trending", genre: null },
+      ];
+      const [pages, pool] = await Promise.all([
+        Promise.allSettled(
+          defs
+            .slice(0, eager)
+            .map((d) => rowPage(discover, d, 0, taste.exclude)),
+        ),
+        Promise.allSettled(
+          poolSources.map((s) =>
+            discover.list(s.type, s.genre, { catalog: s.catalog }),
+          ),
+        ),
+      ]);
       const rows: ExploreRow[] = [];
       defs.forEach((d, i) => {
         if (i >= eager) {
@@ -499,18 +516,6 @@ export function createExploreRouter(opts: ExploreRouterOptions) {
           });
         }
       });
-      // The hero's pool: the first pages of the taste and popular lists (cached by now)
-      const poolSources: RowSource[] = [
-        ...defs.slice(0, tasteRows).flatMap((d) => d.sources),
-        { type: "movie", catalog: "popular", genre: null },
-        { type: "series", catalog: "popular", genre: null },
-        { type: "anime", catalog: "trending", genre: null },
-      ];
-      const pool = await Promise.allSettled(
-        poolSources.map((s) =>
-          discover.list(s.type, s.genre, { catalog: s.catalog }),
-        ),
-      );
       const hero = pickHero(
         pool.flatMap((p) => (p.status === "fulfilled" ? [p.value] : [])),
         taste,

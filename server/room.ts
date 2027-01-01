@@ -791,8 +791,8 @@ export class Room {
     this.videoMeta = meta;
     this.videoTS = position;
     this.paused = true;
-    setLoadedTiming(this, loadSubtitleTiming(this, video, meta));
-    this.subtitleSync.reset(video, hasSubtitleTiming(this));
+    setLoadedTiming(this, loadSubtitleTiming(this, url, meta));
+    this.subtitleSync.reset(url, hasSubtitleTiming(this));
     this.sponsor.reset(this.video);
     this.episodes.reset(this.video);
     this.usage.play(this.roomId, url, meta, null, name);

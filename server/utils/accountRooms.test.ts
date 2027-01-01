@@ -5,6 +5,7 @@ import {
   describeAccountRoom,
   listMyRooms,
   nowPlayingOf,
+  PEOPLE_MAX,
   recordAccountRoom,
 } from "./accountRooms.ts";
 
@@ -224,5 +225,46 @@ describe("describeAccountRoom", () => {
         },
       ),
     ).toMatchObject({ notifications: false });
+  });
+});
+
+describe("describeAccountRoom: what it lets through", () => {
+  const row = { roomId: "/r", data: null, lastUpdateTime: 1, createdAt: 1 };
+  const loaded = (over: object) =>
+    ({
+      video: "https://cdn.example.com/x.mp4",
+      videoMeta: meta,
+      roster: [],
+      nameMap: {},
+      roomSettings: { title: "", notifications: false },
+      access: { enabled: true },
+      schedule: null,
+      lastUpdateTime: new Date(1),
+      ...over,
+    }) as unknown as NonNullable<Parameters<typeof describeAccountRoom>[1]>;
+
+  it("only http(s) posters", () => {
+    const posterOf = (poster: string) =>
+      describeAccountRoom(row, loaded({ videoMeta: { ...meta, poster } }))
+        .poster;
+    expect(posterOf("https://img.example.com/p.jpg")).toBe(
+      "https://img.example.com/p.jpg",
+    );
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "//x/y"]) {
+      expect([bad, posterOf(bad)]).toEqual([bad, null]);
+    }
+  });
+
+  it("names a few people and counts everyone", () => {
+    const roster = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}` }));
+    const room = describeAccountRoom(
+      row,
+      loaded({ roster, nameMap: { p0: "Ann" } }),
+    );
+    expect(room.people).toEqual([
+      "Ann",
+      ...Array<string>(PEOPLE_MAX - 1).fill("Someone"),
+    ]);
+    expect(room.peopleNow).toBe(8);
   });
 });
