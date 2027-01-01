@@ -24,6 +24,7 @@ import {
   expandYouTubeLink,
 } from "./utils/youtube.ts";
 import { Room } from "./room.ts";
+import { removeFromCall } from "./room/call.ts";
 import {
   isGhostConnection,
   parseGhostSpectate,
@@ -1161,22 +1162,30 @@ export function createApp(
 
   /**
    * Disconnects every socket of an account (after disabling it or bumping its session epoch, so it can't keep using
-   * rooms it's already in), or only those `which` picks. Returns how many were disconnected.
+   * rooms it's already in), or only those `which` picks. They're out of the voice call right away, like after a kick
+   * (with every socket gone, also a member who was reconnecting). Returns how many were disconnected.
    */
   function disconnectUser(
     userId: string,
-    which: (s: Socket) => boolean = () => true,
+    which?: (s: Socket) => boolean,
   ): number {
-    let count = 0;
+    const sockets: Socket[] = [];
     for (const nsp of io._nsps.values()) {
       for (const s of nsp.sockets.values()) {
-        if (s.data?.userId === userId && which(s)) {
-          s.disconnect();
-          count += 1;
+        if (s.data?.userId === userId && (!which || which(s))) {
+          sockets.push(s);
         }
       }
     }
-    return count;
+    for (const room of rooms.values()) {
+      removeFromCall(room, (data) =>
+        which ? sockets.some((s) => s.data === data) : data?.userId === userId,
+      );
+    }
+    for (const s of sockets) {
+      s.disconnect();
+    }
+    return sockets.length;
   }
 
   /** Deletes usage and audit events older than `retentionDays` (usage.ts, audit.ts; 0 keeps them by age) */
