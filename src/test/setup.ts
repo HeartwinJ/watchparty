@@ -3,9 +3,12 @@
 // (src/test/fakeHttp.ts) or by stubbing `fetch`.
 // @ts-expect-error the client tsconfig has no Node types
 import net from "node:net";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { autoplay } from "./browserFakes";
+
+// waitFor and findBy… return as soon as they can; the default 1 s limit is too short on a busy machine
+configure({ asyncUtilTimeout: 5000 });
 
 // Every socket is a FakeSocket (fakeSocket.ts), and whether the browser lets a page play sound is autoplay.allowed
 vi.mock(

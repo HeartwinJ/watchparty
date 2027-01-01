@@ -302,4 +302,110 @@ describe("joining", () => {
     expect(r.state().call).toMatchObject({ status: "idle", busy: false });
     expect(r.state().call.micError).toBeTruthy();
   });
+
+  it("with the camera already on in the preview, Bob sees us from the start", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.call.setCamera(true));
+    // Only on our screen until we join
+    expect(calls(r)).toEqual([]);
+    await r.does((room) => room.call.join());
+    expect(joinOf(r).camera).toBe(true);
+    await listed(r);
+    const camera = r.devices.tracks.find((t) => t.kind === "video");
+    expect(bobGets().video).toBe(camera);
+    // One offer was enough: the camera didn't need another
+    expect(
+      r.sent("CMD:callSignal").filter(([m]: any) => m.description),
+    ).toHaveLength(1);
+  });
+
+  it("without a camera joins with the voice, and V in the call changes nothing for the others", async () => {
+    const r = await openRoom();
+    const open = r.devices.getUserMedia.getMockImplementation()!;
+    r.devices.getUserMedia.mockImplementation(async (c) => {
+      if (c.video) {
+        throw new DOMException("denied", "NotAllowedError");
+      }
+      return open(c);
+    });
+    await r.does((room) => room.call.setCamera(true));
+    expect(r.state().call).toMatchObject({
+      camera: false,
+      cameraError: "blocked",
+    });
+    await r.does((room) => room.call.join());
+    expect(joinOf(r).camera).toBe(false);
+    await listed(r);
+    await r.does((room) => room.call.toggleCamera());
+    expect(r.state().call.status).toBe("joined");
+    expect(calls(r).filter((m) => m.camera === true)).toEqual([]);
+  });
+
+  it("the voice is cleaned up by the browser, and the chosen camera is remembered", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.call.setCameraDevice("cam-2"));
+    await r.does((room) => room.call.setCamera(true));
+    expect(r.devices.getUserMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        video: expect.objectContaining({ deviceId: { exact: "cam-2" } }),
+      }),
+    );
+    expect(window.localStorage.getItem("wp-call-camera")).toBe("cam-2");
+    await r.does((room) => room.call.join());
+    expect(r.devices.getUserMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        audio: expect.objectContaining({
+          echoCancellation: true,
+          noiseSuppression: true,
+        }),
+      }),
+    );
+  });
+
+  it("is waited for again when a restarted server has forgotten the call", async () => {
+    const r = await inCall();
+    await r.drop();
+    expect(r.state().call.status).toBe("joined");
+    await r.connect();
+    await r.receive("REC:callState", { members: [] });
+    expect(r.state().call.status).toBe("joining");
+    expect(states(r)).toEqual(["live"]);
+  });
+});
+
+describe("the host", () => {
+  const by = { id: "bob", name: "Bob" };
+
+  it("mutes us and turns our camera off; we can turn both on again", async () => {
+    const r = await inCall();
+    await r.does((room) => room.call.setCamera(true));
+    await r.receive("REC:callModerated", { action: "mute", by });
+    expect(r.devices.tracks[0].enabled).toBe(false);
+    expect(calls(r).at(-1)).toEqual({ action: "state", muted: true });
+    await r.receive("REC:callModerated", { action: "camera", by });
+    await waitFor(() => expect(states(r, "video")).toEqual(["ended"]));
+    expect(calls(r).at(-1)).toEqual({ action: "state", camera: false });
+    expect(bobGets().video).toBeNull();
+    await r.does((room) => room.call.toggleMute());
+    await r.does((room) => room.call.toggleCamera());
+    expect(r.devices.tracks[0].enabled).toBe(true);
+    expect(states(r, "video")).toEqual(["ended", "live"]);
+  });
+
+  it("removing us also forgets the call for the next reload", async () => {
+    const r = await inCall();
+    const kept = () =>
+      Object.keys(window.sessionStorage).filter((k) => k.startsWith("wp-call"));
+    expect(kept()).toHaveLength(1);
+    await r.receive("REC:callModerated", { action: "remove", by });
+    expect(kept()).toEqual([]);
+  });
+
+  it("asks the server to mute or remove someone", async () => {
+    const r = await openRoom({ role: "host" });
+    await r.does((room) => room.call.moderate("bob", "remove"));
+    expect(r.sent("CMD:callModerate")).toEqual([
+      [{ action: "remove", clientId: "bob" }],
+    ]);
+  });
 });
