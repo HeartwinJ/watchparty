@@ -356,6 +356,9 @@ export function createAuth(opts: {
           res.status(400).json({ error: "invalid_password" });
           return;
         }
+        // Counted before checking the password, so parallel attempts can't slip through
+        accountLimiter.hit(userKey, t);
+        accountLimiter.hit(ipKey, t);
         const user = getUserById(db, account.id)!;
         // scrypt + timingSafeEqual: a constant-time check
         const ok = await verifyPassword(
@@ -363,8 +366,6 @@ export function createAuth(opts: {
           user.passwordHash,
         );
         if (!ok) {
-          accountLimiter.hit(userKey, now());
-          accountLimiter.hit(ipKey, now());
           recordAudit(
             db,
             {
@@ -377,6 +378,9 @@ export function createAuth(opts: {
           res.status(401).json({ error: "invalid_credentials" });
           return;
         }
+        // Only wrong passwords count
+        accountLimiter.refund(userKey);
+        accountLimiter.refund(ipKey);
         const hash = await hashPassword(newPassword);
         // Logged out, disabled, deleted or given another password while we were hashing
         if (
