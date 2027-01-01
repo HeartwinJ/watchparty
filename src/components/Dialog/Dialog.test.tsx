@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { isModalOpen } from "../App/shell/shortcuts";
 import { Drawer, Modal } from "./Dialog";
 
 type Shell = React.ComponentType<{
@@ -85,6 +86,22 @@ describe.each(shells)("%s", (_name, Shell) => {
     escape();
     await gone();
     expect(document.activeElement).toBe(button("Open"));
+  });
+
+  it("counts as closed while it fades out, so / works right after Esc", async () => {
+    render(<Page Shell={Shell} />);
+    act(() => button("Open").click());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Name")),
+    );
+    expect(isModalOpen()).toBe(true);
+    escape();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(isModalOpen()).toBe(false);
+    act(() => button("Open").click());
+    expect(isModalOpen()).toBe(true);
+    escape();
+    await gone();
   });
 
   it("doesn't pull the focus back from where the person moved it while it closed", async () => {

@@ -8,6 +8,7 @@ import {
   focusPlayer,
   media,
   playing,
+  shortcut,
   showControls,
   test,
 } from "./helpers.ts";
@@ -73,6 +74,22 @@ test("controls focused with the keyboard get their own keys; after a click Space
   await key.press("Space");
   await expectMedia(page, (m) => m.paused, "Space pauses after a click");
   await expect(hide).toBeVisible();
+});
+
+test("/ right after Esc opens the picker again, ready to type", async ({
+  join,
+  baseURL,
+}) => {
+  const { page } = await join(await createRoom(baseURL!), "A");
+  const input = page.getByRole("combobox", { name: "Search or paste a link" });
+  await shortcut(page, "/");
+  await expect(input).toBeFocused();
+  // While the first one still fades out
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("heron");
+  await expect(input).toHaveValue("heron");
 });
 
 test("a whole evening without a mouse: pick a video, pause, subtitles menu, settings, chat", async ({
