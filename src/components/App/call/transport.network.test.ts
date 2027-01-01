@@ -278,6 +278,8 @@ describe("leaving", () => {
     expect(network.all).toHaveLength(made);
     bob.transport.close();
     restarts.mockClear();
+    // A restart in the last second may still be gathering candidates
+    await settle();
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(restarts).not.toHaveBeenCalled();
