@@ -361,6 +361,25 @@ describe("moving around", () => {
   });
 });
 
+describe("the account dialog on Home", () => {
+  it("closes with Escape and gives the keyboard focus back to the menu's button", async () => {
+    await openApp("/", {
+      as: MEMBER,
+      http: { "GET /account": { ...MEMBER, createdAt: 1 } },
+    });
+    const more = await button("More options");
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Account/ }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(more));
+  });
+});
+
 describe("making a room", () => {
   it("a double click makes one", async () => {
     let made!: (r: unknown) => void;
