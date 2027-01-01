@@ -5,13 +5,20 @@
 //   everyone else saw, not only the sender.
 // - `app.settle()` waits for a round trip with every socket, so a test never needs a fixed sleep.
 // - `startApp({ clock: true })` fakes Date and timers; `app.advance(ms)` runs them. Sockets and HTTP stay real.
+// - `app.everything()` is the whole database plus the rooms' memory: compare it before and after a command to
+//   show that nothing changed.
+// - `startApp({ file: true })` keeps the database in a file, so `app.restart()` starts the app again on it.
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { vi } from "vitest";
 import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import defaultConfig from "../config.ts";
 import { createApp, type AppConfig } from "../app.ts";
 import { Room } from "../room.ts";
+import { ROOM_IDLE_UNLOAD_MS } from "../roomLifecycle.ts";
 import { openDatabase } from "../utils/db.ts";
 import { setYoutubeClient } from "../utils/youtube.ts";
 
@@ -129,13 +136,16 @@ export class Person {
   readonly clientId: string;
   readonly sessionId: string;
   readonly browser: Browser;
+  readonly roomId: string;
   log: ReceivedEvent[] = [];
 
   constructor(
     socket: ClientSocket,
     ids: { clientId: string; sessionId: string },
     browser: Browser,
+    roomId: string,
   ) {
+    this.roomId = roomId;
     this.socket = socket;
     this.clientId = ids.clientId;
     this.sessionId = ids.sessionId;
@@ -161,19 +171,50 @@ export class Person {
   clear() {
     this.log = [];
   }
+
+  /** Everything received except the positions that go out every second */
+  heard(): ReceivedEvent[] {
+    return this.log.filter((e) => e.event !== "REC:tsMap");
+  }
+
+  /** The names of what was received, in order (without the positions) */
+  events(): string[] {
+    return this.heard().map((e) => e.event);
+  }
+
+  /** This person's chat lines and commands as [who, cmd or "chat", msg] */
+  lines(): [string, string, string | undefined][] {
+    return this.got<ChatMessage>("REC:chat").map((m) => [
+      m.id,
+      m.cmd ?? "chat",
+      m.msg,
+    ]);
+  }
 }
 
 export class TestApp {
   readonly ctx: ReturnType<typeof createApp>;
   readonly people: Person[] = [];
   readonly fakeClock: boolean;
+  readonly config: Partial<AppConfig>;
+  /** The database's file, null while it's in memory */
+  readonly file: string | null;
   base = "";
+  /** Signed in as the platform owner, for invites */
+  private inviter: Browser | undefined;
+  private closed = false;
 
-  constructor(config: Partial<AppConfig>, fakeClock: boolean) {
+  constructor(
+    config: Partial<AppConfig>,
+    fakeClock: boolean,
+    file: string | null,
+  ) {
     this.fakeClock = fakeClock;
+    this.config = config;
+    this.file = file;
     this.ctx = createApp({
       config: { ...TEST_CONFIG, ...config },
-      db: openDatabase(":memory:"),
+      db: openDatabase(file ?? ":memory:"),
     });
     if (fakeClock) {
       // Clients hang up once the clock passes their ping deadline, so moving it on by hours would drop everyone
@@ -203,8 +244,13 @@ export class TestApp {
 
   /** A member who accepted an invite the owner made */
   async member(username: string) {
-    const owner = await this.owner();
-    const invite = await ok(owner.post("/admin/invites"));
+    this.inviter ??= await this.owner();
+    let invite = await this.inviter.post("/admin/invites");
+    if (invite.status === 401) {
+      // Its session expired on the fake clock
+      this.inviter = await this.owner();
+      invite = await ok(this.inviter.post("/admin/invites"));
+    }
     const browser = this.browser();
     const accepted = await ok(
       browser.post(`/invites/${invite.json.token}/accept`, {
@@ -253,6 +299,56 @@ export class TestApp {
     return row && JSON.parse(row.data);
   }
 
+  /** Every row of every table */
+  dump(): Record<string, unknown[]> {
+    const tables = this.db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all() as { name: string }[];
+    return Object.fromEntries(
+      tables.map(({ name }) => [
+        name,
+        this.db
+          .prepare(`SELECT * FROM "${name}"`)
+          .all()
+          .map((row) => ({ ...row })),
+      ]),
+    );
+  }
+
+  /** The database and everything the loaded rooms hold in memory, to show that a command changed nothing */
+  everything() {
+    const rooms = [...this.ctx.rooms].map(([roomId, room]) => [
+      roomId,
+      {
+        ...JSON.parse(room.serialize()),
+        names: { ...room.nameMap },
+        pictures: { ...room.pictureMap },
+        roster: room.getRosterForApp(),
+        tsMap: { ...room.tsMap },
+        call: room.call.snapshot(),
+        pick: room.pick.snapshot(),
+        readyCheck: room.readyCheck.getState(),
+        nextEpisode: room.nextEpisode.snapshot(),
+        sponsor: room.sponsor.snapshot(),
+        episodes: room.episodes.snapshot(),
+        duration: room.history.durationOf(room.video ?? ""),
+        chatLineWaiting: room.settingsChat !== undefined,
+      },
+    ]);
+    return { db: this.dump(), rooms: Object.fromEntries(rooms) };
+  }
+
+  /** Every event the server registered a handler for on someone's socket */
+  commands(person: Person): string[] {
+    const internal = ["disconnect", "disconnecting", "error", "test:barrier"];
+    return (this.serverSocket(person)?.eventNames() ?? [])
+      .map(String)
+      .filter((name) => !internal.includes(name))
+      .sort();
+  }
+
   /**
    * Opens the room page's socket. Rejects with the server's connect_error when refused. Pass an earlier person's
    * `clientId`/`sessionId` to come back as them.
@@ -278,7 +374,7 @@ export class TestApp {
       autoConnect: false,
     });
     // Logs from before the connection, so the snapshots a joiner gets are never missed
-    const person = new Person(socket, { clientId, sessionId }, browser);
+    const person = new Person(socket, { clientId, sessionId }, browser, roomId);
     try {
       await new Promise<void>((resolve, reject) => {
         socket.once("connect", resolve);
@@ -357,7 +453,37 @@ export class TestApp {
     await this.advance(1000);
   }
 
+  /** Everyone leaves and the room is unloaded after hours of idling, as the save loop does it */
+  async unload(roomId: string) {
+    for (const person of this.people) {
+      if (person.socket.connected && person.roomId === roomId) {
+        await this.leave(person);
+      }
+    }
+    await this.jump(ROOM_IDLE_UNLOAD_MS + 1000);
+    this.ctx.persist();
+    if (this.ctx.rooms.has(roomId)) {
+      throw new Error(`${roomId} is still loaded`);
+    }
+  }
+
+  /** Stops the app as on SIGTERM (or, with `crash`, without saving anything) and starts a new one on the same file */
+  async restart(opts: { crash?: boolean } = {}): Promise<TestApp> {
+    if (!this.file) {
+      throw new Error("startApp({ file: true }) first");
+    }
+    if (!opts.crash) {
+      this.ctx.saveAndClose();
+    }
+    await this.close();
+    return listen(new TestApp(this.config, this.fakeClock, this.file));
+  }
+
   async close() {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
     for (const person of this.people) {
       person.socket.disconnect();
     }
@@ -394,10 +520,24 @@ async function ok(reply: Promise<Reply>) {
 }
 
 let running: TestApp[] = [];
+let tempDirs: string[] = [];
+
+async function listen(app: TestApp) {
+  running.push(app);
+  await new Promise<void>((r) => app.ctx.server.listen(0, "127.0.0.1", r));
+  const { port } = app.ctx.server.address() as AddressInfo;
+  app.base = `http://127.0.0.1:${port}`;
+  return app;
+}
 
 /** Starts the app. `config` overrides settings (every integration is off); `ADMIN_PASSWORD: ""` is open mode. */
 export async function startApp(
-  opts: { config?: Partial<AppConfig>; clock?: boolean } = {},
+  opts: {
+    config?: Partial<AppConfig>;
+    clock?: boolean;
+    /** Keep the database in a file, for app.restart() */
+    file?: boolean;
+  } = {},
 ): Promise<TestApp> {
   if (opts.clock) {
     vi.useFakeTimers({
@@ -415,12 +555,13 @@ export async function startApp(
     apiKey: "",
     fetchFn: () => Promise.reject(new Error("no network in tests")),
   });
-  const app = new TestApp(opts.config ?? {}, Boolean(opts.clock));
-  running.push(app);
-  await new Promise<void>((r) => app.ctx.server.listen(0, "127.0.0.1", r));
-  const { port } = app.ctx.server.address() as AddressInfo;
-  app.base = `http://127.0.0.1:${port}`;
-  return app;
+  let file: string | null = null;
+  if (opts.file) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wp-test-"));
+    tempDirs.push(dir);
+    file = path.join(dir, "watchparty.db");
+  }
+  return listen(new TestApp(opts.config ?? {}, Boolean(opts.clock), file));
 }
 
 /** Call from afterEach: closes every app and puts the real clock back */
@@ -429,6 +570,9 @@ export async function stopApps() {
   running = [];
   for (const app of apps) {
     await app.close();
+  }
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
   vi.useRealTimers();
 }
