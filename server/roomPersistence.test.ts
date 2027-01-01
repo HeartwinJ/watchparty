@@ -56,6 +56,7 @@ const MEMORY_ONLY = [
   "settingsChat",
   "historyBroadcastTimer",
   // Rate limits
+  "floodLimits",
   "issueLimiter",
   "settingsLimiter",
   "scheduleLimiter",

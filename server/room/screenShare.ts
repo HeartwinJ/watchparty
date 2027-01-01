@@ -32,6 +32,9 @@ function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
     );
     return;
   }
+  if (!room.floodLimits.allow("video", socket)) {
+    return;
+  }
   if (data.file) {
     room.cmdHost(socket, "fileshare://" + socket.clientId);
   } else {

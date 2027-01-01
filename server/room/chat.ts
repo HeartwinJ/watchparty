@@ -3,6 +3,9 @@ import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
 import type { SocketHandlers } from "./types.ts";
 
+/** Connections whose page sent its name: it does so by itself when it connects, later ones are someone's doing */
+const named = new WeakSet<Socket>();
+
 export function registerChatHandlers(
   room: Room,
   { socket, on, hostOnly }: SocketHandlers,
@@ -29,6 +32,10 @@ function changeUserName(room: Room, socket: Socket, data: unknown) {
   if (typeof data !== "string" || !data || data.length > 50) {
     return;
   }
+  if (named.has(socket) && !room.floodLimits.allow("name", socket)) {
+    return;
+  }
+  named.add(socket);
   room.nameMap[socket.clientId] = data;
   room.usage.rename(socket.id, data);
   room.io.of(room.roomId).emit("REC:nameMap", room.nameMap);
@@ -68,6 +75,10 @@ function sendChatMessage(room: Room, socket: Socket, raw: unknown) {
 
   // Require both reply fields or neither.
   if (Boolean(replyToId) !== Boolean(replyToTimestamp)) {
+    return;
+  }
+
+  if (!room.floodLimits.allow("chat", socket)) {
     return;
   }
 

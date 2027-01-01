@@ -57,6 +57,9 @@ export function registerPlaybackHandlers(
 }
 
 function startHosting(room: Room, socket: Socket, data: string) {
+  if (!room.floodLimits.allow("video", socket)) {
+    return;
+  }
   if (isYouTubeListOrPage(data)) {
     return hostYouTubeList(room, socket, data);
   }

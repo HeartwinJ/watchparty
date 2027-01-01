@@ -103,6 +103,10 @@ describe("messages", () => {
     expect(texts()).toEqual([]);
     await say(b, "x".repeat(10_000));
     for (let i = 0; i < 104; i++) {
+      if (i % 10 === 0) {
+        // No faster than one person may (floodLimits.test.ts)
+        await app.advance(10_000);
+      }
       b.emit("CMD:chat", "m" + i);
     }
     await app.settle();

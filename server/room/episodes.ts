@@ -46,6 +46,10 @@ async function episodePlay(room: Room, socket: Socket, raw: unknown) {
     fail("unavailable");
     return;
   }
+  if (cmd.mode === "play" && !room.floodLimits.allow("video", socket)) {
+    fail("busy");
+    return;
+  }
   const { hostChanges } = room;
   const play = cmd.mode === "play" ? ++room.episodePlays : null;
   const result = await resolver(current, cmd.id);

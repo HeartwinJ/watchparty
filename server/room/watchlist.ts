@@ -121,7 +121,9 @@ async function watchlistCommand(room: Room, socket: Socket, raw: unknown) {
       }
       return;
     case "play":
-      playWatchlistItem(room, userId, cmd.id, socket);
+      if (room.floodLimits.allow("video", socket)) {
+        playWatchlistItem(room, userId, cmd.id, socket);
+      }
       return;
     case "queue": {
       const item = getWatchlistItem(db, userId, cmd.id);

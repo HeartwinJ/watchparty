@@ -21,6 +21,7 @@ import {
   DEFAULT_ROOM_SETTINGS,
   normalizeRoomSettings,
 } from "./roomSettings.ts";
+import { FloodLimits } from "./floodLimits.ts";
 import { ReadyCheck } from "./readyCheck.ts";
 import type {
   EpisodeResolver,
@@ -222,6 +223,10 @@ export class Room {
   public subtitleOffsetChatTimer: NodeJS.Timeout | undefined = undefined;
   /** How long the subtitle offset has to stay unchanged before it's announced in chat */
   public static SUBTITLE_OFFSET_CHAT_DELAY_MS = 1500;
+  /** Whether everyone is the same account (open mode); set by app.ts */
+  public static sharedAccount = false;
+  /** How fast a person can chat, rename themselves and change the video (floodLimits.ts) */
+  public floodLimits = new FloodLimits(Room.sharedAccount);
   public issueLimiter = createIssueLimiter();
   public settingsLimiter = createSettingsLimiter();
   /** CMD:schedule changes: 10 per minute per room */

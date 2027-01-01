@@ -83,7 +83,11 @@ export function playQueueItem(room: Room, url: string, by: string): boolean {
  */
 function playlistPlay(room: Room, socket: Socket, raw: unknown) {
   const { index, url } = (raw ?? {}) as Record<string, unknown>;
-  if (url !== undefined && isItemAt(room, index, url)) {
+  if (
+    url !== undefined &&
+    isItemAt(room, index, url) &&
+    room.floodLimits.allow("video", socket)
+  ) {
     playAt(room, index, socket);
   }
 }

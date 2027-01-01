@@ -179,6 +179,9 @@ export function createApp(
     ? (userId, roomId) => recordAccountRoom(db, userId, roomId)
     : null;
 
+  // Limits per person go by browser when everyone is the same account
+  Room.sharedAccount = !auth.authRequired;
+
   // Ghost spectate (ghost.ts): never in open mode, where everyone is the platform owner
   Room.ghostSpectate =
     parseGhostSpectate(config.GHOST_SPECTATE) && auth.authRequired;

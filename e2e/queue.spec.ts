@@ -4,6 +4,7 @@ import {
   SHORT,
   createRoom,
   expectMedia,
+  moreMenu,
   playUrl,
   playing,
   showControls,
@@ -182,9 +183,7 @@ test("Stop video clears the player for everyone and keeps the queue", async ({
   await expectMedia(b.page, playing(LONG), "B plays it too");
   await playUrl(a.page, `${SHORT}#wp-name=Later`, { queue: true });
 
-  await showControls(b.page);
-  await b.page.getByRole("button", { name: "More", exact: true }).click();
-  await b.page.getByRole("menuitem", { name: "Stop video" }).click();
+  await moreMenu(b.page, "Stop video");
   await expect(a.page.getByText("stopped the video")).toBeVisible();
   await a.page.getByRole("tab", { name: /Queue/ }).click();
   await expect(
