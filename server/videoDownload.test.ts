@@ -102,6 +102,7 @@ describe("createVideoDownloadRouter", () => {
 
   async function serve(
     aioFetch: (url: URL, init: RequestInit) => Promise<Response>,
+    opts: { headersTimeoutMs?: number; user?: object } = {},
   ) {
     const room = {
       roomId: "/r",
@@ -117,7 +118,7 @@ describe("createVideoDownloadRouter", () => {
       createVideoDownloadRouter({
         db: openDatabase(":memory:"),
         requireAccount: (_req, res, next) => {
-          res.locals.user = { id: "u1", platformOwner: false };
+          res.locals.user = opts.user ?? { id: "u1", platformOwner: false };
           next();
         },
         loadRoom: (key) => (key === "/r" ? room : undefined),
@@ -127,7 +128,7 @@ describe("createVideoDownloadRouter", () => {
         publicFetch: async () => {
           throw new Error("not used");
         },
-        headersTimeoutMs: 30,
+        headersTimeoutMs: opts.headersTimeoutMs ?? 30,
         log,
       }),
     );
@@ -186,5 +187,58 @@ describe("createVideoDownloadRouter", () => {
     expect(String(aioFetch.mock.calls[1][0])).toBe(
       "https://aio.example.com/again",
     );
+  });
+
+  it("stops asking upstream when the browser cancels before it answered", async () => {
+    let signal: AbortSignal | undefined;
+    const { base, log } = await serve(
+      (_url, init) =>
+        new Promise((_, reject) => {
+          signal = init.signal!;
+          signal.addEventListener("abort", () => reject(signal!.reason));
+        }),
+      // Long enough that only the cancel can abort it
+      { headersTimeoutMs: 60_000 },
+    );
+    const ac = new AbortController();
+    const resp = fetch(base + "/rooms/r/download", { signal: ac.signal });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    ac.abort();
+    await expect(resp).rejects.toThrow();
+    await vi.waitFor(() => expect(signal!.aborted).toBe(true));
+    // Not an upstream failure
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("only takes a real platform owner for one", async () => {
+    const aioFetch = vi.fn();
+    for (const platformOwner of ["true", 1, {}]) {
+      const { base } = await serve(aioFetch, {
+        user: { id: "u2", platformOwner },
+      });
+      expect((await fetch(base + "/rooms/r/download")).status).toBe(403);
+    }
+    expect(aioFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing about the person upstream", async () => {
+    let sent = new Headers();
+    const { base } = await serve(async (_url, init) => {
+      sent = new Headers(init.headers);
+      return new Response("video", {
+        headers: { "Set-Cookie": "up=1", "Content-Type": "video/mp4" },
+      });
+    });
+    const resp = await fetch(base + "/rooms/r/download", {
+      headers: {
+        Cookie: "wp_session=secret",
+        Authorization: "Bearer secret",
+        "X-Forwarded-For": "203.0.113.9",
+      },
+    });
+    expect(await resp.text()).toBe("video");
+    expect([...sent.keys()]).toEqual(["accept-encoding"]);
+    expect(resp.headers.get("set-cookie")).toBeNull();
   });
 });
