@@ -170,7 +170,7 @@ function removeReaction(room: Room, socket: Socket, raw: unknown) {
   room.io.of(room.roomId).emit("REC:removeReaction", reaction);
 }
 
-async function deleteChatMessages(room: Room, raw: unknown) {
+function deleteChatMessages(room: Room, raw: unknown) {
   const data = raw as {
     author: string;
     timestamp: string | undefined;
@@ -187,7 +187,17 @@ async function deleteChatMessages(room: Room, raw: unknown) {
       }
       return msg.id !== data.author;
     });
+    // Replies quote the message they answer
+    for (const msg of room.chat) {
+      if (
+        msg.replyToMsg &&
+        msg.replyToId === data.author &&
+        (!data.timestamp || msg.replyToTimestamp === data.timestamp)
+      ) {
+        msg.replyToMsg = "";
+      }
+    }
   }
   room.io.of(room.roomId).emit("chatinit", room.chat);
-  return;
+  room.saveRoom();
 }
