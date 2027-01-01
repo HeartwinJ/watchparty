@@ -288,6 +288,21 @@ export function createApp(
   }
   app.use(express.json());
   app.use(express.raw({ type: "text/plain", limit: 1000000 }));
+  // A body they couldn't read. Express's own answer has a stack trace outside production, and logs the error, which
+  // can quote the body.
+  app.use(
+    (
+      err: { status?: unknown },
+      _req: Request,
+      res: Response,
+      _next: NextFunction,
+    ) => {
+      const { status } = err;
+      res
+        .status(typeof status === "number" && status >= 400 ? status : 400)
+        .json({ error: "invalid_body" });
+    },
+  );
 
   app.get("/ping", (_req, res) => {
     res.json("pong");

@@ -1,6 +1,6 @@
 # HTTP API
 
-Routes are set up in `server/app.ts` (`createApp`) and the routers it mounts. Every route picks one guard: public, `requireAccount`, `requirePlatformOwner` or `requireMember` (see [Auth](#auth-accounts-and-room-guests)). New API routes must pick one of these (account-only unless the room page needs it). The client always calls the server through `apiFetch()` (`src/utils/api.ts`), see [client.md](client.md).
+Routes are set up in `server/app.ts` (`createApp`) and the routers it mounts. Every route picks one guard: public, `requireAccount`, `requirePlatformOwner` or `requireMember` (see [Auth](#auth-accounts-and-room-guests)). New API routes must pick one of these (account-only unless the room page needs it). The client always calls the server through `apiFetch()` (`src/utils/api.ts`), see [client.md](client.md). A request body that can't be read (malformed JSON, too large) is answered with `{error:"invalid_body"}` and its 4xx status.
 
 ## Auth (accounts and room guests)
 
