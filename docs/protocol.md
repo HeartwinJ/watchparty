@@ -155,9 +155,9 @@ Rules:
 
 ## Removing people (`CMD:kickUser`, `server/room/controls.ts`)
 
-`CMD:kickUser {userToBeKicked: clientId}`: a guest's `guestId` (every guest has one: the join route issues a grant even while the password is off) is added to `access.revoked` (bounded to 200, persisted), and every socket with that guestId gets `kicked` and is disconnected; kicking an account adds `user:<id>` to `access.revoked` the same way (its sockets in every tab get `kicked`; the socket is then refused with `connect_error` "kicked" and the join route answers `403 kicked`), except the platform owner, who is only disconnected (either way they leave the voice call at once).
+`CMD:kickUser {userToBeKicked: clientId}`: a guest's `guestId` (every guest has one: the join route issues a grant even while the password is off) is added to `access.revoked` (bounded to 200, persisted), and every socket with that guestId gets `kicked` and is disconnected; kicking an account adds `user:<id>` to `access.revoked` the same way (its sockets in every tab get `kicked`; the socket is then refused with `connect_error` "kicked" and the join route answers `403 kicked`), except the room's host and the platform owner, who are only disconnected (either way they leave the voice call at once).
 
-A kicked guest or member stays out until the host changes the password or turns it on, also while it's off; clearing the browser's cookies gets around it (accepted limitation).
+A kicked guest or member stays out until the host changes the password or turns it on, also while it's off, or until they're made the room's host (`Room.setHost` lifts the kick); clearing the browser's cookies gets around it (accepted limitation).
 
 ## Deleting a room
 

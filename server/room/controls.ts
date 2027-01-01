@@ -177,7 +177,8 @@ export const accountOf = (socket: Socket): string | null =>
 
 /**
  * Host only. Kicking a guest revokes their grant and kicking an account revokes it for this room, so they can't
- * reconnect or rejoin (until the password changes or is turned on). The platform owner is only disconnected.
+ * reconnect or rejoin (until the password changes or is turned on). The room's host and the platform owner are only
+ * disconnected.
  */
 function kickUser(room: Room, socket: Socket, raw: unknown) {
   const data = raw as { userToBeKicked?: unknown } | null;
@@ -204,10 +205,12 @@ export function kickPerson(
   const userId: unknown = target.data?.userId;
   const sockets = [target];
   let same: ((s: Socket) => boolean) | undefined;
-  if (typeof userId === "string" && target.data?.platformOwner !== true) {
-    room.access.revokeUser(userId);
-    same = (s) => s.data?.userId === userId;
-  } else if (typeof userId !== "string" && typeof guestId === "string") {
+  if (typeof userId === "string") {
+    if (target.data?.platformOwner !== true && userId !== room.hostUserId) {
+      room.access.revokeUser(userId);
+      same = (s) => s.data?.userId === userId;
+    }
+  } else if (typeof guestId === "string") {
     room.access.revoke(guestId);
     same = (s) => s.data?.guestId === guestId;
   }

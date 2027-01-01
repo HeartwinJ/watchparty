@@ -631,10 +631,13 @@ export class Room {
     // Old rooms have none; one that's over is dropped
     this.schedule = normalizeStoredSchedule(roomObj.schedule);
     // Rooms from before accounts belong to the platform owner
-    this.hostUserId =
+    const hostUserId: string =
       typeof roomObj.hostUserId === "string" && roomObj.hostUserId
         ? roomObj.hostUserId
         : PLATFORM_OWNER_ID;
+    this.hostUserId = hostUserId;
+    // Rooms saved when a kick could still lock the host out
+    this.access.restoreUser(hostUserId);
     return Boolean(roomObj.access);
   };
 
@@ -956,13 +959,16 @@ export class Room {
 
   /**
    * Makes an account the host, after the caller checked it may be (CMD:transferHost, the admin page): saves the room
-   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). No chat line.
+   * and sends everyone the roster, REC:roomHost and REC:roomAccess (the password follows the host). Lifts their kick,
+   * if they had one. No chat line.
    */
   public setHost = (userId: string) => {
     if (this.destroyed) {
       return;
     }
     this.hostUserId = userId;
+    // Nobody is locked out of a room they host
+    this.access.restoreUser(userId);
     this.saveRoom();
     const ns = this.io.of(this.roomId);
     ns.emit("roster", this.getRosterForApp());
