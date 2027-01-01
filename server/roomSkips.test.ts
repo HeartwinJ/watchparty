@@ -564,7 +564,7 @@ describe("episode timestamps", () => {
     );
     await app.advance(9000);
     await app.until(() =>
-      expect(warn.mock.calls.map((c) => c.join(" "))).toEqual([
+      expect(warn.mock.calls.map((c: unknown[]) => c.join(" "))).toEqual([
         "IntroDB lookup failed: introdb: network",
         "TheIntroDB lookup failed: theintrodb: timeout",
         "Episode segments lookup failed: episode segments: network",
