@@ -17,6 +17,7 @@ for (const [net_, prefix] of [
   ["169.254.0.0", 16], // link-local, cloud metadata
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
+  ["192.88.99.0", 24], // 6to4 relays
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
   ["224.0.0.0", 4], // multicast
@@ -29,7 +30,55 @@ blocked.addAddress("::", "ipv6");
 blocked.addAddress("::1", "ipv6");
 blocked.addSubnet("fc00::", 7, "ipv6"); // unique local
 blocked.addSubnet("fe80::", 10, "ipv6"); // link-local
+blocked.addSubnet("fec0::", 10, "ipv6"); // site-local (old)
+blocked.addSubnet("64:ff9b:1::", 48, "ipv6"); // NAT64 inside a network
 blocked.addSubnet("ff00::", 8, "ipv6"); // multicast
+
+/** The 8 groups of a valid IPv6 address */
+function ipv6Groups(ip: string): number[] {
+  // A dotted IPv4 at the end is the last two groups
+  const hex = ip.replace(
+    /(\d+)\.(\d+)\.(\d+)\.(\d+)$/,
+    (_, a, b, c, d) =>
+      `${(Number(a) * 256 + Number(b)).toString(16)}:${(Number(c) * 256 + Number(d)).toString(16)}`,
+  );
+  const [head, tail] = hex
+    .split("::")
+    .map((part) => (part ? part.split(":").map((g) => parseInt(g, 16)) : []));
+  return tail
+    ? [
+        ...head,
+        ...Array<number>(8 - head.length - tail.length).fill(0),
+        ...tail,
+      ]
+    : head;
+}
+
+/**
+ * The IPv4 address an IPv6 one stands for, if any: a translator or tunnel on the way would connect to that one.
+ * IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), IPv4-translated (::ffff:0:a.b.c.d), NAT64
+ * (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::).
+ */
+function embeddedIPv4(ip: string): string | null {
+  const g = ipv6Groups(ip);
+  const prefix = g.slice(0, 6).join(":");
+  let pair: number[];
+  if (g[0] === 0x2002) {
+    pair = g.slice(1, 3);
+  } else if (
+    [
+      "0:0:0:0:0:0",
+      `0:0:0:0:0:${0xffff}`,
+      `0:0:0:0:${0xffff}:0`,
+      `${0x64}:${0xff9b}:0:0:0:0`,
+    ].includes(prefix)
+  ) {
+    pair = g.slice(6);
+  } else {
+    return null;
+  }
+  return pair.flatMap((n) => [n >> 8, n & 255]).join(".");
+}
 
 export function isPrivateIP(ip: string): boolean {
   const family = net.isIP(ip);
@@ -37,23 +86,13 @@ export function isPrivateIP(ip: string): boolean {
     return blocked.check(ip, "ipv4");
   }
   if (family === 6) {
-    const lower = ip.toLowerCase();
-    // IPv4-mapped, dotted form (::ffff:127.0.0.1)
-    const dotted = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (dotted) {
-      return blocked.check(dotted[1], "ipv4");
-    }
-    // IPv4-mapped, hex form (::ffff:7f00:1)
-    const hex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (hex) {
-      const hi = parseInt(hex[1], 16);
-      const lo = parseInt(hex[2], 16);
-      return blocked.check(
-        `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`,
-        "ipv4",
-      );
-    }
-    return blocked.check(ip, "ipv6");
+    // Without the zone of a link-local address (fe80::1%eth0)
+    const address = ip.split("%")[0];
+    const v4 = embeddedIPv4(address);
+    return (
+      blocked.check(address, "ipv6") ||
+      (v4 !== null && blocked.check(v4, "ipv4"))
+    );
   }
   // Not an IP at all, fail closed
   return true;
