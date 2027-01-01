@@ -141,7 +141,10 @@ export function seekVideo(room: Room, socket: Socket, data: unknown) {
   room.history.save(room.historySnapshot());
 }
 
-/** `opts.hold`: a temporary change while someone holds Space (2× and back), which posts no chat line */
+/**
+ * `opts.hold`: a temporary change while someone holds Space (2× and, with `opts.end`, back), which posts no chat line.
+ * The room goes back to the speed from before once everyone holding has let go or left.
+ */
 function setPlaybackRate(
   room: Room,
   socket: Socket,
@@ -157,9 +160,22 @@ function setPlaybackRate(
   ) {
     return;
   }
+  const { hold, end } = (opts ?? {}) as Record<string, unknown>;
+  if (hold === true) {
+    // Older pages don't send `end`: the second hold in a row from the same person is their release
+    if (end === true || room.rateHold?.holders.has(socket.clientId)) {
+      endRateHold(room, socket.clientId);
+      return;
+    }
+    room.rateHold ??= { holders: new Set(), rate: room.playbackRate };
+    room.rateHold.holders.add(socket.clientId);
+  } else {
+    // Someone chose a speed: that one stays when a hold ends
+    room.rateHold = null;
+  }
   room.playbackRate = data;
   room.io.of(room.roomId).emit("REC:playbackRate", data);
-  if ((opts as { hold?: unknown } | null)?.hold === true) {
+  if (hold === true) {
     return;
   }
   const chatMsg = {
@@ -168,6 +184,17 @@ function setPlaybackRate(
     msg: data?.toString(),
   };
   room.addChatMessage(socket, chatMsg);
+}
+
+/** Someone let go of Space, or left while holding it */
+export function endRateHold(room: Room, clientId: string) {
+  const held = room.rateHold;
+  if (!held?.holders.delete(clientId) || held.holders.size) {
+    return;
+  }
+  room.rateHold = null;
+  room.playbackRate = held.rate;
+  room.io.of(room.roomId).emit("REC:playbackRate", held.rate);
 }
 
 function setLoop(room: Room, data: unknown) {

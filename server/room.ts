@@ -55,7 +55,7 @@ import {
 } from "./ghost.ts";
 import type { HostOnly, On, SocketHandlers } from "./room/types.ts";
 import { registerChatHandlers } from "./room/chat.ts";
-import { registerPlaybackHandlers } from "./room/playback.ts";
+import { endRateHold, registerPlaybackHandlers } from "./room/playback.ts";
 import {
   playlistAdd,
   playlistNext,
@@ -213,6 +213,8 @@ export class Room {
    * matches the current video anyway)
    */
   public ignoreEnded: { url: string | null; until: number } | null = null;
+  /** Who holds Space (the room plays faster until they all let go) and the speed to go back to; null = nobody */
+  public rateHold: { holders: Set<string>; rate: number } | null = null;
   /** Positions reported before this time (ms) are ignored: they were sent before a seek or a new video reached the player */
   public ignoreTsUntil = 0;
   public db: DatabaseSync;
@@ -571,7 +573,8 @@ export class Room {
       video: this.video,
       videoTS: this.videoTS,
       subtitle: this.subtitle,
-      playbackRate: this.playbackRate,
+      // 2x while someone holds Space isn't the room's speed
+      playbackRate: this.rateHold?.rate ?? this.playbackRate,
       paused: this.paused,
       chat: this.chat,
       nameMap: abbrNameMap,
@@ -861,6 +864,7 @@ export class Room {
     clearTimeout(this.subtitleOffsetChatTimer);
     this.loop = false;
     this.playbackRate = 1;
+    this.rateHold = null;
     setLoadedTiming(this, loadSubtitleTiming(this, data, meta));
     this.subtitleSync.reset(data, hasSubtitleTiming(this));
     this.sponsor.reset(data);
@@ -938,6 +942,7 @@ export class Room {
       delete this.tsMap[clientId];
       delete this.socketIdMap[clientId];
       applyReadyCheck(this, this.readyCheck.leave(clientId, Date.now()));
+      endRateHold(this, clientId);
       announceSubtitleSyncEnds(this, this.subtitleSync.leave(clientId));
       this.pick.disconnected(clientId);
     }

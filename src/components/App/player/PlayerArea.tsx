@@ -322,7 +322,7 @@ export const PlayerArea = ({
         return true;
       },
       onHoldEnd: () => {
-        player.roomSetPlaybackRate(restoreRate, { hold: true });
+        player.roomSetPlaybackRate(restoreRate, { hold: true, end: true });
         showOsd(`${restoreRate}×`);
       },
     });

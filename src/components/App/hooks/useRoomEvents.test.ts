@@ -315,6 +315,17 @@ describe("useRoom with the connection gone", () => {
     expect(names(socket).at(-1)).toBe("CMD:pause");
   });
 
+  it("letting go of Space offline puts this player back to normal speed", async () => {
+    const { socket, result, state } = await setupPlaying();
+    act(() => socket.receive("REC:playbackRate", 2));
+    act(() => socket.receive("disconnect", "transport close"));
+    act(() =>
+      result.current.player.roomSetPlaybackRate(1, { hold: true, end: true }),
+    );
+    expect(video.playbackRate).toBe(1);
+    expect(state().roomPlaybackRate).toBe(1);
+  });
+
   it("also drops what socket.io buffered itself just before it noticed (an overdue ping)", async () => {
     const { socket } = await setupPlaying();
     socket.sendBuffer.push(

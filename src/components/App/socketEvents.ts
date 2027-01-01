@@ -151,7 +151,10 @@ export interface ClientToServerEvents {
   "CMD:pause": () => void;
   "CMD:seek": (time: number) => void;
   /** `hold`: a temporary change while Space is held (no chat line) */
-  "CMD:playbackRate": (rate: number, opts?: { hold?: boolean }) => void;
+  "CMD:playbackRate": (
+    rate: number,
+    opts?: { hold?: boolean; end?: boolean },
+  ) => void;
   "CMD:loop": (loop: boolean) => void;
   "CMD:ts": (time: number) => void;
   /** The current video's duration in seconds (watch history's finished flag) */
@@ -371,7 +374,10 @@ export function createRoomCommands(
     play: () => emit("CMD:play"),
     pause: () => emit("CMD:pause"),
     seek: (time: number) => emit("CMD:seek", time),
-    setPlaybackRate: (rate: number, opts?: { hold?: boolean }) =>
+    setPlaybackRate: (
+      rate: number,
+      opts?: { hold?: boolean; end?: boolean },
+    ) =>
       opts
         ? emit("CMD:playbackRate", rate, opts)
         : emit("CMD:playbackRate", rate),

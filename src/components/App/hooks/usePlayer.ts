@@ -569,9 +569,14 @@ export function usePlayer(opts: {
       updateSyncStatus,
       resync,
       onTsMap,
-      roomSetPlaybackRate: (rate: number, opts?: { hold?: boolean }) => {
-        if (!isGhost()) {
-          cmd.setPlaybackRate(rate, opts);
+      roomSetPlaybackRate: (
+        rate: number,
+        opts?: { hold?: boolean; end?: boolean },
+      ) => {
+        if (!isGhost() && cmd.setPlaybackRate(rate, opts) === false) {
+          // Offline: only here, until REC:host after the reconnect
+          store.set({ roomPlaybackRate: rate });
+          current().setPlaybackRate(rate);
         }
       },
       roomSetLoop: (loop: boolean) => {

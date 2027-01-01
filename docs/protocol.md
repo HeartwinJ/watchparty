@@ -44,7 +44,7 @@ Clients identify themselves with a `clientId` (a UUID, in the handshake query) a
 
 `CMD:videoMeta {url, meta: VideoMeta|null}` attaches AIOStreams metadata (`{source:"aiostreams", type, id, imdbId, season, episode, title, episodeTitle, poster, bingeGroup}`, validated in `videoMeta.ts`, ≤ 4 KB) to the current video only if `url` still matches; it's serialized with the room, cleared by every host change and broadcast as `REC:videoMeta` (also sent on connect).
 
-`CMD:playbackRate <rate> [{hold: true}]` sets the room speed (0.0625–16) and broadcasts `REC:playbackRate`; it posts a `playbackRate` chat line unless `hold` (holding Space: 2× and back).
+`CMD:playbackRate <rate> [{hold: true, end?: true}]` sets the room speed (0.0625–16) and broadcasts `REC:playbackRate`; it posts a `playbackRate` chat line unless `hold` (holding Space: 2×, then `end: true` on release). The server remembers who's holding (`room.rateHold`): the room goes back to the speed from before once everyone holding has let go or disconnected, so a dropped connection never leaves it at 2×. A release's rate is ignored, a speed chosen meanwhile or a new video stays, and 2× is never saved. Older pages release with a second `hold` without `end`.
 
 `CMD:playbackIssue {reason}` (≤ 200 chars; ignored when no video is set; 1 per user per 10 s and 6 per room per minute) is broadcast as `REC:playbackIssue {userId, name, reason}`.
 
