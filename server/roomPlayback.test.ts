@@ -152,6 +152,15 @@ describe("play, pause and seek", () => {
   });
 });
 
+it("pausing keeps the place in the history at once", async () => {
+  a.emit("CMD:ts", 75);
+  a.emit("CMD:pause");
+  await app.settle();
+  expect(app.db.prepare("SELECT position FROM history").all()).toEqual([
+    { position: 75 },
+  ]);
+});
+
 describe("positions", () => {
   it("the room follows whoever is furthest, and a lagging viewer doesn't pull it back", async () => {
     a.emit("CMD:ts", 50);
@@ -220,6 +229,20 @@ describe("the video ends", () => {
     await app.advance(31_000);
     const row = app.db.prepare("SELECT finished FROM history").get();
     expect(row).toEqual({ finished: 1 });
+  });
+
+  it("one with a name in the queue starts under that name, and the ended one is finished", async () => {
+    a.emit("CMD:playlistAdd", { url: QUEUED, name: "Holiday film" });
+    await app.settle();
+    clear();
+    b.emit("CMD:playlistNext", SHOW);
+    await app.settle();
+    expect(nowPlaying(b)).toMatchObject([
+      { via: "queue", title: "Holiday film" },
+    ]);
+    expect(app.db.prepare("SELECT finished FROM history").all()).toEqual([
+      { finished: 1 },
+    ]);
   });
 
   it("the same video twice in the queue plays twice", async () => {

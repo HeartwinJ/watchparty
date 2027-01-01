@@ -97,8 +97,13 @@ describe("the room's one-second timer", () => {
 
   it("counts a visit until they leave, not until the room unloads", async () => {
     await play();
+    guest.emit("CMD:name", "Kim");
     await app.advance(20_000);
     await app.leave(guest);
+    const names = app.db
+      .prepare("SELECT displayName AS n FROM usage_sessions ORDER BY id")
+      .all();
+    expect(names.map((r) => r.n)).toEqual([null, "Kim"]);
     const left = () =>
       app.db
         .prepare(

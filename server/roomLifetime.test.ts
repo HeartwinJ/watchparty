@@ -75,6 +75,16 @@ describe("idle rooms", () => {
     expect(back.last("REC:roomHost")).toMatchObject({ isHost: true });
   });
 
+  it("loaded again after weeks, stay long enough for someone to join", async () => {
+    const roomId = await app.createRoom(hostBrowser);
+    await app.unload(roomId);
+    await app.jump(30 * 24 * 3600_000);
+    await app.browser().get(`/rooms${roomId}/info`);
+    await app.advance(5000);
+    app.ctx.persist();
+    expect(app.ctx.rooms.has(roomId)).toBe(true);
+  });
+
   it("stop their timer when they unload", async () => {
     // Past what logging in left behind
     await app.advance(70_000);

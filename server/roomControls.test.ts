@@ -267,6 +267,8 @@ describe("the password", () => {
     expect(member.socket.connected).toBe(true);
     expect(member.got("REC:roomAccess")).toEqual([{ enabled: true }]);
     expect(host.last("REC:roomAccess").password).toBe("open sesame");
+    // Before the next regular save: a crash can't bring the old one back
+    expect(app.saved(roomId).access.password).toBe("open sesame");
     expect(member.lines()).toEqual([
       [host.clientId, "roomPassword", "changed"],
     ]);
@@ -365,6 +367,9 @@ describe("removing people", () => {
     expect(elsewhere.socket.connected).toBe(true);
     expect(await back(phone)).toBe("kicked");
     expect(audit("room.kick")).toMatchObject([{ targetUserId: memberId }]);
+    host.emit("CMD:roomPassword", { action: "regenerate" });
+    await app.settle();
+    expect(await back(phone)).toBe("in");
   });
 
   it("the platform owner, or the host: only that connection, and they can come back", async () => {
