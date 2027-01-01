@@ -144,7 +144,7 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   sendChatMsg = () => {
-    if (!this.state.chatMsg) {
+    if (!this.state.chatMsg.trim()) {
       return;
     }
     if (this.chatTooLong()) {
@@ -429,10 +429,10 @@ export class Chat extends React.Component<ChatProps> {
                   </ActionIcon>
                   <ActionIcon
                     variant="subtle"
-                    color={this.state.chatMsg ? "copper" : "gray"}
+                    color={this.state.chatMsg.trim() ? "copper" : "gray"}
                     size={30}
                     aria-label="Send message"
-                    disabled={!this.state.chatMsg}
+                    disabled={!this.state.chatMsg.trim()}
                     onClick={this.sendChatMsg}
                   >
                     <IconSend size={18} />

@@ -83,6 +83,26 @@ afterEach(() => {
 
 const input = () => screen.getByLabelText("Message") as HTMLInputElement;
 
+describe("Chat: what Enter sends", () => {
+  const input = () => screen.getByLabelText("Message");
+  const sendButton = () =>
+    screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement;
+
+  it("a message of only spaces isn't sent, as a reply neither", () => {
+    const { cmd, ref } = renderChat();
+    fireEvent.change(input(), { target: { value: "   " } });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(sendButton().disabled).toBe(true);
+    act(() => ref.current!.setReplyTo("u1", "1", "hi"));
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(cmd.sendChat).not.toHaveBeenCalled();
+    expect(cmd.sendChatV2).not.toHaveBeenCalled();
+    // Spaces around a real message are fine
+    fireEvent.change(input(), { target: { value: " hi" } });
+    expect(sendButton().disabled).toBe(false);
+  });
+});
+
 describe("composer", () => {
   it("replies to a message with sendChatV2 and can cancel the reply", () => {
     const { cmd } = renderChat([
