@@ -38,6 +38,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
   full-screen card is for a failed first connection and for refusals (room gone, opened in another tab). Guests get no
   Go home on it.
+- **Wrong address** (`connect_error: "wrong_origin"`, the page's origin isn't the server's): the full-screen card says so.
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.

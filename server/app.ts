@@ -66,6 +66,7 @@ import {
   limitKey,
   parseCookies,
 } from "./utils/session.ts";
+import { isOwnOrigin, type TrustsProxy } from "./utils/socketOrigin.ts";
 import { createIceServerProvider } from "./utils/iceServers.ts";
 import { createAddonRouter, createAddonServices } from "./addons/routes.ts";
 import { createExploreRouter } from "./explore.ts";
@@ -284,7 +285,14 @@ export function createApp(
   });
   // Admission, checked on every connection (see admitRoomSockets in utils/roomAuth.ts).
   // Registered before any room exists, so it runs before each room's own middleware.
-  admitRoomSockets(io, roomAuth);
+  admitRoomSockets(
+    io,
+    roomAuth,
+    // In dev the page comes from the Vite server's port
+    isDev
+      ? undefined
+      : (req) => isOwnOrigin(req, app.get("trust proxy fn") as TrustsProxy),
+  );
 
   if (isDev) {
     app.use(cors({ origin: true, credentials: true }));

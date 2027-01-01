@@ -120,8 +120,8 @@ describe("cookies", () => {
 describe("a page on another website", () => {
   const ORIGIN = "https://evil.example.com";
   /**
-   * Its WebSocket to `nsp`. Every cookie is SameSite=Lax (above), so the browser sends none with it: that's what
-   * keeps the login out of it, the server doesn't look at Origin.
+   * Its WebSocket to `nsp`. Every cookie is SameSite=Lax (above), so the browser sends none with it, and the server
+   * refuses its Origin anyway (socketOrigin.test.ts).
    */
   const open = (app: TestApp, nsp: string, query = {}) =>
     new Promise<string>((resolve) => {
@@ -145,12 +145,12 @@ describe("a page on another website", () => {
     const app = await startApp();
     const roomId = await app.createRoom(await app.owner());
     const clientId = "11111111-1111-4111-8111-111111111111";
-    expect(await open(app, "/")).toBe("unauthorized");
-    expect(await open(app, roomId, { clientId })).toBe("unauthorized");
+    expect(await open(app, "/")).toBe("wrong_origin");
+    expect(await open(app, roomId, { clientId })).toBe("wrong_origin");
     app
       .room(roomId)
       .applyPassword({ action: "enable", enabled: false }, "", "");
-    expect(await open(app, roomId, { clientId })).toBe("unauthorized");
+    expect(await open(app, roomId, { clientId })).toBe("wrong_origin");
     expect(app.room(roomId).roster).toEqual([]);
   });
 

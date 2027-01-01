@@ -150,6 +150,12 @@ describe("useRoom connection messages", () => {
     expect(state().overlayMsg).toBe("boom");
   });
 
+  it("says so when the server refuses the address the page was opened at", async () => {
+    const { socket, state } = await setup();
+    act(() => socket.refuse("wrong_origin"));
+    expect(state().overlayMsg).toContain("This page's address isn't the one");
+  });
+
   it("a server disconnect shows the overlay", async () => {
     const { socket, state } = await setup();
     act(() => socket.receive("disconnect", "io server disconnect"));

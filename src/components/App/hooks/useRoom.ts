@@ -389,6 +389,11 @@ export function useRoom(roomId: string) {
         }
         if (err.message === "Invalid namespace") {
           store.set({ overlayMsg: "Couldn't load this room." });
+        } else if (err.message === "wrong_origin") {
+          store.set({
+            overlayMsg:
+              "This page's address isn't the one the server is reached at, so it refused the connection. The person who runs it can check the proxy settings.",
+          });
         } else if (err.message === "password") {
           store.set({
             overlayMsg: "This room has a password, which isn't supported.",
