@@ -654,3 +654,108 @@ describe("auto-sync edge cases", () => {
     expect(ok.result.current.sync.unavailableReason()).toBeNull();
   });
 });
+
+describe("REC:host repeats for the same video", () => {
+  type Sync = ReturnType<typeof setup>;
+  /** What useRoom does on REC:host with a subtitle */
+  const host = (t: Sync) =>
+    act(() => {
+      t.result.current.sync.onVideoChange();
+      t.result.current.sync.evaluate();
+    });
+  const event = (t: Sync, e: Partial<SubtitleSyncEvent>) =>
+    act(() =>
+      t.result.current.sync.onEvent({
+        status: "running",
+        video: VIDEO,
+        key: KEY,
+        ...e,
+      } as SubtitleSyncEvent),
+    );
+  const mine = { by: { id: "me" } };
+  const claims = (t: Sync) =>
+    t.cmd.subtitleSync.mock.calls.filter(([c]) => c.action === "claim").length;
+  const jitter = () => act(() => vi.advanceTimersByTime(1500));
+
+  it("before the claim went out: it's still sent, once", () => {
+    const t = setup();
+    t.autoOn();
+    host(t);
+    host(t);
+    jitter();
+    expect(claims(t)).toBe(1);
+    event(t, mine);
+    expect(t.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("between the claim and the grant: the granted job runs, once", async () => {
+    const t = setup();
+    t.autoOn();
+    host(t);
+    jitter();
+    host(t);
+    event(t, mine);
+    expect(t.run).toHaveBeenCalledTimes(1);
+    // The second claim is refused while the first is running
+    jitter();
+    event(t, { status: "denied", reason: "busy" });
+    expect(t.run).toHaveBeenCalledTimes(1);
+    t.finish(confident(2));
+    await flush();
+    expect(t.cmd.subtitleSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "result", offset: 2 }),
+    );
+  });
+
+  it("while the job runs: it's given back and claimed again", async () => {
+    const t = setup();
+    t.autoOn();
+    host(t);
+    jitter();
+    event(t, mine);
+    host(t);
+    await flush();
+    expect(t.cmd.subtitleSync).toHaveBeenLastCalledWith({
+      action: "failed",
+      video: VIDEO,
+      key: KEY,
+    });
+    event(t, { status: "released" });
+    jitter();
+    expect(claims(t)).toBe(2);
+    event(t, mine);
+    expect(t.run).toHaveBeenCalledTimes(2);
+  });
+
+  it("after a reconnect that lost the claim and its answer: it claims again", () => {
+    const t = setup();
+    t.autoOn();
+    host(t);
+    jitter();
+    expect(claims(t)).toBe(1);
+    host(t);
+    jitter();
+    expect(claims(t)).toBe(2);
+    event(t, mine);
+    expect(t.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a grant for the subtitle that was selected before doesn't run", () => {
+    const t = setup();
+    t.autoOn();
+    host(t);
+    jitter();
+    act(() =>
+      t.result.current.store.set({
+        roomSubtitle: "https://subs.example.com/other.srt",
+      }),
+    );
+    event(t, mine);
+    expect(t.run).not.toHaveBeenCalled();
+    expect(t.cmd.subtitleSync).toHaveBeenLastCalledWith({
+      action: "failed",
+      video: VIDEO,
+      key: KEY,
+    });
+  });
+});
