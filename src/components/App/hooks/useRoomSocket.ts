@@ -78,13 +78,22 @@ export const SERVER_EVENTS = Object.keys(
   SERVER_EVENT_SET,
 ) as (keyof ServerToClientEvents)[];
 
+/** Chosen before the room let us in, for when it does (see useRoomSocket) */
+interface Held {
+  video?: { url: string; meta?: VideoMeta | null };
+  history?: boolean;
+}
+
 /**
  * The room's Socket.IO connection (one namespace per room). Connects once `enabled`, disconnects on unmount.
  * Handlers are read from `handlersRef` at call time, so they always see the latest closures.
  * `opts.visible` asks the server to join visibly (no ghost spectate, `?visible=1`); changing it reconnects.
  * `opts.isGhost` makes the emitters drop commands a ghost can't send.
  * Once the connection has dropped, commands are dropped too instead of being sent on reconnect (`opts.onBlocked` says
- * so; chat still goes out, see SENT_AFTER_RECONNECT). Commands from before the first connection do wait for it.
+ * so; chat still goes out, see SENT_AFTER_RECONNECT). Before there is a socket (the autoplay check) they're dropped the
+ * same way; between that and the first connection socket.io keeps them.
+ * The video chosen while connecting for the first time is different: the latest one is kept and sent once, after the
+ * room's first REC:host (by then we know whether we're a ghost). Being refused or leaving the room forgets it.
  * Returns the socket (undefined until created) and typed CMD:* emitters.
  */
 export function useRoomSocket(
@@ -104,8 +113,12 @@ export function useRoomSocket(
   isGhostRef.current = opts.isGhost;
   const onBlockedRef = useRef(opts.onBlocked);
   onBlockedRef.current = opts.onBlocked;
-  /** The room we've been connected to at least once */
-  const joinedRoomRef = useRef<string | null>(null);
+  /** We've been connected to this room at least once */
+  const joinedRef = useRef(false);
+  /** …and it sent its state (REC:host) */
+  const admittedRef = useRef(false);
+  const heldRef = useRef<Held>({});
+  const goneRef = useRef(false);
   const cmd = useMemo(
     () =>
       createRoomCommands(
@@ -113,12 +126,56 @@ export function useRoomSocket(
         () => isGhostRef.current?.() ?? false,
         {
           isOffline: () =>
-            joinedRoomRef.current === roomId && !socketRef.current?.connected,
-          onBlocked: () => onBlockedRef.current?.(),
+            !socketRef.current ||
+            (joinedRef.current && !socketRef.current.connected),
+          onBlocked: () => {
+            // Something slow that ends after the page was left has nobody to tell
+            if (!goneRef.current) {
+              onBlockedRef.current?.();
+            }
+          },
+          hold: (event, arg) => {
+            const held = heldRef.current;
+            if (
+              admittedRef.current ||
+              (joinedRef.current && !socketRef.current?.connected)
+            ) {
+              return false;
+            }
+            if (event === "CMD:host") {
+              held.video = { url: arg as string };
+              return true;
+            }
+            if (event === "CMD:videoMeta") {
+              const { url, meta } = arg as {
+                url: string;
+                meta: VideoMeta | null;
+              };
+              if (held.video?.url !== url) {
+                return false;
+              }
+              held.video.meta = meta;
+              return true;
+            }
+            if (event === "CMD:historyList" && !socketRef.current) {
+              held.history = true;
+              return true;
+            }
+            return false;
+          },
         },
       ),
-    [roomId],
+    [],
   );
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      joinedRef.current = false;
+      admittedRef.current = false;
+      heldRef.current = {};
+    };
+  }, [roomId]);
   const visible = Boolean(opts.visible);
 
   useEffect(() => {
@@ -134,13 +191,21 @@ export function useRoomSocket(
     });
     socketRef.current = s;
     setSocket(s);
+    if (heldRef.current.history) {
+      heldRef.current.history = false;
+      s.emit("CMD:historyList");
+    }
     const handlers = () => handlersRef.current!;
     s.on("connect", () => {
-      joinedRoomRef.current = roomId;
+      joinedRef.current = true;
       handlers().connect();
     });
     s.on("connect_error", (err) => {
       console.error(err);
+      if (!s.active) {
+        // Refused, not just unreachable
+        heldRef.current = {};
+      }
       if (err.message === "unauthorized") {
         // Our session or room access expired or was revoked: AuthGate shows the instance login (owners) or the
         // room password screen (guests)
@@ -160,6 +225,10 @@ export function useRoomSocket(
       s.sendBuffer = s.sendBuffer.filter((p) =>
         isSentAfterReconnect((p as { data?: unknown[] }).data?.[0]),
       );
+      if (!s.active) {
+        // The server ended it (removed, or opened in another tab)
+        heldRef.current = {};
+      }
       handlers().disconnect(reason);
     });
     for (const event of SERVER_EVENTS) {
@@ -167,6 +236,18 @@ export function useRoomSocket(
         (handlers()[event] as (...a: unknown[]) => void)(...args),
       );
     }
+    // After the handlers above
+    s.on("REC:host", () => {
+      admittedRef.current = true;
+      const { video } = heldRef.current;
+      heldRef.current = {};
+      if (video && !isGhostRef.current?.()) {
+        s.emit("CMD:host", video.url);
+        if (video.meta !== undefined) {
+          s.emit("CMD:videoMeta", { url: video.url, meta: video.meta });
+        }
+      }
+    });
     return () => {
       s.disconnect();
       socketRef.current = undefined;

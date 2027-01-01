@@ -321,19 +321,21 @@ function isAutomatic(event: keyof ClientToServerEvents, arg: unknown) {
   }
 }
 
-/** How the emitters behave once the room's connection has dropped (see useRoomSocket) */
+/** How the emitters behave without a connection to the room (see useRoomSocket) */
 export interface RoomConnection {
-  /** Connected before, but not right now */
+  /** No socket yet, or connected before but not right now */
   isOffline: () => boolean;
+  /** Before the room let us in: true when this was kept for then */
+  hold: (event: keyof ClientToServerEvents, arg: unknown) => boolean;
   /** Something a person did was dropped: tell them */
   onBlocked: () => void;
 }
 
 /**
- * Typed emitters for every client→server command. They're no-ops before the socket exists, and while `isGhost()`
- * every command outside GHOST_ALLOWED_COMMANDS is dropped (the server ignores them anyway). While
- * `connection.isOffline()` everything but SENT_AFTER_RECONNECT is dropped. They return false when the command was
- * dropped; commands from before the first connection are sent with it.
+ * Typed emitters for every client→server command. While `isGhost()`
+ * every command outside GHOST_ALLOWED_COMMANDS is dropped (the server ignores them anyway). Before
+ * the socket exists everything is dropped that `connection.hold` doesn't keep, and while `connection.isOffline()`
+ * everything but SENT_AFTER_RECONNECT. They return false when the command was dropped.
  */
 export function createRoomCommands(
   getSocket: () => RoomSocket | undefined,
@@ -347,13 +349,13 @@ export function createRoomCommands(
     if (isGhost() && !GHOST_ALLOWED_COMMANDS.has(event)) {
       return false;
     }
-    const socket = getSocket();
-    if (!socket) {
-      return false;
+    if (connection?.hold(event, args[0])) {
+      return true;
     }
-    if (connection?.isOffline() && !isSentAfterReconnect(event)) {
+    const socket = getSocket();
+    if (!socket || (connection?.isOffline() && !isSentAfterReconnect(event))) {
       if (!isAutomatic(event, args[0])) {
-        connection.onBlocked();
+        connection?.onBlocked();
       }
       return false;
     }

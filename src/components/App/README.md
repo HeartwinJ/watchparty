@@ -32,9 +32,13 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Offline** (`useRoomSocket`, `createRoomCommands`): once the connection has dropped, commands aren't buffered for the
   reconnect. What a person pressed shows a "You're offline" toast (and a line on the player) and only affects this
   device; `REC:host` puts the player back on the room after reconnecting. Exceptions, sent once reconnected
-  (`SENT_AFTER_RECONNECT`): chat messages and the History tab's read. Commands from before the
-  first connection wait for it. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
+  (`SENT_AFTER_RECONNECT`): chat messages and the History tab's read. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
   starting something slow (a share).
+- **Before the first connection**: there's no socket until the autoplay check is done. The latest video choice
+  (`CMD:host`, with its `CMD:videoMeta`) is held from the start until the room's first `REC:host` and then sent once; a
+  ghost's is forgotten, and so is one from before a refusal or leaving the room. Anything else pressed without a socket
+  is dropped with the offline notice (the chat box keeps its text); once the socket exists, socket.io keeps it for the
+  connection.
 - **Connection lost**: while socket.io retries, only the "Reconnecting..." banner shows and the video plays on. The
   full-screen card is for a failed first connection and for refusals (room gone, opened in another tab). Guests get no
   Go home on it.

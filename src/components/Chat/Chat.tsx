@@ -157,12 +157,15 @@ export class Chat extends React.Component<ChatProps> {
         replyToId: this.state.replyTo.id,
         replyToTimestamp: this.state.replyTo.timestamp,
       };
-      this.props.cmd.sendChatV2(chatPayload);
-      this.setState({ chatMsg: "", replyTo: undefined });
+      // False: it couldn't be sent (a notice says so), so the text stays for another try
+      if (this.props.cmd.sendChatV2(chatPayload) !== false) {
+        this.setState({ chatMsg: "", replyTo: undefined });
+      }
       return;
     }
-    this.setState({ chatMsg: "", replyTo: undefined });
-    this.props.cmd.sendChat(this.state.chatMsg);
+    if (this.props.cmd.sendChat(this.state.chatMsg) !== false) {
+      this.setState({ chatMsg: "", replyTo: undefined });
+    }
   };
 
   setReplyTo = (id: string, timestamp: string, msg?: string) => {

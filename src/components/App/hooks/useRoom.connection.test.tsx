@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { autoplay } from "../../../test/browserFakes";
 import { offline, status } from "../../../test/fakeHttp";
 import { ioMock, resetSockets, sockets } from "../../../test/fakeSocket";
-import { MOVIE, openRoom, ROOM } from "../../../test/roomHarness";
+import {
+  hostState,
+  MOVIE,
+  openRoom,
+  ROOM,
+  type OpenOptions,
+} from "../../../test/roomHarness";
 import { onUnauthorized } from "../../../utils/api";
 import { useRoom } from "./useRoom";
 
@@ -110,19 +116,162 @@ describe("joining", () => {
     expect(r.state().isAutoPlayable).toBe(false);
   });
 
-  it("sends what was pressed before the first connection, once it's there", async () => {
+  it("a chat line written before the first connection goes out with it", async () => {
     const r = await openRoom({ connect: false });
-    await r.does((room) => {
-      room.cmd.setMedia(MOVIE);
-      room.cmd.sendChat("hi");
-    });
+    await r.does((room) => room.cmd.sendChat("hi"));
     expect(r.socket().emitted).toEqual([]);
     await r.connect();
-    expect(r.socket().emitted.slice(0, 2)).toEqual([
-      ["CMD:host", MOVIE],
-      ["CMD:chat", "hi"],
-    ]);
+    expect(r.sent("CMD:chat")).toEqual([["hi"]]);
     expect(screen.queryByText(/You're offline/)).toBeNull();
+  });
+});
+
+describe("before the first connection", () => {
+  const OTHER = "https://media.example.com/other.mp4";
+  const META = { source: "aiostreams", title: "Movie" } as unknown as VideoMeta;
+  const notices = () => screen.queryAllByText(/You're offline/);
+  /** The page is there but still finds out about autoplay, so it has no socket */
+  async function early(
+    press: (room: ReturnType<typeof useRoom>) => unknown,
+    opts: OpenOptions = {},
+  ) {
+    let answer!: (allowed: boolean) => void;
+    autoplay.allowed = new Promise((resolve) => (answer = resolve));
+    return openRoom({
+      connect: false,
+      ...opts,
+      early: async (room) => {
+        expect(sockets).toHaveLength(0);
+        await press(room);
+        answer(true);
+      },
+    });
+  }
+
+  it("a video picked before there is a socket plays once the room let us in, exactly once", async () => {
+    const r = await early(({ cmd }) => {
+      expect(cmd.setMedia(MOVIE)).toBe(true);
+      cmd.setVideoMeta(MOVIE, META);
+    });
+    expect(notices()).toEqual([]);
+    await r.receive("connect");
+    // Not yet known whether we're a ghost
+    expect(r.sent("CMD:host")).toEqual([]);
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([[MOVIE]]);
+    expect(r.sent("CMD:videoMeta")).toEqual([[{ url: MOVIE, meta: META }]]);
+    const names = r.socket().emitted.map(([event]) => event);
+    expect(names.indexOf("CMD:videoMeta")).toBeGreaterThan(
+      names.indexOf("CMD:host"),
+    );
+    // Neither the room's next video nor a reconnect sends it again
+    await r.receive("REC:host", hostState({ video: MOVIE }));
+    await r.drop();
+    await r.connect({ video: MOVIE });
+    expect(r.sent("CMD:host")).toHaveLength(1);
+    expect(r.sent("CMD:videoMeta")).toHaveLength(1);
+  });
+
+  it("only the last choice counts, whether or not the socket was there, with its own title only", async () => {
+    const r = await early(({ cmd }) => {
+      cmd.setMedia(MOVIE);
+      cmd.setVideoMeta(MOVIE, META);
+    });
+    await r.does(({ cmd }) => {
+      cmd.setMedia("https://media.example.com/second.mp4");
+      cmd.setMedia(OTHER);
+    });
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([[OTHER]]);
+    expect(r.sent("CMD:videoMeta")).toEqual([]);
+  });
+
+  it("stopping the video takes the choice back", async () => {
+    const r = await early(({ cmd }) => {
+      cmd.setMedia(MOVIE);
+      cmd.stopVideo();
+    });
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([[""]]);
+  });
+
+  it("waits through failed attempts, and through a drop before the room answered", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    const r = await early(({ cmd }) => cmd.setMedia(MOVIE));
+    await r.receive("connect_error", new Error("websocket error"));
+    await r.receive("connect");
+    await r.drop();
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([[MOVIE]]);
+  });
+
+  it("a ghost's choice is forgotten, also when it joins visibly afterwards", async () => {
+    const r = await early(({ cmd }) => cmd.setMedia(MOVIE), { role: "ghost" });
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([]);
+    await r.does((room) => room.joinVisibly());
+    await r.connect({}, "platformOwner");
+    expect(r.sent("CMD:host")).toEqual([]);
+  });
+
+  it.each(["unauthorized", "kicked", "Invalid namespace"])(
+    "a refusal (%s) forgets it",
+    async (reason) => {
+      vi.spyOn(console, "error").mockReturnValue();
+      const r = await early(({ cmd }) => cmd.setMedia(MOVIE));
+      await act(async () => r.socket().refuse(reason));
+      await r.connect();
+      expect(r.sent("CMD:host")).toEqual([]);
+    },
+  );
+
+  it("another tab taking over before the room answered forgets it", async () => {
+    const r = await early(({ cmd }) => cmd.setMedia(MOVIE));
+    await r.receive("connect");
+    await r.drop("io server disconnect");
+    await r.connect();
+    expect(r.sent("CMD:host")).toEqual([]);
+  });
+
+  it("leaving for another room forgets it, before and after the socket is there", async () => {
+    const before = await early(({ cmd }) => cmd.setMedia(MOVIE));
+    before.rerender({ roomId: "calm-heron" });
+    await before.connect();
+    expect(before.sent("CMD:host")).toEqual([]);
+    before.unmount();
+
+    autoplay.allowed = true;
+    const after = await openRoom({ connect: false });
+    await after.does(({ cmd }) => cmd.setMedia(MOVIE));
+    after.rerender({ roomId: "calm-heron" });
+    await after.connect();
+    expect(after.sent("CMD:host")).toEqual([]);
+  });
+
+  it("anything else a person presses before there is a socket says it didn't work", async () => {
+    const results: unknown[] = [];
+    const r = await early(({ cmd }) => {
+      results.push(cmd.blockedOffline(), cmd.playlistAdd(MOVIE));
+    });
+    expect(results).toEqual([true, false]);
+    expect(notices()).toHaveLength(1);
+    expect(r.state().playerNotice?.text).toMatch(/You're offline/);
+    await r.connect();
+    expect(r.sent("CMD:playlistAdd")).toEqual([]);
+  });
+
+  it("what the page sends by itself needs no notice, and the History tab still gets its list", async () => {
+    const r = await early(({ cmd }) => {
+      cmd.setName("Kim");
+      cmd.reportTime(5);
+      cmd.watchlist({ action: "list" });
+      cmd.historyList();
+      cmd.historyList();
+    });
+    expect(notices()).toEqual([]);
+    await r.connect();
+    expect(r.sent("CMD:historyList")).toHaveLength(1);
+    expect(r.sent("CMD:ts")).toEqual([]);
   });
 });
 

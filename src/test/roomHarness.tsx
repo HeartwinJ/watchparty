@@ -85,6 +85,7 @@ function wrapper(role: Role, roomAccessLost: () => void, login: () => void) {
 async function start<T extends { unmount: () => void }>(
   opts: OpenOptions,
   mount: (wrapper: React.ComponentType<{ children: React.ReactNode }>) => T,
+  beforeSocket?: (mounted: T) => Promise<unknown>,
 ) {
   const { role = "host", others = ["bob"] } = opts;
   resetSockets();
@@ -104,6 +105,7 @@ async function start<T extends { unmount: () => void }>(
   const roomAccessLost = vi.fn();
   const login = vi.fn();
   const mounted = mount(wrapper(role, roomAccessLost, login));
+  await beforeSocket?.(mounted);
   await waitFor(() => expect(sockets).toHaveLength(1));
   const socket = () => sockets.at(-1)!;
   const me = getOrCreateClientId();
@@ -187,16 +189,29 @@ async function start<T extends { unmount: () => void }>(
 }
 
 /** The real useRoom without the page around it */
-export async function openRoom(opts: OpenOptions = {}) {
+export async function openRoom(
+  opts: OpenOptions & {
+    /** Runs when the page is there but its socket isn't (hold `autoplay.allowed` back) */
+    early?: (room: Room) => unknown;
+  } = {},
+) {
   document.body.innerHTML = '<video id="leftVideo"></video>';
   const video = fakeVideo(
     document.getElementById("leftVideo") as HTMLVideoElement,
   );
-  const ctx = await start(opts, (Wrapper) =>
-    renderHook(({ roomId }) => useRoom(roomId), {
-      wrapper: Wrapper,
-      initialProps: { roomId: opts.roomId ?? ROOM },
-    }),
+  const { early } = opts;
+  const ctx = await start(
+    opts,
+    (Wrapper) =>
+      renderHook(({ roomId }) => useRoom(roomId), {
+        wrapper: Wrapper,
+        initialProps: { roomId: opts.roomId ?? ROOM },
+      }),
+    early &&
+      ((mounted) =>
+        act(async () => {
+          await early(mounted.result.current);
+        })),
   );
   const room = (): Room => ctx.result.current;
   return {
