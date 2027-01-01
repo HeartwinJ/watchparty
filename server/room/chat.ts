@@ -7,13 +7,13 @@ export function registerChatHandlers(
   room: Room,
   { socket, on, hostOnly }: SocketHandlers,
 ) {
-  on("CMD:name", (data: unknown) => changeUserName(room, socket, String(data)));
-  on("CMD:picture", (data: unknown) =>
-    changeUserPicture(room, socket, String(data)),
-  );
-  on("CMD:chat", (data: unknown) =>
-    sendChatMessage(room, socket, String(data)),
-  );
+  on("CMD:name", (data: unknown) => changeUserName(room, socket, data));
+  on("CMD:picture", (data: unknown) => changeUserPicture(room, socket, data));
+  on("CMD:chat", (data: unknown) => {
+    if (typeof data === "string") {
+      sendChatMessage(room, socket, data);
+    }
+  });
   on("CMD:chatV2", (data: unknown) => sendChatMessage(room, socket, data));
   on("CMD:addReaction", (data: unknown) => addReaction(room, socket, data));
   on("CMD:removeReaction", (data: unknown) => {
@@ -25,11 +25,8 @@ export function registerChatHandlers(
   );
 }
 
-function changeUserName(room: Room, socket: Socket, data: string) {
-  if (!data) {
-    return;
-  }
-  if (data && data.length > 50) {
+function changeUserName(room: Room, socket: Socket, data: unknown) {
+  if (typeof data !== "string" || !data || data.length > 50) {
     return;
   }
   room.nameMap[socket.clientId] = data;
@@ -37,8 +34,8 @@ function changeUserName(room: Room, socket: Socket, data: string) {
   room.io.of(room.roomId).emit("REC:nameMap", room.nameMap);
 }
 
-function changeUserPicture(room: Room, socket: Socket, data: string) {
-  if (data && data.length > 10000) {
+function changeUserPicture(room: Room, socket: Socket, data: unknown) {
+  if (typeof data !== "string" || data.length > 10000) {
     return;
   }
   room.pictureMap[socket.clientId] = data;

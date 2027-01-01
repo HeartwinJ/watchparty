@@ -19,9 +19,10 @@ export function registerPlaybackHandlers(
   room: Room,
   { socket, on }: SocketHandlers,
 ) {
-  on("CMD:host", (data: unknown) => {
-    startHosting(room, socket, String(data));
-  });
+  // "" stops the video
+  on("CMD:host", (data: unknown) =>
+    typeof data === "string" ? startHosting(room, socket, data) : undefined,
+  );
   on("CMD:play", () => {
     playVideo(room, socket);
   });

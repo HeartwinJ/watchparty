@@ -27,7 +27,9 @@ export function registerQueueHandlers(
   { socket, on }: SocketHandlers,
 ) {
   on("CMD:playlistNext", (data: unknown) => {
-    playlistNext(room, data);
+    if (typeof data === "string") {
+      playlistNext(room, data);
+    }
   });
   on("CMD:playlistAdd", (data: unknown) => {
     playlistAddCommand(room, socket, data);
@@ -57,8 +59,8 @@ export function playQueueItem(room: Room, url: string, by: string): boolean {
   return true;
 }
 
-export function playlistNext(room: Room, raw: unknown) {
-  const data = raw ? String(raw) : null;
+/** `data`: the URL that just ended; null (or "") advances whatever is playing */
+export function playlistNext(room: Room, data: string | null) {
   // Clients pass the URL that just ended. If it isn't the current video, the playlist already advanced (another
   // viewer's report, or one lagging from before a host change): ignore it. A video that ends within its first
   // second still advances; only a report for the same URL right after it was hosted again (or an undone intro

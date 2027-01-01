@@ -22,7 +22,7 @@ export function registerSubtitleHandlers(
   { socket, on }: SocketHandlers,
 ) {
   on("CMD:subtitle", (data: unknown) => {
-    addSubtitles(room, String(data));
+    addSubtitles(room, data);
   });
   on("CMD:subtitleOffset", (data: unknown) => {
     setSubtitleOffset(room, socket, data);
@@ -35,8 +35,8 @@ export function registerSubtitleHandlers(
   );
 }
 
-async function addSubtitles(room: Room, data: string) {
-  if (data && data.length > 10000) {
+function addSubtitles(room: Room, data: unknown) {
+  if (typeof data !== "string" || data.length > 10000) {
     return;
   }
   room.subtitle = data;
