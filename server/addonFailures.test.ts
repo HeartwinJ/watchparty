@@ -67,7 +67,9 @@ afterAll(async () => {
 });
 
 const logged = () =>
-  logs.flatMap((l) => l.mock.calls.map((c) => c.map(String).join(" ")));
+  logs.flatMap((l) =>
+    l.mock.calls.map((c: unknown[]) => c.map(String).join(" ")),
+  );
 const expectFailure = (reply: Reply, status: number, error: string) => {
   expect([reply.status, reply.json]).toEqual([status, { error }]);
   // Or the browser would go on failing for minutes after the server is back
