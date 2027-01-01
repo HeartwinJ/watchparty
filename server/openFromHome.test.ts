@@ -115,6 +115,32 @@ describe("resuming the video a room is already playing", () => {
     });
   });
 
+  it("also for a Watch later link, which leaves the list", async () => {
+    owner.emit("CMD:play");
+    owner.emit("CMD:ts", 125);
+    owner.emit("CMD:watchlist", { action: "addLink", url: VIDEO });
+    await app.settle();
+    const open = async () => {
+      const [item] = (await browser.get("/watchlist")).json;
+      owner.clear();
+      guest.clear();
+      const reply = await browser.post(`/watchlist/${item.id}/open`, {
+        roomId: roomId.slice(1),
+      });
+      await app.settle();
+      expect(reply.json).toEqual({ roomId: roomId.slice(1), open: false });
+      expect((await browser.get("/watchlist")).json).toEqual([]);
+    };
+    await open();
+    expectUndisturbed(125);
+    // Something else is on: then it starts
+    owner.emit("CMD:host", "https://example.com/other.mp4");
+    owner.emit("CMD:watchlist", { action: "addLink", url: VIDEO });
+    await app.settle();
+    await open();
+    expect(guest.last("REC:host")).toMatchObject({ video: VIDEO, videoTS: 0 });
+  });
+
   it("also for an entry from another room, which keeps its place", async () => {
     owner.emit("CMD:play");
     const second = await app.createRoom(browser);

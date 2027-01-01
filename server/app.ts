@@ -913,6 +913,7 @@ export function createApp(
           video: link?.url ?? null,
           meta: null,
           position: 0,
+          resume: true,
           hint: link ? { name: link.title, img: link.poster } : null,
         }),
     }),
