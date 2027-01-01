@@ -74,11 +74,14 @@ export interface FakeMediaDevices {
   enumerateDevices: Mock<() => Promise<unknown[]>>;
   /** Tracks handed out by getUserMedia/getDisplayMedia, oldest first */
   tracks: FakeTrack[];
+  /** A device was plugged in or out: enumerateDevices answers `list` from now on and `devicechange` fires */
+  change: (list: { kind: string; deviceId: string; label: string }[]) => void;
 }
 
 /** Installs `MediaStream` and `navigator.mediaDevices` fakes. getUserMedia returns one track per requested kind. */
 export function installMediaDevices(): FakeMediaDevices {
   vi.stubGlobal("MediaStream", FakeStream);
+  const events = new EventTarget();
   const devices: FakeMediaDevices = {
     tracks: [],
     getUserMedia: vi.fn(async (c: { audio?: unknown; video?: unknown }) => {
@@ -98,6 +101,10 @@ export function installMediaDevices(): FakeMediaDevices {
       { kind: "audioinput", deviceId: "mic-1", label: "Desk mic" },
       { kind: "videoinput", deviceId: "cam-1", label: "Desk cam" },
     ]),
+    change: (list) => {
+      devices.enumerateDevices.mockImplementation(async () => list);
+      events.dispatchEvent(new Event("devicechange"));
+    },
   };
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
@@ -105,8 +112,8 @@ export function installMediaDevices(): FakeMediaDevices {
       getUserMedia: (c: any) => devices.getUserMedia(c),
       getDisplayMedia: (c: any) => devices.getDisplayMedia(c),
       enumerateDevices: () => devices.enumerateDevices(),
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
     },
   });
   return devices;
