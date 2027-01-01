@@ -71,3 +71,20 @@ describe("a room created with a video", () => {
     expect(plays().map((p) => p.roomId)).toEqual([first, "/" + json.roomId]);
   });
 });
+
+describe("a room created with a queue", () => {
+  it("is saved with the whole queue before anyone joins", async () => {
+    const urls = ["a", "b", "c"].map((n) => `https://example.com/${n}.mp4`);
+    const roomId = await app.createRoom(await app.owner(), { playlist: urls });
+    await vi.waitFor(() =>
+      expect(app.room(roomId).playlist.map((v) => v.url)).toEqual(
+        urls.slice(1),
+      ),
+    );
+    const saved = app.saved(roomId);
+    expect(saved.video).toBe(urls[0]);
+    expect(saved.playlist.map((v: PlaylistVideo) => v.url)).toEqual(
+      urls.slice(1),
+    );
+  });
+});

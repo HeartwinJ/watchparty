@@ -912,6 +912,8 @@ export function createApp(
         for (const item of prePlaylist) {
           try {
             await newRoom.playlistAdd(null, item);
+            // Nobody may join before a restart
+            newRoom.saveRoom();
           } catch (e) {
             console.warn(e);
           }
