@@ -163,7 +163,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/sdp.ts`                            | SDP tweaks for WebRTC (Safari offer fix, stereo/multichannel Opus)                                                                                           |
 | `pick/`                                   | Pick together: `usePickTogether`, the dialog (`PickTogether.tsx`), `Deck.tsx`, `Outcome.tsx`, pure `logic.ts`                                                |
 | `call/`                                   | Voice/video call: `useCall`, `CallControl`, `CallPanel`, `VideoTiles`, `MeetingView`, transport, logic (see below)                                           |
-| `hooks/useRoom.test.ts`                   | Integration test with a fake socket: connect, auth, REC:* events, sync rate, CMD:* emits                                                                     |
+| `hooks/useRoom.*.test.tsx`                | The real `useRoom` by feature (connection, playback, session) over a fake socket; `App.test.tsx` is the whole page. Harness: `src/test/roomHarness.tsx`      |
 | `roomRoles.test.tsx`                      | Host vs member vs guest room page: settings, password, remove, Make host, name prompt                                                                        |
 
 ## Room shell
