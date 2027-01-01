@@ -292,6 +292,13 @@ describe("the password", () => {
     expect(member.lines().map(([, , msg]) => msg)).toEqual(["on"]);
   });
 
+  it("counts characters as people do", async () => {
+    await set({ action: "set", password: "🍿🎬🎉" });
+    expect(host.got("errorMessage")).toHaveLength(1);
+    await set({ action: "set", password: "🍿".repeat(64) });
+    expect(room.access.password).toBe("🍿".repeat(64));
+  });
+
   it("needs 4 to 64 characters, and not too often", async () => {
     for (const password of ["abc", "x".repeat(65), 5]) {
       await set({ action: "set", password });

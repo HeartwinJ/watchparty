@@ -401,6 +401,7 @@ describe("the video ends", () => {
     it("a report about another video's end neither starts it nor finishes this one", async () => {
       await offer();
       b.emit("CMD:nextEpisode", { action: "ended", url: LATER });
+      a.emit("CMD:pause");
       await app.settle();
       expect(room.video).toBe(SHOW);
       expect(app.db.prepare("SELECT finished FROM history").get()).toEqual({
@@ -509,6 +510,59 @@ describe("the episode list", () => {
     expect(b.got("REC:episodePlay").map((r) => r.reason)).toEqual([
       "unavailable",
     ]);
+  });
+});
+
+describe("skipping", () => {
+  const INTRO = { id: "i", kind: "intro" as const, start: 30, end: 90 };
+  type Segments = NonNullable<typeof Room.episodeSegments>;
+
+  it("timestamps of an episode the video turned out not to be aren't used", async () => {
+    const answers = new Map<string, () => void>();
+    Room.episodeSegments = {
+      lookup: (id: string) =>
+        new Promise((resolve) =>
+          answers.set(id, () =>
+            resolve({ segments: [{ ...INTRO, id }], noIntro: false }),
+          ),
+        ),
+    } as unknown as Segments;
+    a.emit("CMD:videoMeta", { url: SHOW, meta: META });
+    await app.settle();
+    a.emit("CMD:videoMeta", { url: SHOW, meta: NEXT_META });
+    await app.settle();
+    clear();
+    answers.get(META.id)!();
+    await app.settle();
+    expect(b.heard()).toEqual([]);
+  });
+
+  it("can't be used to throw the room around", async () => {
+    Room.episodeSegments = {
+      lookup: async () => ({ segments: [INTRO], noIntro: false }),
+    } as unknown as Segments;
+    Room.sponsorBlock = {
+      segments: async () => [
+        { uuid: "s", category: "sponsor", start: 10, end: 20 },
+      ],
+    };
+    a.emit("CMD:videoMeta", { url: SHOW, meta: META });
+    await app.settle();
+    clear();
+    for (let i = 0; i < 30; i++) {
+      b.emit("CMD:episodeSkip", { id: "i", action: "undo" });
+    }
+    await app.settle();
+    expect(c.got("REC:seek")).toEqual(Array(20).fill(30));
+
+    a.emit("CMD:host", "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    await app.settle();
+    clear();
+    for (let i = 0; i < 30; i++) {
+      b.emit("CMD:sponsorSkip", { uuid: "s", action: "undo" });
+    }
+    await app.settle();
+    expect(c.got("REC:seek")).toEqual(Array(20).fill(10));
   });
 });
 
