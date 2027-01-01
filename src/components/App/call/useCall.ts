@@ -497,11 +497,14 @@ export function useCall(opts: {
 
     /** Pre-join: open the mic so the panel can show its level */
     const startPreview = async () => {
+      if (store.get().ghost) {
+        return;
+      }
       session.previewing = true;
       await ensureAudio().start();
       await ensureMic();
-      if (!session.previewing) {
-        // Closed while the mic was opening
+      if (!session.previewing || store.get().ghost) {
+        // Closed (or we turned out to be a ghost) while the mic was opening
         stopPreview();
       }
     };

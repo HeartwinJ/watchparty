@@ -4,6 +4,7 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FakeAudioContext,
+  FakeStream,
   FakeTrack,
   installAudioContext,
 } from "../../../test/browserFakes";
@@ -281,6 +282,28 @@ describe("joining", () => {
     const r = await openRoom({ role: "ghost" });
     await r.does((room) => room.call.join());
     expect(r.devices.getUserMedia).not.toHaveBeenCalled();
+    expect(calls(r)).toEqual([]);
+  });
+
+  it("nor for the preview before joining, also when it turns out to be a ghost while that opens", async () => {
+    const r = await openRoom({ role: "ghost" });
+    await r.does((room) => room.call.startPreview());
+    expect(r.devices.getUserMedia).not.toHaveBeenCalled();
+
+    await r.connect({}, "platformOwner");
+    let opened!: (s: FakeStream) => void;
+    r.devices.getUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => (opened = resolve)),
+    );
+    const preview = r.room().call.startPreview();
+    await waitFor(() => expect(opened).toBeDefined());
+    await r.receive("REC:ghost", { active: true });
+    const mic = new FakeTrack("audio");
+    await act(async () => {
+      opened(new FakeStream([mic]));
+      await preview;
+    });
+    expect(mic.readyState).toBe("ended");
     expect(calls(r)).toEqual([]);
   });
 
