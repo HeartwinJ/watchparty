@@ -36,6 +36,7 @@ function makeCmd() {
     leaveScreenShare: vi.fn(),
     joinScreenShare: vi.fn(() => true),
     setVideoMeta: vi.fn(),
+    askHost: vi.fn(),
     signal: vi.fn(),
   };
 }
@@ -47,7 +48,7 @@ function setup(media = "") {
   const cmd = makeCmd();
   const html = { getVideoEl: () => video };
   const player = {
-    current: () => ({ clearState: vi.fn() }),
+    current: () => ({ clearState: vi.fn(), isMuted: () => false }),
     html: () => html,
     localSetMute: vi.fn(),
     localPlay: vi.fn(),
@@ -306,6 +307,23 @@ describe("useShare publishing", () => {
     );
     expect(cmd.leaveScreenShare).toHaveBeenCalled();
     expect(result.current.state.isPublishing).toBe(false);
+  });
+
+  it("a converted file the server refuses stops converting, and the room's video comes back", async () => {
+    openFileSelector.mockResolvedValueOnce([new File(["x"], "a.mkv")]);
+    const { result, convert, showError, cmd } = setup("https://a.example/v");
+    await act(() => result.current.share.startFileShare({ convert: true }));
+    convert.stopConvert.mockClear();
+    act(() => result.current.share.onRefused({ message: "Too fast" }));
+    expect(showError).toHaveBeenCalledWith("Too fast");
+    expect(convert.stopConvert).toHaveBeenCalled();
+    expect(stream.getTracks().map((t) => t.readyState)).toEqual([
+      "ended",
+      "ended",
+    ]);
+    expect(result.current.state.isPublishing).toBe(false);
+    expect(cmd.askHost).toHaveBeenCalledTimes(1);
+    expect(cmd.leaveScreenShare).not.toHaveBeenCalled();
   });
 
   it("shares a URL converted and re-attaches its metadata", async () => {

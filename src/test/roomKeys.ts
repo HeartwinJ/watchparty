@@ -75,6 +75,8 @@ export const ROOM_KEYS = {
     "stopPublishing",
     "leaveShare",
     "endLostShare",
+    "yieldTo",
+    "onRefused",
     "setupRTCConnections",
     "handleSignal",
   ]),

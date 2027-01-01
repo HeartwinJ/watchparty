@@ -657,3 +657,22 @@ export function fakeVideo(el: HTMLVideoElement) {
   };
 }
 export type FakeVideo = ReturnType<typeof fakeVideo>;
+
+/**
+ * "Share a file": `picked()` chooses a file in the dialog the page opened last; our <video> plays it, and captures
+ * `stream` from it. Spies, so restore mocks afterwards.
+ */
+export function pickFile(el: HTMLVideoElement) {
+  const stream = new FakeStream([new FakeTrack("video"), new FakeTrack()]);
+  (el as any).captureStream = () => stream;
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+  const create = vi.spyOn(document, "createElement");
+  const picked = () => {
+    const made = create.mock.results.map((r) => r.value as HTMLElement);
+    const input = made.findLast((e) => e.tagName === "INPUT")!;
+    const files = [new File(["x"], "a.mp4")];
+    Object.defineProperty(input, "files", { value: files });
+    input.dispatchEvent(new Event("change"));
+  };
+  return { stream, picked };
+}

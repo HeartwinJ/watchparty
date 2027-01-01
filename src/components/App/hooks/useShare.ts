@@ -20,6 +20,10 @@ export interface ShareSession {
   localStream?: MediaStream;
   /** Whether localStream comes from a file played in our own <video> */
   isFile: boolean;
+  /** CMD:joinScreenShare was sent for localStream: a REC:shareRefused is about it */
+  announced: boolean;
+  /** The player was silent before we started (a screen sharer's own player is muted while sharing) */
+  wasMuted: boolean;
   /** The local file being shared, if any (subtitle auto-sync reads its audio) */
   file?: File;
   /** As the sharer: one connection per viewer, by client id */
@@ -30,8 +34,13 @@ export interface ShareSession {
 
 export const createShareSession = (): ShareSession => ({
   isFile: false,
+  announced: false,
+  wasMuted: false,
   publisherConns: {},
 });
+
+/** Same words as the server's refusal */
+const ALREADY_SHARED = "There is already an active share in this room";
 
 /** Resolves once the video knows its tracks (true), or can't be played (false) */
 const videoLoaded = (video: HTMLMediaElement) =>
@@ -72,6 +81,7 @@ export function useShare(opts: {
     ) => {
       session.localStream = stream;
       session.isFile = isFile;
+      session.announced = false;
       if (!stream) {
         session.file = undefined;
       }
@@ -127,11 +137,69 @@ export function useShare(opts: {
       return true;
     };
 
-    /** The share couldn't be announced (the connection dropped while it was starting): give everything back */
+    /** The share didn't start (refused, or the connection dropped while it was starting): give everything back */
     const abandonShare = () => {
+      const isScreen = session.localStream && !session.isFile;
       session.localStream?.getTracks().forEach((track) => track.stop());
       setLocalStream(undefined, false);
       convert.stopConvert();
+      if (isScreen && !session.wasMuted && player.current().isMuted()) {
+        player.localSetMute(false);
+      }
+    };
+
+    /** Tells the room about our stream. False (and everything given back) when that isn't possible */
+    const announce = (file: boolean) => {
+      session.announced = true;
+      if (cmd.joinScreenShare(file) === false) {
+        abandonShare();
+        return false;
+      }
+      return true;
+    };
+
+    /** The server didn't accept our share */
+    const onRefused = ({ message }: { message: string }) => {
+      showError(message);
+      if (
+        // Stopped already, or this was about an earlier one and the next is still starting
+        !session.announced ||
+        // Ours is on: this was a second try
+        parseShareUrl(store.get().roomMedia)?.sharerId === clientId
+      ) {
+        return;
+      }
+      const hadPlayer = session.isFile;
+      abandonShare();
+      if (hadPlayer) {
+        // The file played in our <video>: load what the room plays again
+        cmd.askHost();
+      }
+    };
+
+    /**
+     * REC:host shows someone else's share while ours was starting: they were first. Gives our stream back before
+     * we connect to theirs. (A refusal still comes if we had asked, with the reason.)
+     */
+    const yieldTo = (media: string) => {
+      const sharer = parseShareUrl(media)?.sharerId;
+      if (
+        !session.localStream ||
+        !sharer ||
+        sharer === clientId ||
+        media === store.get().roomMedia
+      ) {
+        return;
+      }
+      if (!session.announced) {
+        showError(ALREADY_SHARED);
+      }
+      abandonShare();
+    };
+
+    const someoneElseShares = () => {
+      const sharer = findSharer(store.get().participants);
+      return Boolean(sharer) && sharer?.id !== clientId;
     };
 
     const startScreenShare = async () => {
@@ -151,11 +219,18 @@ export function useShare(opts: {
             sampleSize: 16,
           },
         });
+        if (someoneElseShares()) {
+          // Started while the screen was being chosen
+          stream.getTracks().forEach((track) => track.stop());
+          showError(ALREADY_SHARED);
+          return;
+        }
+        session.wasMuted = player.current().isMuted();
         setLocalStream(stream, false);
         // Warm the ICE server cache before viewers start connecting
         await getIceServers();
-        if (cmd.joinScreenShare(false) === false) {
-          abandonShare();
+        if (session.localStream === stream) {
+          announce(false);
         }
       }
     };
@@ -175,6 +250,11 @@ export function useShare(opts: {
         return false;
       }
       if (cmd.blockedOffline()) {
+        return false;
+      }
+      if (someoneElseShares()) {
+        // Before taking the <video>, which shows their share
+        showError(ALREADY_SHARED);
         return false;
       }
       convert.stopConvert();
@@ -241,11 +321,7 @@ export function useShare(opts: {
       }
       // Warm the ICE server cache before viewers start connecting
       await getIceServers();
-      if (cmd.joinScreenShare(true) === false) {
-        abandonShare();
-        return false;
-      }
-      return true;
+      return session.localStream === stream && announce(true);
     };
 
     // Shares a file from this device. With convert, the file is first transcoded in this browser (see useConvert),
@@ -410,6 +486,8 @@ export function useShare(opts: {
       stopPublishing,
       leaveShare,
       endLostShare,
+      yieldTo,
+      onRefused,
       setupRTCConnections,
       handleSignal,
     };

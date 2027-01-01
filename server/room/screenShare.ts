@@ -1,6 +1,7 @@
 // Screen and file share: starting/stopping a share (it becomes the room's video) and relaying its P2P signaling.
 import type { Socket } from "socket.io";
 import type { Room } from "../room.ts";
+import { FLOOD_LIMITS } from "../floodLimits.ts";
 import { playlistNext } from "./queue.ts";
 import type { SocketHandlers } from "./types.ts";
 
@@ -18,6 +19,11 @@ export function registerScreenShareHandlers(
   on("signalSS", (data: unknown) => sendSignal(room, socket, data));
 }
 
+/** Always answers: the page is capturing already, and stops when it hears this */
+function refuseShare(socket: Socket, message: string) {
+  socket.emit("REC:shareRefused", { message });
+}
+
 function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
   const data = raw as { file?: boolean } | null;
   if (!data) {
@@ -26,13 +32,11 @@ function joinScreenSharing(room: Room, socket: Socket, raw: unknown) {
   const sharer = room.getRosterForApp().find((user) => user.isScreenShare);
   if (sharer) {
     // Someone's already sharing
-    socket.emit(
-      "errorMessage",
-      "There is already an active share in this room",
-    );
+    refuseShare(socket, "There is already an active share in this room");
     return;
   }
   if (!room.floodLimits.allow("video", socket)) {
+    refuseShare(socket, FLOOD_LIMITS.video.message);
     return;
   }
   if (data.file) {

@@ -2,14 +2,9 @@
 // HLS, DASH, YouTube), following play/pause/seek/speed, staying in sync, skipped intros and the end of a video.
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoplay, FakeStream, FakeTrack } from "../../../test/browserFakes";
+import { autoplay, pickFile } from "../../../test/browserFakes";
 import { sockets } from "../../../test/fakeSocket";
-import {
-  hostState,
-  MOVIE,
-  openRoom,
-  type OpenRoom,
-} from "../../../test/roomHarness";
+import { hostState, MOVIE, openRoom } from "../../../test/roomHarness";
 
 // Probing reads the media with mediabunny; tests decide what it finds (default: unreadable, so it plays directly)
 const unreadable = async (_url: string): Promise<unknown> => {
@@ -71,22 +66,6 @@ afterEach(() => {
 });
 
 const host = (patch: Partial<HostState>) => hostState(patch);
-
-/** The next file dialog: `picked()` chooses a file, which our <video> plays and captures */
-function pickFile(r: OpenRoom) {
-  const stream = new FakeStream([new FakeTrack("video")]);
-  (r.video.el as any).captureStream = () => stream;
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
-  const create = vi.spyOn(document, "createElement");
-  const picked = () => {
-    const at = create.mock.calls.findIndex(([tag]) => tag === "input");
-    const input = create.mock.results[at].value as HTMLInputElement;
-    const files = [new File(["x"], "a.mp4")];
-    Object.defineProperty(input, "files", { value: files });
-    input.dispatchEvent(new Event("change"));
-  };
-  return { stream, picked };
-}
 
 describe("loading the room's video", () => {
   it("shows loading, then starts where the room is", async () => {
@@ -365,7 +344,7 @@ describe("looking into a link first", () => {
         await finish();
         expect(r.video.el.src).toBe(MOVIE);
       }
-      const { picked, stream } = pickFile(r);
+      const { picked, stream } = pickFile(r.video.el);
       const sharing = r.does((room) => room.share.startFileShare());
       await act(async () => picked());
       await sharing;

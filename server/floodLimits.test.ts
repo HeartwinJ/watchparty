@@ -245,7 +245,13 @@ describe("the video", () => {
     host.emit("CMD:host", "");
     await app.settle();
     expect(guest.heard()).toEqual([]);
-    expect(host.heard()).toEqual([]);
+    // Every refused share is answered: the page captures the screen until it is
+    expect(host.heard()).toEqual([
+      {
+        event: "REC:shareRefused",
+        args: [{ message: FLOOD_LIMITS.video.message }],
+      },
+    ]);
     expect(video()).toBe(last);
     expect(app.room(roomId).playlist).toHaveLength(1);
   });

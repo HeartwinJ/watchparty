@@ -3,12 +3,21 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FakeStream,
+  FakeTrack,
   installAudioContext,
   installRTCPeerConnection,
+  peers,
+  pickFile,
   resetPeers,
 } from "../../../test/browserFakes";
 import { status } from "../../../test/fakeHttp";
-import { hostState, MOVIE, openRoom } from "../../../test/roomHarness";
+import {
+  hostState,
+  MOVIE,
+  openRoom,
+  type OpenRoom,
+} from "../../../test/roomHarness";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -250,10 +259,10 @@ describe("subtitles", () => {
   });
 });
 
-describe("sharing", () => {
-  const shared = (sharer: string, patch: Partial<HostState> = {}) =>
-    hostState({ video: `screenshare://${sharer}`, ...patch });
+const shared = (sharer: string, patch: Partial<HostState> = {}) =>
+  hostState({ video: `screenshare://${sharer}`, ...patch });
 
+describe("sharing", () => {
   it("someone's screen isn't loading, and a reconnect keeps their picture", async () => {
     const r = await openRoom();
     await r.receive("REC:host", shared("alex"));
@@ -394,4 +403,150 @@ it("actions bound to the last render still work after the state changed", async 
   await r.receive("REC:nameMap", { bob: "Bobby" });
   await act(async () => updateName("Kim"));
   expect(r.sent("CMD:name").at(-1)).toEqual(["Kim"]);
+});
+
+describe("a share the server refuses", () => {
+  const BUSY = "There is already an active share in this room";
+  const refuse = (r: OpenRoom, message = BUSY) =>
+    r.receive("REC:shareRefused", { message });
+  const live = (r: OpenRoom) =>
+    r.devices.tracks.filter((t) => t.readyState === "live");
+
+  it("the screen capture stops, the person hears why, and the video plays on", async () => {
+    const r = await openRoom();
+    await r.play();
+    r.video.at(50);
+    await r.does((room) => room.share.startScreenShare());
+    // Someone presses play meanwhile: a screen sharer's own player goes silent
+    await r.receive("REC:play");
+    expect(r.video.el.muted).toBe(true);
+    expect(live(r)).toHaveLength(2);
+    r.clearSent();
+    await refuse(r, "You're changing the video too fast.");
+    expect(live(r)).toEqual([]);
+    expect(r.state()).toMatchObject({
+      isPublishing: false,
+      errorMessage: "You're changing the video too fast.",
+    });
+    expect(r.video.el.muted).toBe(false);
+    expect(r.video.el.src).toBe(MOVIE);
+    expect(r.video.el.currentTime).toBe(50);
+    expect(r.video.el.paused).toBe(false);
+    // There's no share to end, and nothing to load again
+    expect(r.socket().emitted).toEqual([]);
+  });
+
+  it("someone who had muted the player stays muted", async () => {
+    const r = await openRoom();
+    await r.play();
+    await r.does((room) => room.player.localSetMute(true));
+    await r.does((room) => room.share.startScreenShare());
+    await refuse(r);
+    expect(r.video.el.muted).toBe(true);
+  });
+
+  it("a file gives the player back to the room's video", async () => {
+    const r = await openRoom();
+    await r.play({ videoTS: 50 });
+    const { stream, picked } = pickFile(r.video.el);
+    await r.does((room) => {
+      const sharing = room.share.startFileShare();
+      picked();
+      return sharing;
+    });
+    expect(r.video.el.src).toBe("blob:file");
+    await refuse(r);
+    expect(stream.tracks[0].readyState).toBe("ended");
+    expect(r.state().isPublishing).toBe(false);
+    expect(r.sent("CMD:askHost")).toHaveLength(1);
+    await r.receive("REC:host", hostState({ video: MOVIE, videoTS: 60 }));
+    await act(async () => r.video.ready());
+    expect(r.video.el.src).toBe(MOVIE);
+    expect(r.video.el.currentTime).toBeGreaterThanOrEqual(60);
+  });
+
+  it.each(["screen", "file"])(
+    "two people start at once: whoever's second (a %s) watches the other",
+    async (kind) => {
+      const r = await openRoom();
+      await r.play();
+      if (kind === "screen") {
+        await r.does((room) => room.share.startScreenShare());
+      } else {
+        const { stream, picked } = pickFile(r.video.el);
+        r.devices.tracks.push(...stream.tracks);
+        await r.does((room) => {
+          const sharing = room.share.startFileShare();
+          picked();
+          return sharing;
+        });
+      }
+      expect(r.sent("CMD:joinScreenShare")).toHaveLength(1);
+      // Bob's got there first
+      await r.receive("REC:host", hostState({ video: "screenshare://bob" }));
+      expect(live(r)).toEqual([]);
+      await r.receive("roster", [
+        { id: r.me },
+        { id: "bob", isScreenShare: true },
+      ]);
+      await refuse(r);
+      expect(r.state()).toMatchObject({
+        isPublishing: false,
+        errorMessage: BUSY,
+        roomMedia: "screenshare://bob",
+      });
+      expect(peers).toHaveLength(1);
+      expect(peers[0].closed).toBe(false);
+      const picture = new FakeStream([new FakeTrack("video")]);
+      await act(async () => peers[0].emitTrack(picture.tracks[0], picture));
+      expect(r.video.el.srcObject).toBe(picture);
+      expect(r.video.el.muted).toBe(false);
+    },
+  );
+
+  it("someone else's share that started while the screen was being chosen: nothing is captured for the room", async () => {
+    const r = await openRoom();
+    let choose!: (s: FakeStream) => void;
+    r.devices.getDisplayMedia.mockReturnValueOnce(
+      new Promise((resolve) => (choose = resolve)),
+    );
+    const starting = r.does((room) => room.share.startScreenShare());
+    await r.receive("REC:host", shared("bob"));
+    await r.receive("roster", [
+      { id: r.me },
+      { id: "bob", isScreenShare: true },
+    ]);
+    const track = new FakeTrack("video");
+    choose(new FakeStream([track]));
+    await starting;
+    expect(track.readyState).toBe("ended");
+    expect(r.sent("CMD:joinScreenShare")).toEqual([]);
+    expect(r.state()).toMatchObject({
+      isPublishing: false,
+      errorMessage: BUSY,
+    });
+  });
+
+  it("a late refusal of an earlier try doesn't end the one that's just starting, nor a share that's on", async () => {
+    const r = await openRoom();
+    await r.does((room) => room.share.startScreenShare());
+    await r.does((room) => room.share.stopPublishing());
+    const { stream, picked } = pickFile(r.video.el);
+    const tracks = stream.tracks;
+    stream.tracks = [];
+    await r.does((room) => {
+      void room.share.startFileShare();
+      picked();
+    });
+    expect(r.state().isPublishing).toBe(true);
+    await refuse(r);
+    expect(r.state().isPublishing).toBe(true);
+    stream.tracks = tracks;
+    await act(async () => r.video.ready());
+    expect(r.sent("CMD:joinScreenShare")).toHaveLength(2);
+    await r.receive("REC:host", hostState({ video: `fileshare://${r.me}` }));
+    await refuse(r);
+    expect(r.state().isPublishing).toBe(true);
+    expect(tracks[0].readyState).toBe("live");
+  });
 });

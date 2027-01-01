@@ -12,6 +12,8 @@ export interface ServerToClientEvents {
   errorMessage: (err: string) => void;
   successMessage: (msg: string) => void;
   kicked: () => void;
+  /** The answer to our CMD:joinScreenShare when it can't start: stop capturing and say why */
+  "REC:shareRefused": (info: { message: string }) => void;
   /** `actor` (who pressed play) is sent by newer servers */
   "REC:play": (video?: string, actor?: PlaybackActor) => void;
   "REC:pause": (actor?: PlaybackActor) => void;

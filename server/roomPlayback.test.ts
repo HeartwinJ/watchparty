@@ -617,10 +617,11 @@ describe("screen and file share", () => {
     c.emit("CMD:joinScreenShare", { file: true });
     c.emit("CMD:leaveScreenShare");
     await app.settle();
-    expect(c.got("errorMessage")).toEqual([
-      "There is already an active share in this room",
-      "Not the active sharer",
-    ]);
+    expect(c.events()).toEqual(["REC:shareRefused", "errorMessage"]);
+    expect(c.last("REC:shareRefused")).toEqual({
+      message: "There is already an active share in this room",
+    });
+    expect(c.last("errorMessage")).toBe("Not the active sharer");
     expect(a.heard()).toEqual([]);
     expect(room.video).toBe("screenshare://" + b.clientId);
     const sharing = (p: Person) =>

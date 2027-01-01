@@ -28,6 +28,7 @@ const SERVER_EVENT_SET: Record<keyof ServerToClientEvents, true> = {
   errorMessage: true,
   successMessage: true,
   kicked: true,
+  "REC:shareRefused": true,
   "REC:play": true,
   "REC:pause": true,
   "REC:seek": true,

@@ -49,6 +49,9 @@ export function registerPlaybackHandlers(
   });
   on("CMD:askHost", () => {
     socket.emit("REC:host", room.getHostState());
+    // REC:host makes the page forget these
+    socket.emit("REC:sponsorSegments", room.sponsor.snapshot());
+    socket.emit("REC:episodeSegments", room.episodes.snapshot());
   });
   on("CMD:videoMeta", (data: unknown) => setVideoMeta(room, data));
   on("CMD:playbackIssue", (data: unknown) =>

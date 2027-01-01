@@ -213,6 +213,7 @@ export function useRoom(roomId: string) {
         // What the room plays instead comes with the next REC:host
         return;
       }
+      share.yieldTo(currentMedia);
       if (isWebRTCShare(prevMedia)) {
         if (prevMedia !== currentMedia) {
           share.leaveShare({
@@ -556,6 +557,7 @@ export function useRoom(roomId: string) {
       "REC:episodePlay": (result) =>
         store.set({ episodePlay: { ...result, at: Date.now() } }),
       signalSS: share.handleSignal,
+      "REC:shareRefused": share.onRefused,
       "REC:callState": call.onState,
       "REC:callSignal": call.onSignal,
       "REC:callModerated": call.onModerated,

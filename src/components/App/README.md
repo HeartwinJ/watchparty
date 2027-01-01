@@ -95,7 +95,9 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Share state** (`useShare.ts`, `ShareSession`): peer connections and the local stream are mutable, not React
   state. `state.isPublishing` drives the UI. `REC:host` with our own share but no stream for it (a reload, or we
   stopped offline) ends it at once (`endLostShare`); with someone else's share or another video, `leaveShare` closes the
-  connections and gives our stream back. The server ends a share whose sharer stays away for 10 s.
+  connections and gives our stream back. The server ends a share whose sharer stays away for 10 s. A
+  share that's refused (`REC:shareRefused`, `onRefused`) or loses a race against someone else's (`yieldTo`) gives the
+  capture back too, and a file the player as well (`cmd.askHost`).
 
 ## Files
 

@@ -190,7 +190,11 @@ const TABLE: Record<string, Command> = {
   // Goes out with everyone's position, once a second
   "CMD:ts": { who: "anyone", args: () => [50], ...same() },
   "CMD:duration": { who: "anyone", args: () => [5400], ...same() },
-  "CMD:askHost": { who: "anyone", sender: ["REC:host"], others: [] },
+  "CMD:askHost": {
+    who: "anyone",
+    sender: ["REC:host", "REC:sponsorSegments", "REC:episodeSegments"],
+    others: [],
+  },
   "CMD:videoMeta": {
     who: "anyone",
     args: () => [{ url: SHOW, meta: NEXT_META }],

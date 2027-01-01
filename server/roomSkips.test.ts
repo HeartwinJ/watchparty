@@ -128,6 +128,19 @@ describe("SponsorBlock", () => {
     clearAll();
   }
 
+  it("a page that asks for the video again gets its segments again too", async () => {
+    await playing();
+    ben.emit("CMD:askHost");
+    await app.settle();
+    expect(ben.last("REC:host").video).toBe(yt(id1));
+    expect(ben.last("REC:sponsorSegments")).toEqual({
+      video: yt(id1),
+      segments: [SPONSOR, OUTRO],
+      unskipped: [],
+    });
+    expect(host.heard()).toEqual([]);
+  });
+
   it("finds a video's segments for everyone, telling SponsorBlock only part of a hash", async () => {
     serveSegments();
     host.emit("CMD:host", yt(id1));
