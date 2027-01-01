@@ -2,6 +2,7 @@
 import canAutoplay from "can-autoplay";
 
 import { isYouTubeUrl } from "../../server/utils/youtubeUrl";
+import { deviceStorage } from "./storage";
 export { serverPath } from "./api";
 
 export function formatTimestamp(input: any, zeroTime?: number): string {
@@ -113,23 +114,23 @@ export async function openFileSelector(accept?: string) {
 }
 
 export function getOrCreateClientId() {
-  let clientId = window.localStorage.getItem("watchparty-clientid");
+  let clientId = deviceStorage.getItem("watchparty-clientid");
   if (!clientId) {
     // Generate a new clientID and save it
     // This requires https, so fallback to JS implementation if needed
     clientId = createUuid();
-    window.localStorage.setItem("watchparty-clientid", clientId);
+    deviceStorage.setItem("watchparty-clientid", clientId);
   }
   return clientId;
 }
 
 export function getOrCreateSessionId() {
-  let sessionId = window.localStorage.getItem("watchparty-sessionid");
+  let sessionId = deviceStorage.getItem("watchparty-sessionid");
   if (!sessionId) {
     // Generate a new sessionID and save it
     // This requires https, so fallback to JS implementation if needed
     sessionId = createUuid();
-    window.localStorage.setItem("watchparty-sessionid", sessionId);
+    deviceStorage.setItem("watchparty-sessionid", sessionId);
   }
   return sessionId;
 }

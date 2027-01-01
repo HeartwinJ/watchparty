@@ -45,6 +45,7 @@ import { toast } from "../ui/toast";
 import { useAuth } from "../../AuthGate/AuthGate";
 import { navigate } from "../../../router";
 import { removeRecentRoom } from "../../../utils/recentRooms";
+import { deviceStorage } from "../../../utils/storage";
 
 declare global {
   interface Window {
@@ -183,7 +184,7 @@ export function useRoom(roomId: string) {
     const updateName = (name: string) => {
       store.set({ myName: name });
       cmd.setName(name);
-      window.localStorage.setItem("watchparty-username", name);
+      deviceStorage.setItem("watchparty-username", name);
     };
 
     const displayName = (input?: string) =>

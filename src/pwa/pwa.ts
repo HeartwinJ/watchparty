@@ -10,6 +10,7 @@ import {
   shouldCheck,
 } from "./version";
 import { readNudgeStore, writeNudgeStore } from "./installNudge";
+import { deviceStorage } from "../utils/storage";
 
 /** Chromium's install prompt event (not in the DOM lib) */
 export interface InstallPromptEvent extends Event {
@@ -157,8 +158,8 @@ export function startPwa(partial: Partial<PwaDeps> = {}): () => void {
     setState({ installPrompt: e as InstallPromptEvent });
   });
   on(win, "appinstalled", () => {
-    writeNudgeStore(win.localStorage, {
-      ...readNudgeStore(win.localStorage),
+    writeNudgeStore(deviceStorage, {
+      ...readNudgeStore(deviceStorage),
       installed: true,
     });
     setState({ installed: true, installPrompt: null });
