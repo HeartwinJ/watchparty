@@ -317,6 +317,21 @@ describe("the next episode", () => {
   };
   const offers = (r: Awaited<ReturnType<typeof watching>>) =>
     r.sent("CMD:nextEpisode");
+  /** The offer, then what became of it a second later (notices are told apart by their time) */
+  const offeredThen = async (
+    r: Awaited<ReturnType<typeof watching>>,
+    then: object,
+    between = () => {},
+  ) => {
+    await r.receive("REC:nextEpisode", {
+      state: "offered",
+      next,
+      startAt: 600,
+    });
+    between();
+    await act(async () => vi.advanceTimersByTime(1000));
+    await r.receive("REC:nextEpisode", then);
+  };
 
   it("is asked for near the end; the card counts down and plays it for everyone", async () => {
     const r = await episode();
@@ -341,17 +356,9 @@ describe("the next episode", () => {
 
   it("cancelling hides it for everyone, and says who did", async () => {
     const r = await episode();
-    await r.receive("REC:nextEpisode", {
-      state: "offered",
-      next,
-      startAt: 600,
-    });
-    fireEvent.click(button("Cancel"));
+    const cancelled = { state: "cancelled", by: { id: "bob", name: "Bob" } };
+    await offeredThen(r, cancelled, () => fireEvent.click(button("Cancel")));
     expect(offers(r).at(-1)).toEqual([{ action: "cancel" }]);
-    await r.receive("REC:nextEpisode", {
-      state: "cancelled",
-      by: { id: "bob", name: "Bob" },
-    });
     expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
     expect(
       screen.getAllByText("Bob cancelled the next episode").length,
@@ -360,12 +367,7 @@ describe("the next episode", () => {
 
   it("one that can't be found offers to pick a source", async () => {
     const r = await episode();
-    await r.receive("REC:nextEpisode", {
-      state: "offered",
-      next,
-      startAt: 600,
-    });
-    await r.receive("REC:nextEpisode", { state: "failed", next: null });
+    await offeredThen(r, { state: "failed", next: null });
     expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
     await act(async () => fireEvent.click(button("Open picker")));
     expect(await screen.findByRole("dialog")).toBeTruthy();
