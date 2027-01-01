@@ -2,38 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
-type Listener = (...args: any[]) => void;
-
-class FakeSocket {
-  listeners = new Map<string, Listener[]>();
-  emitted: [string, ...unknown[]][] = [];
-  on(event: string, fn: Listener) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
-    return this;
-  }
-  emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
-    return this;
-  }
-  disconnect() {
-    return this;
-  }
-  receive(event: string, ...args: unknown[]) {
-    this.listeners.get(event)?.forEach((fn) => fn(...args));
-  }
-  emits(event: string) {
-    return this.emitted.filter(([e]) => e === event).map(([, ...a]) => a);
-  }
-}
-
-const sockets: FakeSocket[] = [];
-vi.mock("socket.io-client", () => ({
-  default: vi.fn(() => {
-    const s = new FakeSocket();
-    sockets.push(s);
-    return s;
-  }),
-}));
+vi.mock(
+  "socket.io-client",
+  async () => (await import("../../../test/fakeSocket")).socketIoModule,
+);
 vi.mock("../../../utils/generateName", () => ({
   generateName: async () => "Sam",
 }));
@@ -145,6 +117,7 @@ Object.defineProperty(navigator, "mediaDevices", {
   },
 });
 
+const { sockets } = await import("../../../test/fakeSocket");
 const { useRoom } = await import("../hooks/useRoom");
 const { AuthContext } = await import("../../AuthGate/AuthGate");
 const React = await import("react");

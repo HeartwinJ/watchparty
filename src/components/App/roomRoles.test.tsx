@@ -11,35 +11,13 @@ import {
 import { MantineProvider } from "@mantine/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Listener = (...args: any[]) => void;
-class FakeSocket {
-  listeners = new Map<string, Listener[]>();
-  emitted: [string, ...unknown[]][] = [];
-  on(event: string, fn: Listener) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
-    return this;
-  }
-  emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
-    return this;
-  }
-  disconnect() {
-    return this;
-  }
-  receive(event: string, ...args: unknown[]) {
-    this.listeners.get(event)?.forEach((fn) => fn(...args));
-  }
-}
-const sockets: FakeSocket[] = [];
-vi.mock("socket.io-client", () => ({
-  default: vi.fn(() => {
-    const s = new FakeSocket();
-    sockets.push(s);
-    return s;
-  }),
-}));
+vi.mock(
+  "socket.io-client",
+  async () => (await import("../../test/fakeSocket")).socketIoModule,
+);
+const generateName = vi.fn(async () => "Sam");
 vi.mock("../../utils/generateName", () => ({
-  generateName: async () => "Sam",
+  generateName: () => generateName(),
 }));
 vi.mock("../../utils/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/api")>()),
@@ -50,6 +28,7 @@ vi.mock("../../utils/utils", async (importOriginal) => ({
   testAutoplay: async () => true,
 }));
 
+const { sockets } = await import("../../test/fakeSocket");
 const { App } = await import("./App");
 const { AuthContext } = await import("../AuthGate/AuthGate");
 

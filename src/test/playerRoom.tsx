@@ -162,6 +162,7 @@ export function createPlayerRoomMocks(
 ): PlayerRoomMocks {
   const m = { ...defaultMedia(), ...media };
   const socket = new FakeSocket();
+  socket.receive("connect");
   return {
     media: m,
     player: createFakePlayer(m),

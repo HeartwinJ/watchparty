@@ -82,7 +82,17 @@ export function useShare(opts: {
       setLocalStream(undefined, false);
     };
 
+    /** The share couldn't be announced (the connection dropped while it was starting): give everything back */
+    const abandonShare = () => {
+      session.localStream?.getTracks().forEach((track) => track.stop());
+      setLocalStream(undefined, false);
+      convert.stopConvert();
+    };
+
     const startScreenShare = async () => {
+      if (cmd.blockedOffline()) {
+        return;
+      }
       if (navigator.mediaDevices.getDisplayMedia) {
         const stream = await navigator.mediaDevices.getDisplayMedia({
           //@ts-expect-error
@@ -99,7 +109,9 @@ export function useShare(opts: {
         setLocalStream(stream, false);
         // Warm the ICE server cache before viewers start connecting
         await getIceServers();
-        cmd.joinScreenShare(false);
+        if (cmd.joinScreenShare(false) === false) {
+          abandonShare();
+        }
       }
     };
 
@@ -115,6 +127,9 @@ export function useShare(opts: {
       }
       if (!options.convert && typeof source === "string") {
         // A cross-origin <video> can't be captured; URL shares always go through the converter
+        return false;
+      }
+      if (cmd.blockedOffline()) {
         return false;
       }
       convert.stopConvert();
@@ -163,7 +178,10 @@ export function useShare(opts: {
       }
       // Warm the ICE server cache before viewers start connecting
       await getIceServers();
-      cmd.joinScreenShare(true);
+      if (cmd.joinScreenShare(true) === false) {
+        abandonShare();
+        return false;
+      }
       return true;
     };
 

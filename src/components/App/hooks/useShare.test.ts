@@ -32,8 +32,9 @@ const ME = "me";
 
 function makeCmd() {
   return {
+    blockedOffline: vi.fn(() => false),
     leaveScreenShare: vi.fn(),
-    joinScreenShare: vi.fn(),
+    joinScreenShare: vi.fn(() => true),
     setVideoMeta: vi.fn(),
     signal: vi.fn(),
   };
@@ -112,6 +113,26 @@ afterEach(() => {
 });
 
 describe("useShare publishing", () => {
+  it("doesn't start a share while offline, and gives up one the connection dropped under", async () => {
+    const { result, cmd, session } = setup();
+    const getDisplayMedia = vi.spyOn(navigator.mediaDevices, "getDisplayMedia");
+    openFileSelector.mockResolvedValue([new File(["x"], "a.mp4")]);
+    cmd.blockedOffline.mockReturnValue(true);
+    await act(() => result.current.share.startScreenShare());
+    await act(() => result.current.share.startFileShare());
+    expect(getDisplayMedia).not.toHaveBeenCalled();
+    expect(video.play).not.toHaveBeenCalled();
+
+    cmd.blockedOffline.mockReturnValue(false);
+    cmd.joinScreenShare.mockReturnValue(false);
+    await act(() => result.current.share.startFileShare());
+    expect(cmd.joinScreenShare).toHaveBeenCalledWith(true);
+    expect(stream.getTracks()[0].stop).toHaveBeenCalled();
+    expect(session.localStream).toBeUndefined();
+    expect(result.current.state.isPublishing).toBe(false);
+    expect(cmd.leaveScreenShare).not.toHaveBeenCalled();
+  });
+
   it("starts a screen share with a display stream and joins the share", async () => {
     const { result, cmd, session } = setup();
     await act(() => result.current.share.startScreenShare());

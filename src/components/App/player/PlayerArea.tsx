@@ -310,7 +310,8 @@ export const PlayerArea = ({
           s.roomPaused ||
           s.isLiveStream ||
           !player.hasDuration() ||
-          player.isWebRTCShare()
+          player.isWebRTCShare() ||
+          cmd.blockedOffline()
         ) {
           return false;
         }
@@ -341,7 +342,7 @@ export const PlayerArea = ({
       hold.cancel();
       spaceHoldRef.current = null;
     };
-  }, [store, player, togglePlay, showOsd, idleTimer]);
+  }, [store, player, cmd, togglePlay, showOsd, idleTimer]);
 
   // Keyboard shortcuts (ignored while typing or in a modal; see logic/shortcuts.ts)
   useEffect(() => {

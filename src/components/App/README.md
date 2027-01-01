@@ -29,6 +29,12 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 - **Socket** (`socketEvents.ts`): `ServerToClientEvents`/`ClientToServerEvents` type every event. Names and payloads
   match `server/room.ts` and `server/room/*.ts` exactly (see `docs/protocol.md`). Use `room.cmd.*` (e.g. `cmd.play()`, `cmd.setMedia(url)`, `cmd.sendChat(msg)`) and
   never emit raw strings. Child components get `cmd` (or one function from it), not the socket.
+- **Offline** (`useRoomSocket`, `createRoomCommands`): once the connection has dropped, commands aren't buffered for the
+  reconnect. What a person pressed shows a "You're offline" toast (and a line on the player) and only affects this
+  device; `REC:host` puts the player back on the room after reconnecting. Exceptions, sent once reconnected
+  (`SENT_AFTER_RECONNECT`): chat messages, ending our own share and the History tab's read. Commands from before the
+  first connection wait for it. Emitters return false when the command was dropped; check `cmd.blockedOffline()` before
+  starting something slow (a share).
 - **Auth**: `useRoomSocket` handles `connect_error: "unauthorized"` by calling `notifyUnauthorized()`; `AuthGate`
   sends accounts to the login and guests to the room password screen. `useAuth().role` is `"account"` (signed in)
   or `"guest"` (anonymous, access to this room only); `useAuth().user` is `{id, username, platformOwner}` or null.

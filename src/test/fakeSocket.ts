@@ -7,11 +7,18 @@ import { vi } from "vitest";
 
 type Listener = (...args: any[]) => void;
 
+/**
+ * Like the real client, `emit` while disconnected only buffers (`sendBuffer`), and connecting sends the buffer before
+ * the "connect" listeners run. `emitted` is what reached the server.
+ */
 export class FakeSocket {
   listeners = new Map<string, Listener[]>();
   emitted: [string, ...unknown[]][] = [];
   disconnected = false;
   connected = false;
+  /** Still connected or trying to; false after a refusal or disconnect() */
+  active = true;
+  sendBuffer: { data: [string, ...unknown[]] }[] = [];
   on(event: string, fn: Listener) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
     return this;
@@ -26,11 +33,17 @@ export class FakeSocket {
     return this;
   }
   emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
+    if (this.connected) {
+      this.emitted.push([event, ...args]);
+    } else {
+      this.sendBuffer.push({ data: [event, ...args] });
+    }
     return this;
   }
   disconnect() {
     this.disconnected = true;
+    this.connected = false;
+    this.active = false;
     return this;
   }
   close() {
@@ -38,9 +51,22 @@ export class FakeSocket {
   }
   /** Simulates an event from the server (events nothing listens to are ignored) */
   receive(event: string, ...args: unknown[]) {
-    if (event === "connect") this.connected = true;
-    if (event === "disconnect") this.connected = false;
+    if (event === "connect") {
+      this.connected = true;
+      this.emitted.push(...this.sendBuffer.map((p) => p.data));
+      this.sendBuffer = [];
+    }
+    if (event === "disconnect") {
+      this.connected = false;
+      // The client doesn't come back from this one by itself
+      this.active = args[0] !== "io server disconnect";
+    }
     this.listeners.get(event)?.forEach((fn) => fn(...args));
+  }
+  /** The server refuses the connection (a middleware error), which also ends the retries */
+  refuse(message: string) {
+    this.active = false;
+    this.receive("connect_error", new Error(message));
   }
   /** Whether anything subscribed to `event` */
   listens(event: string) {
