@@ -773,6 +773,8 @@ export function createApp(
       if (!room.roster.length) {
         // Nobody's there: wait for them, like a new room
         room.paused = true;
+        // They're on their way, so the inactivity sweep must not delete it
+        room.lastUpdateTime = new Date();
       }
       room.saveRoom();
     }
