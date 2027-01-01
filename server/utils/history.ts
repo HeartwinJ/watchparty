@@ -181,7 +181,11 @@ export function describeHistoryItem(
       poster: meta.poster,
     };
   }
-  const hintName = hint?.name && hint.name !== video ? hint.name : undefined;
+  // A queued link's name can be the link itself (also in another form, like youtu.be): never a title
+  const hintName =
+    hint?.name && !/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(hint.name)
+      ? hint.name
+      : undefined;
   const ytId = getYoutubeVideoID(video);
   if (ytId) {
     return {

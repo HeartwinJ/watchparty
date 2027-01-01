@@ -112,6 +112,20 @@ describe("describeHistoryItem", () => {
     expect(d.poster).toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
   });
 
+  it("never uses a queue name that is an address", () => {
+    const title = (url: string, name: string) =>
+      describeHistoryItem(url, null, { name })!.title;
+    expect(
+      title(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://youtu.be/dQw4w9WgXcQ?si=token",
+      ),
+    ).toBe("YouTube video");
+    expect(
+      title("https://example.com/t/a.mp4", "https://example.com/t/a.mp4?sig=1"),
+    ).toBe("a.mp4");
+  });
+
   it("skips shares and empty videos", () => {
     expect(describeHistoryItem("", null)).toBeUndefined();
     expect(describeHistoryItem(null, null)).toBeUndefined();
