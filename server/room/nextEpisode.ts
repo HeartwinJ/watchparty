@@ -40,6 +40,10 @@ export function createNextEpisodeController(room: Room) {
       }
     },
     play: (url, meta, by) => {
+      if (room.destroyed) {
+        // Deleted during the lookup: io.of() would recreate its namespace
+        return;
+      }
       const socket = by
         ? room.io.of(room.roomId).sockets.get(room.socketIdMap[by.id])
         : undefined;
