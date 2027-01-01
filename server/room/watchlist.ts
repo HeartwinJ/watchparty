@@ -239,7 +239,7 @@ export function watchlistStartMeta(
     ...listRoomHistory(room.db, room.roomId).filter(
       (e) => e.meta && baseOf(e.meta) === card.id,
     ),
-    // Progress is keyed like history's groups
+    // Progress is keyed like history's groups; seriesProgressOf also finds a Kitsu season's under the IMDb id
     ...seriesProgressOf(room.db, [userId], "meta:" + card.id),
   ]);
 }

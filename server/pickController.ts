@@ -632,7 +632,7 @@ export class PickController {
       ...this.deps
         .history()
         .filter((e) => e.meta && baseOf(e.meta) === card.id),
-      // Progress is keyed like history's groups (the IMDb id when the metadata has one)
+      // Progress is keyed like history's groups; seriesProgressOf also finds a Kitsu season's under the IMDb id
       ...(userIds.length
         ? (this.deps.seriesProgress?.(userIds, "meta:" + card.id) ?? [])
         : []),
