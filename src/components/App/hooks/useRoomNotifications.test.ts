@@ -145,6 +145,18 @@ describe("useRoomNotifications", () => {
     expect(shown).toHaveLength(1);
   });
 
+  it("drops held-back chat when the host turns notifications off", () => {
+    const { set, get } = setup();
+    setVisibility("hidden");
+    set({ chat: [...get().chat, msg("kim", "a", 1)] });
+    set({ chat: [...get().chat, msg("kim", "b", 2)] });
+    set({ roomSettings: { ...get().roomSettings, notifications: false } });
+    act(() => {
+      vi.advanceTimersByTime(9_000);
+    });
+    expect(shown).toHaveLength(1);
+  });
+
   it("ignores a chat reload", () => {
     const { set, get } = setup();
     setVisibility("hidden");

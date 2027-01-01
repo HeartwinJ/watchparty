@@ -440,6 +440,9 @@ describe("subtitles", () => {
     }
     await act(async () => fireEvent.keyDown(document.body, { key: "]" }));
     expect(offset).toHaveProperty("value", "+0.1 s");
+    // ...also when the room's changes
+    await r.receive("REC:subtitleOffset", { offset: 4, scale: 1 });
+    expect(offset).toHaveProperty("value", "+0.1 s");
     expect(r.sent("CMD:subtitleOffset")).toEqual([]);
   });
 });
