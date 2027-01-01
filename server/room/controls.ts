@@ -19,7 +19,7 @@ import {
 } from "../schedule.ts";
 import { applyReadyCheck } from "./readyCheck.ts";
 import { loadSponsorSegments } from "./sponsorBlock.ts";
-import { emitCallState } from "./call.ts";
+import { removeFromCall } from "./call.ts";
 import type { SocketHandlers } from "./types.ts";
 
 export function registerRoomControlHandlers(
@@ -204,29 +204,26 @@ export function kickPerson(
   const guestId: unknown = target.data?.guestId;
   const userId: unknown = target.data?.userId;
   const sockets = [target];
-  let same: ((s: Socket) => boolean) | undefined;
+  let same: ((data: Socket["data"]) => boolean) | undefined;
   if (typeof userId === "string") {
     if (target.data?.platformOwner !== true && userId !== room.hostUserId) {
       room.access.revokeUser(userId);
-      same = (s) => s.data?.userId === userId;
+      same = (data) => data?.userId === userId;
     }
   } else if (typeof guestId === "string") {
     room.access.revoke(guestId);
-    same = (s) => s.data?.guestId === guestId;
+    same = (data) => data?.guestId === guestId;
   }
   if (same) {
     room.saveRoom();
     // The same guest/account in other tabs or devices
     for (const s of room.io.of(room.roomId).sockets.values()) {
-      if (s !== target && same(s)) {
+      if (s !== target && same(s.data)) {
         sockets.push(s);
       }
     }
   }
-  // Out of the call right away (no grace period)
-  if (room.call.remove(clientId)) {
-    emitCallState(room);
-  }
+  removeFromCall(room, (data, id) => id === clientId || Boolean(same?.(data)));
   recordAudit(room.db, {
     kind: "room.kick",
     actorId,
@@ -331,9 +328,12 @@ export function applyRoomPassword(
     detail: change,
   });
   room.saveRoom();
+  const revoked = (data: Socket["data"]) =>
+    room.access.epoch !== epoch && typeof data?.userId !== "string";
+  removeFromCall(room, revoked);
   const ns = room.io.of(room.roomId);
   for (const s of ns.sockets.values()) {
-    if (room.access.epoch !== epoch && typeof s.data?.userId !== "string") {
+    if (revoked(s.data)) {
       s.emit("REC:accessRevoked");
       s.disconnect();
     } else {

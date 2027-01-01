@@ -94,3 +94,65 @@ describe("a kicked account that hosts the room", () => {
     await expect(app.connect(kim, roomId)).rejects.toThrow("kicked");
   });
 });
+
+describe("people in the call who lose access to the room", () => {
+  const joinCall = async (person: Person) => {
+    person.emit("CMD:call", {
+      action: "join",
+      session: randomUUID(),
+      muted: false,
+      camera: false,
+    });
+    await app.settle();
+  };
+  const inCall = (seenBy: Person) =>
+    seenBy.last<CallState>("REC:callState")!.members.map((m) => m.clientId);
+
+  it("every tab of a kicked account leaves the call at once", async () => {
+    const roomId = await app.createRoom(ownerBrowser);
+    const owner = await app.connect(ownerBrowser, roomId);
+    const laptop = await app.connect(kim, roomId);
+    const phone = await app.connect(await app.signIn("kim"), roomId);
+    const dropped = await app.connect(kim, roomId);
+    for (const p of [owner, phone, dropped]) {
+      await joinCall(p);
+    }
+    // Still listed, as reconnecting
+    await app.leave(dropped);
+    expect(inCall(owner)).toHaveLength(3);
+    owner.clear();
+    await kick(owner, laptop);
+    expect(phone.socket.connected).toBe(false);
+    expect(inCall(owner)).toEqual([owner.clientId]);
+  });
+
+  it("every tab of a kicked guest does too, and nobody else", async () => {
+    const roomId = await app.createRoom(ownerBrowser);
+    const owner = await app.connect(ownerBrowser, roomId);
+    const guest = await app.guest(roomId);
+    const other = await app.connect(await app.guest(roomId), roomId);
+    const tab1 = await app.connect(guest, roomId);
+    const tab2 = await app.connect(guest, roomId);
+    await joinCall(tab2);
+    await joinCall(other);
+    await kick(owner, tab1);
+    expect(inCall(owner)).toEqual([other.clientId]);
+  });
+
+  it("guests dropped by a new password leave it, accounts stay", async () => {
+    const roomId = await app.createRoom(ownerBrowser);
+    const owner = await app.connect(ownerBrowser, roomId);
+    const member = await app.connect(kim, roomId);
+    const guest = await app.connect(await app.guest(roomId), roomId);
+    const away = await app.connect(await app.guest(roomId), roomId);
+    for (const p of [member, guest, away]) {
+      await joinCall(p);
+    }
+    await app.leave(away);
+    owner.clear();
+    owner.emit("CMD:roomPassword", { action: "regenerate" });
+    await app.settle();
+    expect(guest.got("REC:accessRevoked")).toHaveLength(1);
+    expect(inCall(owner)).toEqual([member.clientId]);
+  });
+});

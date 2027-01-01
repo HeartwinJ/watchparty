@@ -259,6 +259,8 @@ export class Room {
   public static CALL_GRACE_MS = CALL_LIMITS.graceMs;
   /** Voice call membership (callState.ts), in memory only: separate from the roster, never serialized */
   public call = new CallMembership({ graceMs: Room.CALL_GRACE_MS });
+  /** clientId → socket.data of who joined the call with it, so a kick finds every tab, reconnecting ones too */
+  public callPeople = new Map<string, Record<string, unknown>>();
   public callExpiryTimer: NodeJS.Timeout | undefined = undefined;
   public callCommandLimiter = createWindowLimiter(
     CALL_LIMITS.commandMax,
