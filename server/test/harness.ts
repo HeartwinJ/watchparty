@@ -436,6 +436,29 @@ export class TestApp {
     }
   }
 
+  /** Settles until `check` passes: for what follows a request to another (fake) server. Fails after 3 s. */
+  async until(check: () => void) {
+    const end = process.hrtime.bigint() + 3_000_000_000n;
+    for (;;) {
+      await this.settle();
+      try {
+        check();
+        return;
+      } catch (e) {
+        if (process.hrtime.bigint() > end) {
+          throw e;
+        }
+      }
+    }
+  }
+
+  /** Long enough for answers of fake servers to have had their effect, to show that there was none */
+  async quiet() {
+    for (let i = 0; i < 5; i++) {
+      await this.settle();
+    }
+  }
+
   /** Moves the fake clock on, a second at a time like the room's own timer */
   async advance(ms: number) {
     if (!this.fakeClock) {
