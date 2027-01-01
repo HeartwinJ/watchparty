@@ -147,16 +147,20 @@ export function playlistNext(room: Room, data: string | null) {
   }
 }
 
-/** Room.playlistAdd: adds a URL to the queue (CMD:playlistAdd, POST /createRoom's playlist) */
+/**
+ * Room.playlistAdd: adds a URL to the queue (CMD:playlistAdd, POST /createRoom's playlist, Watch later). `claim` runs
+ * right before it's added, after the lookup and the checks: when it returns false, nothing is added.
+ */
 export async function playlistAdd(
   room: Room,
   socket: Socket | null,
   data: string,
   extra?: { name: string | null; img: string | null; meta: VideoMeta | null },
+  claim?: () => boolean,
 ) {
   const turn = takeTurn(room);
   try {
-    await addInTurn(room, socket, data, extra, turn.ready);
+    await addInTurn(room, socket, data, extra, turn.ready, claim);
   } finally {
     turn.done();
   }
@@ -170,6 +174,7 @@ async function addInTurn(
     | { name: string | null; img: string | null; meta: VideoMeta | null }
     | undefined,
   ready: Promise<void>,
+  claim?: () => boolean,
 ) {
   if (typeof data !== "string" || !data || data.length > 20000) {
     return;
@@ -199,7 +204,7 @@ async function addInTurn(
     // Deleted or unloaded while the YouTube lookup ran
     return;
   }
-  if (queueIsFull(room, socket)) {
+  if (queueIsFull(room, socket) || claim?.() === false) {
     return;
   }
   if (video) {
