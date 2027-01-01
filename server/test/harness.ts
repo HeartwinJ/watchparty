@@ -366,7 +366,8 @@ export class TestApp {
     const sessionId = opts.sessionId ?? randomUUID() + randomUUID();
     const socket = connect(this.base + roomId, {
       transports: ["websocket"],
-      query: { ...opts.query, clientId },
+      // Like the room page: roomId loads a room that isn't in memory
+      query: { ...opts.query, clientId, roomId: roomId.slice(1) },
       auth: { sessionId },
       extraHeaders: browser.cookies.size ? { cookie: browser.cookie } : {},
       forceNew: true,
