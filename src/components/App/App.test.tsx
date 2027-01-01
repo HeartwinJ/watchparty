@@ -378,6 +378,70 @@ describe("the next episode", () => {
   });
 });
 
+describe("subtitles", () => {
+  const SRT = "https://subs.example.com/movie.srt";
+  const openSubtitles = async () => {
+    await act(async () => fireEvent.click(button("Subtitles")));
+    return screen.findByRole("textbox", { name: "Subtitle offset in seconds" });
+  };
+  const withSubtitle = async (opts: OpenOptions = {}) => {
+    const r = await watching({
+      ...opts,
+      http: {
+        [`GET ${SRT}`]: new Response(
+          "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+        ),
+      },
+    });
+    await r.receive("REC:subtitle", SRT);
+    return r;
+  };
+
+  it("the offset moves for everyone, or only here with Just me", async () => {
+    const r = await withSubtitle();
+    const offset = await openSubtitles();
+    const type = async (value: string) => {
+      await act(async () => offset.focus());
+      fireEvent.change(offset, { target: { value } });
+      await act(async () => fireEvent.keyDown(offset, { key: "Enter" }));
+    };
+    await type("1.5");
+    await waitFor(() => expect(r.sent("CMD:subtitleOffset")).toHaveLength(1));
+    expect(r.sent("CMD:subtitleOffset")[0]).toEqual([1.5]);
+
+    await r.receive("REC:subtitleOffset", { offset: 1.5, scale: 1 });
+    // Esc puts the old value back
+    await act(async () => offset.focus());
+    fireEvent.change(offset, { target: { value: "9" } });
+    await act(async () => fireEvent.keyDown(offset, { key: "Escape" }));
+    expect(offset).toHaveProperty("value", "+1.5 s");
+    expect(offset.isConnected).toBe(true);
+    expect(r.sent("CMD:subtitleOffset")).toHaveLength(1);
+
+    await act(async () => fireEvent.click(button("Just me")));
+    await type("-2");
+    expect(offset).toHaveProperty("value", "−2.0 s");
+    // Someone else's change for everyone doesn't move ours
+    await r.receive("REC:subtitleOffset", { offset: 4, scale: 1 });
+    expect(offset).toHaveProperty("value", "−2.0 s");
+    expect(r.sent("CMD:subtitleOffset")).toHaveLength(1);
+    // Following the room again
+    await act(async () => fireEvent.click(button("Everyone")));
+    expect(offset).toHaveProperty("value", "+4.0 s");
+  });
+
+  it("a ghost only ever moves its own, and can't load any", async () => {
+    const r = await withSubtitle({ role: "ghost" });
+    const offset = await openSubtitles();
+    for (const name of ["Everyone", "Search subtitles…", "From a URL…"]) {
+      noButton(name);
+    }
+    await act(async () => fireEvent.keyDown(document.body, { key: "]" }));
+    expect(offset).toHaveProperty("value", "+0.1 s");
+    expect(r.sent("CMD:subtitleOffset")).toEqual([]);
+  });
+});
+
 describe("dialogs", () => {
   it("have a name, close with Escape and give the focus back", async () => {
     await watching();
@@ -427,6 +491,24 @@ describe("what this device remembers", () => {
     r.unmount();
     await watching();
     expect(button(/Show sidebar/)).toBeTruthy();
+  });
+
+  it("the sidebar's width and the subtitle style are the same after a reload", async () => {
+    const separator = () =>
+      screen.getByRole("separator", { name: /sidebar/i }) as HTMLElement;
+    const first = await watching();
+    const before = separator().getAttribute("aria-valuenow");
+    fireEvent.keyDown(separator(), { key: "ArrowLeft" });
+    const width = separator().getAttribute("aria-valuenow");
+    expect(width).not.toBe(before);
+    await act(async () => fireEvent.click(button("Subtitles")));
+    fireEvent.click(button("XL"));
+    first.unmount();
+
+    await watching();
+    expect(separator().getAttribute("aria-valuenow")).toBe(width);
+    await act(async () => fireEvent.click(button("Subtitles")));
+    expect(button("XL").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("nonsense in storage is ignored", async () => {
