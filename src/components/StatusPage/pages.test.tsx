@@ -25,6 +25,7 @@ const { Create } = await import("../Create/Create");
 const { NotFound } = await import("./NotFound");
 const { RoomDeleted } = await import("./RoomDeleted");
 const { Brand } = await import("../Brand/Brand");
+const { installHttp } = await import("../../test/fakeHttp");
 const { AppBar } = await import("../AppBar/AppBar");
 const { UserAvatar, AvatarStack } = await import("../Avatar/Avatar");
 const { AuthContext } = await import("../AuthGate/AuthGate");
@@ -48,6 +49,7 @@ const wrap = (ui: React.ReactElement, authRequired = true) =>
   );
 
 beforeEach(() => {
+  installHttp({ "GET /rooms/mine": { hosted: [], joined: [] } });
   navigate.mockClear();
   createRoom.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {});

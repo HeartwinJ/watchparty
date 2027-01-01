@@ -25,6 +25,7 @@ vi.mock("../App/ui/toast", () => ({
   toast: (...a: unknown[]) => toastMock(...a),
 }));
 
+const { installHttp } = await import("../../test/fakeHttp");
 const { ContinueWatching } = await import("./ContinueWatching");
 
 const item = (over: Partial<HistoryItem> = {}): HistoryItem => ({
@@ -50,6 +51,10 @@ const renderRow = () =>
   );
 
 beforeEach(() => {
+  installHttp({
+    "GET /history/series": [],
+    "GET /rooms/mine": { hosted: [], joined: [] },
+  });
   fetchHistory.mockReset();
   resumeHistoryItem.mockReset();
   deleteHistoryItem.mockReset();

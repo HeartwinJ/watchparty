@@ -148,6 +148,8 @@ export default {
         test: {
           name: "client",
           include: ["src/**/*.test.{ts,tsx}"],
+          // No real requests: one that a test doesn't answer fails it
+          setupFiles: ["src/test/setup.ts"],
           environment: "happy-dom",
           environmentOptions: {
             happyDOM: {
