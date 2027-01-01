@@ -465,6 +465,7 @@ export type YoutubeLookup = (
  * - beforeHostChange() with the outgoing video right before the video changes,
  * - metaAttached() when CMD:videoMeta gives the current video a title/episode identity,
  * - setDuration() for a viewer's CMD:duration report, markEnded() when the video played to its end,
+ * - seeked() when the room goes to another position,
  * - setIntroSkip() when the new video started past its intro (and with 0 once someone seeks).
  * Database errors are logged and swallowed: history must never break playback.
  */
@@ -559,6 +560,12 @@ export class HistoryRecorder {
   markEnded(video: string | null) {
     this.sync(video);
     this.ended = true;
+  }
+
+  /** Someone moved the room to another position: a video that had ended isn't over anymore */
+  seeked(video: string | null) {
+    this.sync(video);
+    this.ended = false;
   }
 
   /** Writes now (pause, seek, host change) */

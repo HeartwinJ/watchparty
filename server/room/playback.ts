@@ -119,6 +119,7 @@ export function seekVideo(room: Room, socket: Socket, data: unknown) {
     return;
   }
   room.videoTS = data;
+  room.history.seeked(room.video);
   room.nextEpisode.seek(data);
   // Someone picked a position (e.g. "Watch from start"): the skip is over, and positions count as watched again
   room.history.setIntroSkip(room.video, 0);
@@ -210,6 +211,7 @@ export function endIntroSkip(room: Room) {
 export function undoIntroSkip(room: Room) {
   endIntroSkip(room);
   room.history.setIntroSkip(room.video, 0);
+  room.history.seeked(room.video);
   room.videoTS = 0;
   room.nextEpisode.seek(0);
   room.tsMap = {};
