@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  fileNameFromUrl,
   findGuessedEpisode,
   groupSubtitlesByLanguage,
   guessFromName,
@@ -79,15 +78,6 @@ describe("guessFromName", () => {
   });
 });
 
-describe("fileNameFromUrl", () => {
-  it("returns the decoded last path segment", () => {
-    expect(
-      fileNameFromUrl("https://cdn.example.com/a/My%20Movie.2020.mkv?x=1#y"),
-    ).toBe("My Movie.2020.mkv");
-    expect(fileNameFromUrl("https://cdn.example.com/")).toBe("");
-  });
-});
-
 const META: VideoMeta = {
   source: "aiostreams",
   type: "series",
@@ -140,8 +130,14 @@ describe("guessSubtitleSearch", () => {
     });
   });
 
-  it("starts empty for shares and nothing", () => {
-    for (const url of ["fileshare://abc", "screenshare://abc", "", undefined]) {
+  it("starts empty for shares, links without a file name and nothing", () => {
+    for (const url of [
+      "fileshare://abc",
+      "screenshare://abc",
+      "https://files.example.com/play/SECRET?sig=1",
+      "",
+      undefined,
+    ]) {
       expect(guessSubtitleSearch(url, null)).toEqual({
         kind: "search",
         guess: { query: "", year: null, season: null, episode: null },
@@ -254,15 +250,6 @@ describe("rankTitleResults", () => {
 });
 
 describe("guessing edge cases", () => {
-  it("reads file names from non-URLs and keeps undecodable names", () => {
-    expect(fileNameFromUrl("folder/My%20Show.S01E02.mkv?dl=1")).toBe(
-      "My Show.S01E02.mkv",
-    );
-    expect(fileNameFromUrl("https://cdn.example.com/100%25%zz.mkv")).toBe(
-      "100%25%zz.mkv",
-    );
-  });
-
   it("treats a lone season tag (a season pack) as the end of the title", () => {
     expect(guessFromName("Some.Show.S03.1080p.WEB-DL.x264-GRP")).toMatchObject({
       query: "Some Show",

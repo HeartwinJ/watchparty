@@ -3,6 +3,8 @@ import { formatTimestamp } from "../../../utils/utils";
 import {
   classifyMedia,
   getAttachedDisplayName,
+  isAddress,
+  shortUrlTitle,
   type MediaKind,
 } from "../logic/media";
 
@@ -22,10 +24,9 @@ export function mediaKindLabel(url: string | undefined): string {
 }
 
 /**
- * A short title for a media URL: the display name the room already computed (e.g. "Alex's screen", a
- * `displayName` from the proxy) unless it is the raw URL, in which case the file name or the YouTube id.
- * Links hosted from the source picker carry their readable name ("Title · S02E04") in the URL fragment, which
- * always wins: AIOStreams playback URLs contain a credential and must never be shown.
+ * A short title for a media URL: the name attached to it by the source picker ("Title · S02E04"), which always wins
+ * (AIOStreams playback URLs contain a credential), else the display name the room has for it (e.g. "Alex's screen"),
+ * else its file name or host (shortUrlTitle). Never the address.
  */
 export function shortMediaTitle(
   url: string | undefined,
@@ -38,25 +39,9 @@ export function shortMediaTitle(
   if (attached) {
     return attached;
   }
-  if (displayName && displayName !== url) {
-    return displayName;
-  }
-  try {
-    const parsed = new URL(url);
-    if (classifyMedia(url) === "youtube") {
-      const id =
-        parsed.searchParams.get("v") ??
-        parsed.pathname.split("/").filter(Boolean).pop();
-      return id ? `YouTube · ${id}` : "YouTube video";
-    }
-    const file = parsed.pathname.split("/").filter(Boolean).pop();
-    if (file) {
-      return decodeURIComponent(file);
-    }
-    return parsed.hostname;
-  } catch {
-    return displayName || url;
-  }
+  return displayName && displayName !== url && !isAddress(displayName)
+    ? displayName
+    : shortUrlTitle(url);
 }
 
 export type PlaybackTone = "ok" | "warn" | "idle";

@@ -75,14 +75,15 @@ describe("sessionMetadata", () => {
     });
     expect(plain?.title).toBe("file.mkv");
     expect(JSON.stringify(plain)).not.toContain("aio.example.com");
-    // A proxy display name that is itself a URL is replaced by the kind
+    // A display name that is itself a URL is replaced by the link's host
     expect(
       sessionMetadata({
         ...base,
         roomMedia: "https://cdn.example.com/",
         displayName: "https://other.example.com/x",
       })?.title,
-    ).toBe("Video");
+    ).toBe("cdn.example.com");
+    // ... and one that contains a URL by the kind
     expect(
       sessionMetadata({
         ...base,

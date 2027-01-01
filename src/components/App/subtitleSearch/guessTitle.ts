@@ -3,7 +3,7 @@
  * file name ("The.Office.US.S02E04.1080p.WEB-DL.x264-GRP.mkv"), a `#wp-name=` display name or the room's
  * AIOStreams metadata. Pure, so it's easy to test.
  */
-import { getAttachedDisplayName } from "../logic/media";
+import { getAttachedDisplayName, urlFileName } from "../logic/media";
 
 export type TitleGuess = {
   /** What to search for ("" when nothing useful was found) */
@@ -109,22 +109,6 @@ const SEASON_EPISODE_WORDS =
 // Anime style: "Frieren - 05", "Frieren - 05v2"
 const DASH_EPISODE = /\s-\s(\d{1,4})(?:v\d)?(?=\s|$)/;
 const YEAR = /\b(19\d{2}|20\d{2})\b/g;
-
-/** The last path segment of a URL (decoded, without query/fragment), or the input itself */
-export function fileNameFromUrl(url: string): string {
-  let path = url;
-  try {
-    path = new URL(url).pathname;
-  } catch {
-    path = url.split(/[?#]/)[0];
-  }
-  const last = path.split("/").filter(Boolean).pop() ?? "";
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return last;
-  }
-}
 
 /**
  * Guesses a title, year and season/episode from a file or display name.
@@ -243,7 +227,7 @@ export function guessSubtitleSearch(
     return { kind: "search", guess: guessFromName(attached) };
   }
   if (/^https?:\/\//i.test(url)) {
-    return { kind: "search", guess: guessFromName(fileNameFromUrl(url)) };
+    return { kind: "search", guess: guessFromName(urlFileName(url) ?? "") };
   }
   return { kind: "search", guess: { ...EMPTY } };
 }

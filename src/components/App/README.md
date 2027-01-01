@@ -158,7 +158,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `logic/autoHide.ts`                       | `IdleTimer`: 2.5 s auto-hide with holds (paused, hover, menu, quick chat, chat panel)                                                                        |
 | `logic/gestures.ts`                       | Tap zones (40/20/40) and `TapDetector` (single vs double tap/click)                                                                                          |
 | `logic/shortcuts.ts`                      | `resolveShortcut(event)` (ignored while typing / in modals) and the overlay's rows                                                                           |
-| `logic/media.ts`                          | `classifyMedia(url)`, display names, sharer lookup                                                                                                           |
+| `logic/media.ts`                          | `classifyMedia(url)`, display names, `shortUrlTitle` for links, sharer lookup                                                                                |
 | `logic/chat.ts`                           | Immutable chat updates (append with 100 cap, reactions), chat sound rule                                                                                     |
 | `logic/playlist.ts`                       | What happens when a video ends (loop / playlist next / next fileIndex)                                                                                       |
 | `logic/playback.ts`                       | `decidePlayback()`: direct / convert / fail per device, `chooseAudioTrack` (auto-convert)                                                                    |
@@ -554,7 +554,7 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
 - **Media Session** (`hooks/useMediaSession.ts`, called by `App.tsx`; decisions in pure `logic/mediaSession.ts`): media
   keys, headphone buttons, the lock screen / notification shade and the OS media overlay. Metadata (`sessionMetadata`):
   the `videoMeta` title with `S02E04 · Episode title` as the artist line and its poster as artwork, else the readable
-  name (`shortMediaTitle`: `#wp-name=`, proxy display name, file name, `YouTube · id`; anything that still looks like a
+  name (`shortMediaTitle`: `#wp-name=`, proxy display name, file name, `YouTube · id`, host; anything that still looks like a
   URL becomes the kind label), "Screen share" / "Shared file" for shares; the album is the room's name. **Never a media
   URL** (`noUrlLeak.test.tsx` checks it). Actions (`sessionActions`) go through the same player functions as the
   on-screen controls: play/pause → `player.roomPlay`/`roomPause` (split out of `roomTogglePlay`; a screen share only

@@ -1,5 +1,6 @@
 // The room page must never show an AIOStreams playback URL (it carries a debrid credential): the top bar, now-playing
-// strip, player title, chat and queue all use the readable name the picker attaches to the URL.
+// strip, player title, chat and queue all use the readable name the picker attaches to the URL. Links people paste by
+// hand may carry tokens too: they show as their file name, or their host without one.
 import {
   act,
   cleanup,
@@ -10,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFullscreen } from "../../test/browserFakes";
 import { withDisplayName } from "./logic/media";
 
 vi.mock(
@@ -41,6 +43,33 @@ const SECRET_HOST = "aio.example.com";
 const RAW = `https://${SECRET_HOST}/api/v1/debrid/playback/eyFAKEBLOB/file.mkv`;
 const NAME = "Example Show · S02E04";
 const HOSTED = withDisplayName(RAW, NAME);
+
+const SECRETS = [
+  "FOLDERTOKEN",
+  "QUERYTOKEN",
+  "HASHTOKEN",
+  "owner",
+  "PASSTOKEN",
+];
+/** A link as someone might paste it, with a secret in every part but the file name */
+const pasted = (file: string) =>
+  `https://owner:PASSTOKEN@files.example.com/dl/FOLDERTOKEN/${file}?sig=QUERYTOKEN#HASHTOKEN`;
+const PASTED = pasted("My%20Movie.mp4");
+const NO_FILE = pasted("");
+
+const findSecrets = (text: string) => SECRETS.filter((s) => text.includes(s));
+
+/** No part of a pasted link's address is in the page: its text and every attribute, but for the media itself */
+function expectNoSecrets() {
+  const attrs = [...document.querySelectorAll("*")].flatMap((el) =>
+    [...el.attributes]
+      .filter((a) => !(a.name === "src" && el.matches("video, audio, source")))
+      .map((a) => a.value),
+  );
+  expect(findSecrets([document.body.textContent, ...attrs].join("\n"))).toEqual(
+    [],
+  );
+}
 
 /** Everything the room told the OS's media controls (lock screen, media keys): every metadata it set */
 let sessionMetadata: unknown[] = [];
@@ -239,5 +268,117 @@ describe("room page", () => {
       (document.getElementById("leftVideo") as HTMLVideoElement | null)?.src ??
         "",
     ).toContain(SECRET_HOST);
+  });
+
+  it("shows a pasted link as its file name everywhere, never its address", async () => {
+    window.localStorage.setItem(
+      "wp-recent-sources",
+      JSON.stringify([
+        { kind: "url", url: pasted("Recent.mp4"), name: PASTED, at: 1 },
+      ]),
+    );
+    installFullscreen();
+    render(
+      <MantineProvider env="test">
+        <App urlRoomId="leak-room" />
+      </MantineProvider>,
+    );
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const socket = sockets[0];
+    const at = (s: number) => `2026-01-01T00:00:0${s}Z`;
+    await act(async () => socket.receive("connect"));
+    await act(async () => {
+      socket.receive("roster", [{ id: "a" }]);
+      socket.receive("REC:nameMap", { a: "Alex" });
+      socket.receive("REC:host", {
+        video: PASTED,
+        videoTS: 0,
+        subtitle: "",
+        paused: true,
+        playbackRate: 1,
+        loop: false,
+      });
+      socket.receive("REC:videoMeta", null);
+      socket.receive("chatinit", [
+        { id: "a", cmd: "host", msg: PASTED, timestamp: at(0) },
+        { id: "a", cmd: "playlistAdd", msg: NO_FILE, timestamp: at(1) },
+        {
+          id: "",
+          cmd: "nowPlaying",
+          msg: JSON.stringify({ via: "queue", url: pasted("Third.mkv") }),
+          timestamp: at(2),
+        },
+        // A reply that quotes a system line
+        {
+          id: "a",
+          msg: "nice one",
+          timestamp: at(3),
+          replyToId: "a",
+          replyToTimestamp: at(0),
+          replyToUserId: "a",
+          replyToMsg: PASTED,
+        },
+      ]);
+      socket.receive("playlist", [
+        { url: NO_FILE, name: NO_FILE, channel: "Video URL", type: "file" },
+        // Queued again from "Recently played": named after the link as it was pasted
+        {
+          url: "https://www.youtube.com/watch?v=abcdefghijk",
+          name: "https://youtu.be/abcdefghijk?si=QUERYTOKEN",
+          channel: "Video URL",
+          type: "file",
+        },
+      ]);
+    });
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "changed the video to My Movie.mp4",
+      ),
+    );
+    expect(document.body.textContent).toContain(
+      "added to the queue: files.example.com",
+    );
+    expect(document.body.textContent).toContain(
+      "Now playing Third.mkv (from the queue)",
+    );
+    expect(document.body.textContent).toContain("↪ @Alex: changed the video");
+    expectNoSecrets();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Queue/ }));
+    expect(await screen.findByText("YouTube · abcdefghijk")).toBeTruthy();
+    expectNoSecrets();
+
+    // The picker's "Recently played"
+    fireEvent.click(screen.getByRole("button", { name: /^Now playing: / }));
+    expect(await screen.findByText("Recent.mp4")).toBeTruthy();
+    expectNoSecrets();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+
+    // Fullscreen: the title over the video and the chat bubbles, which are read out
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+    await waitFor(() =>
+      expect(document.querySelector("[class*=overlayTitle]")?.textContent).toBe(
+        "My Movie.mp4",
+      ),
+    );
+    await act(async () =>
+      socket.receive("REC:chat", {
+        id: "a",
+        cmd: "playlistAdd",
+        msg: pasted("Bubble.mp4"),
+        timestamp: at(4),
+      }),
+    );
+    expect(document.querySelector("[class*=chatOverlay]")?.textContent).toBe(
+      "Alexadded Bubble.mp4 to the queue",
+    );
+    expectNoSecrets();
+
+    // The OS's media controls and the tab
+    expect(navigator.mediaSession.metadata).toMatchObject({
+      title: "My Movie.mp4",
+    });
+    expect(findSecrets(JSON.stringify(sessionMetadata))).toEqual([]);
+    expect(findSecrets(document.title)).toEqual([]);
   });
 });

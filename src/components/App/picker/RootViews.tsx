@@ -37,6 +37,7 @@ import {
 } from "./pickerLogic";
 import type { PickerActions, SearchFilter } from "./types";
 import { getCached, setCached } from "./useLoad";
+import { shortMediaTitle } from "../shell/roomInfo";
 import { toast } from "../ui/toast";
 import styles from "./SourcePicker.module.css";
 
@@ -145,7 +146,11 @@ function RecentRow({
     recent.kind === "url"
       ? recent.img
       : (recent.context.title.poster ?? undefined);
-  const title = recent.kind === "url" ? recent.name : recent.context.title.name;
+  // A pasted link's stored name is the link itself
+  const title =
+    recent.kind === "url"
+      ? shortMediaTitle(recent.url, recent.name)
+      : recent.context.title.name;
   const meta =
     recent.kind === "url"
       ? "Link"

@@ -109,10 +109,85 @@ export function getAttachedDisplayName(url: string): string | undefined {
   }
 }
 
-/** A human-readable name for a media URL, used in the URL bar and chat. */
+/** Whether the text starts like a web address ("https://…") rather than being a name */
+export const isAddress = (text: string) =>
+  /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(text);
+
+const FILE_NAME_MAX = 200;
+
+/** A long unbroken run that isn't made of words ("The_Lord_of_the_Rings_…") is an id or a token */
+const hasToken = (name: string) =>
+  (name.match(/[\w-]{40,}/g) ?? []).some((run) =>
+    run
+      .split(/[-_]+/)
+      .some(
+        (part) =>
+          part.length > 20 ||
+          (part.length > 8 && !/^(\d+|[A-Za-z]?[a-z]+|[A-Z]+)$/.test(part)),
+      ),
+  );
+
+function parseLink(text: string): URL | undefined {
+  // Without a scheme, "user:pass@host/…" parses too, as the scheme "user:" without a host
+  for (const candidate of isAddress(text)
+    ? [text]
+    : [text, `https://${text}`]) {
+    try {
+      const url = new URL(candidate);
+      if (url.hostname) {
+        return url;
+      }
+    } catch {
+      // Not a URL like this
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The file name at the end of a link ("My Movie.mp4"), or undefined when it has none that's safe to show. Links can
+ * carry tokens, so it never has anything from the folders (encoded ones included), query, fragment or credentials.
+ */
+export function urlFileName(url: string): string | undefined {
+  const last = parseLink(url)?.pathname.split("/").filter(Boolean).pop() ?? "";
+  let name = last;
+  try {
+    name = decodeURIComponent(last);
+  } catch {
+    // Badly encoded: shown as it is
+  }
+  name = (name.split(/[/\\]/).pop() ?? "").trim();
+  const usable =
+    name.length <= FILE_NAME_MAX &&
+    /[^.]\.[a-z0-9]{2,6}$/i.test(name) &&
+    // Still has an address's separators, maybe encoded twice: other parts of a link may be in it
+    !/[?#]|:.*@|%(2f|5c|3f|23|3a|40)/i.test(name) &&
+    !hasToken(name);
+  return usable ? name : undefined;
+}
+
+/**
+ * What a link is called wherever the app shows one without a better name: its file name, `YouTube · id`, or its host.
+ * Never the address itself.
+ */
+export function shortUrlTitle(url: string): string {
+  const link = parseLink(url);
+  if (!link) {
+    return /[/?#@:\\]/.test(url) ? "Link" : url;
+  }
+  if (usesYouTube(url)) {
+    const id =
+      link.searchParams.get("v") ??
+      link.pathname.split("/").filter(Boolean).pop();
+    return id ? `YouTube · ${id}` : "YouTube video";
+  }
+  return urlFileName(url) ?? link.hostname;
+}
+
+/** A human-readable name for a media URL (fullscreen title, chat, ...): never the address (shortUrlTitle). */
 export function getMediaDisplayName(
   input: string | undefined,
-  ctx: { roomMedia: string; participants: User[]; nameMap: StringDict },
+  ctx: { participants: User[]; nameMap: StringDict },
 ): string {
   if (!input) {
     return "";
@@ -120,10 +195,6 @@ export function getMediaDisplayName(
   const attached = getAttachedDisplayName(input);
   if (attached) {
     return attached;
-  }
-  // Show the whole URL for youtube
-  if (usesYouTube(ctx.roomMedia)) {
-    return input;
   }
   const share = parseShareUrl(input);
   if (share) {
@@ -137,9 +208,9 @@ export function getMediaDisplayName(
   if (input.includes("/proxy")) {
     const urlParsed = new URLSearchParams(input);
     const displayName = urlParsed.get("displayName");
-    if (displayName) {
+    if (displayName && !isAddress(displayName)) {
       return displayName;
     }
   }
-  return input;
+  return shortUrlTitle(input);
 }
