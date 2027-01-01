@@ -23,6 +23,7 @@ test("a viewer who is buffering pauses the room until they're ready", async ({
     extraHTTPHeaders: { "x-e2e-throttle": `${token}:40000` },
   });
 
+  await expectMedia(a.page, (m) => m.readyState >= 2, "A loaded the video");
   await focusPlayer(a.page);
   await a.page.keyboard.press("k");
   for (const v of [a, b]) {

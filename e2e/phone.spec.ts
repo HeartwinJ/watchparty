@@ -103,7 +103,10 @@ test("turning the phone keeps the video playing and the message being typed", as
   const room = await createRoom(baseURL!, LONG);
   const phone = await join(room, "Phone");
   const other = await friend(join, room);
-  await expectMedia(phone.page, (m) => m.readyState >= 2, "the video loaded");
+  // On both: before its room connection is there, a page doesn't know of a video to play
+  for (const v of [phone, other]) {
+    await expectMedia(v.page, (m) => m.readyState >= 2, "the video loaded");
+  }
   await other.page.keyboard.press("k");
   await expectMedia(phone.page, playing(LONG), "the phone plays");
   await phone.page.evaluate(() => {
