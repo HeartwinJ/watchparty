@@ -81,6 +81,31 @@ describe("PlayerMenu", () => {
     expect(document.activeElement?.textContent).toBe("First");
   });
 
+  it("leaves the focus in the field someone is typing in when the player renders again", () => {
+    const menu = (onClose: () => void) => (
+      <PlayerMenu
+        open
+        onClose={onClose}
+        target={null}
+        sheet={false}
+        label="Subs"
+        id="s"
+      >
+        <button aria-checked="true">On</button>
+        <input aria-label="Offset" />
+      </PlayerMenu>
+    );
+    const { rerender } = render(menu(() => {}));
+    const field = screen.getByRole("textbox", { name: "Offset" });
+    field.focus();
+    // The control bar passes a new function each time
+    const onClose = vi.fn();
+    rerender(menu(onClose));
+    expect(document.activeElement).toBe(field);
+    fireEvent.pointerDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("renders in place without a target, and as a sheet in the body", () => {
     setup(true, false, false);
     expect(screen.getByRole("dialog")).toBeTruthy();
