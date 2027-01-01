@@ -307,6 +307,30 @@ describe("joining", () => {
     expect(calls(r)).toEqual([]);
   });
 
+  it("nor the camera, also when it turns out to be a ghost while that opens", async () => {
+    const r = await openRoom({ role: "ghost" });
+    await r.does((room) => room.call.setCamera(true));
+    await r.does((room) => room.call.toggleCamera());
+    expect(r.devices.getUserMedia).not.toHaveBeenCalled();
+    expect(r.state().call.cameraBusy).toBe(false);
+
+    await r.connect({}, "platformOwner");
+    let opened!: (s: FakeStream) => void;
+    r.devices.getUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => (opened = resolve)),
+    );
+    let turningOn!: Promise<boolean>;
+    await act(async () => void (turningOn = r.room().call.setCamera(true)));
+    await waitFor(() => expect(opened).toBeDefined());
+    await r.receive("REC:ghost", { active: true });
+    const camera = new FakeTrack("video");
+    await act(async () => opened(new FakeStream([camera])));
+    expect(await turningOn).toBe(false);
+    expect(camera.readyState).toBe("ended");
+    expect(r.state().call).toMatchObject({ camera: false, cameraBusy: false });
+    expect(calls(r)).toEqual([]);
+  });
+
   it("isn't done until the server lists this tab: another tab of ours doesn't count", async () => {
     const r = await openRoom();
     await r.does((room) => room.call.join());

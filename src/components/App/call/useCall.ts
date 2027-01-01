@@ -359,6 +359,9 @@ export function useCall(opts: {
         }
         return false;
       }
+      if (store.get().ghost) {
+        return false;
+      }
       dispatch({
         type: "patch",
         patch: { cameraBusy: true, cameraError: null },
@@ -374,6 +377,13 @@ export function useCall(opts: {
         // Phones can't run two cameras at once: let go of the current one and try again
         releaseCamera();
         result = await openCamera(id);
+      }
+      if (store.get().ghost) {
+        // We turned out to be a ghost while the camera was opening
+        if (result.ok) {
+          result.stream.getTracks().forEach((t) => t.stop());
+        }
+        return setCamera(false);
       }
       if (seq !== session.camSeq) {
         // Turned off (or left) while the camera was opening
