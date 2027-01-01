@@ -211,6 +211,16 @@ describe("installServiceWorker", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for the person's Reload: a new version never takes over by itself", async () => {
+    const { run, scope, fetchFn } = setup();
+    fetchFn.mockImplementation(async () => html("shell"));
+    await run("install", {});
+    await run("activate", {});
+    expect(scope.skipWaiting).not.toHaveBeenCalled();
+    await run("message", { data: { type: "SKIP_WAITING" } });
+    expect(scope.skipWaiting).toHaveBeenCalledTimes(1);
+  });
+
   it("fails the install when the shell can't be fetched", async () => {
     const { fetchFn, run } = setup();
     fetchFn.mockResolvedValue(new Response("", { status: 500 }));

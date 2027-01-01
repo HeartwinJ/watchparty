@@ -33,13 +33,15 @@ describe("apiFetch", () => {
     });
   });
 
-  it("doesn't send credentials to other origins", async () => {
+  it.each([
+    "https://example.com/sub.srt",
+    // Another host whose name only starts like ours
+    `${serverPath}.example.com/sub.srt`,
+    `${serverPath}@example.com/sub.srt`,
+  ])("doesn't send credentials to another origin (%s)", async (url) => {
     const fetch = mockFetch(200);
-    await apiFetch("https://example.com/sub.srt");
-    expect(fetch).toHaveBeenCalledWith(
-      "https://example.com/sub.srt",
-      undefined,
-    );
+    await apiFetch(url);
+    expect(fetch).toHaveBeenCalledWith(url, undefined);
   });
 
   it("notifies listeners on 401", async () => {
