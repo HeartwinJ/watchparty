@@ -102,12 +102,25 @@ export function useRoom(roomId: string) {
   const authRef = useRef(auth);
   authRef.current = auth;
 
+  const messageTimers = useRef<
+    Partial<
+      Record<"errorMessage" | "successMessage", ReturnType<typeof setTimeout>>
+    >
+  >({}).current;
   const showMessage = useCallback(
     (key: "errorMessage" | "successMessage", message: string) => {
-      store.set({ [key]: message });
-      setTimeout(() => store.set({ [key]: "" }), MESSAGE_DURATION_MS);
+      // The same message again counts as a new one (RoomMessages shows it again), for its full time
+      clearTimeout(messageTimers[key]);
+      store.set({
+        [key]: message,
+        [`${key}Count`]: store.get()[`${key}Count`] + 1,
+      });
+      messageTimers[key] = setTimeout(
+        () => store.set({ [key]: "" }),
+        MESSAGE_DURATION_MS,
+      );
     },
-    [store],
+    [store, messageTimers],
   );
   const showError = useCallback(
     (message: string) => showMessage("errorMessage", message),

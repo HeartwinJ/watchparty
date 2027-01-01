@@ -179,6 +179,23 @@ describe("useRoom connection messages", () => {
     expect(socket.emits("CMD:name")).toEqual([["Popcorn Pat"]]);
   });
 
+  it("a later message isn't cleared by an earlier one's timer, and the same one twice counts twice", async () => {
+    const { socket, state } = await setup();
+    vi.useFakeTimers();
+    act(() => socket.receive("errorMessage", "First"));
+    const count = state().errorMessageCount;
+    act(() => vi.advanceTimersByTime(2000));
+    act(() => socket.receive("errorMessage", "Second"));
+    act(() => vi.advanceTimersByTime(2000));
+    expect(state().errorMessage).toBe("Second");
+    act(() => socket.receive("errorMessage", "Second"));
+    expect(state().errorMessageCount).toBe(count + 2);
+    act(() => vi.advanceTimersByTime(2000));
+    expect(state().errorMessage).toBe("Second");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(state().errorMessage).toBe("");
+  });
+
   it("error and success messages disappear after 3 s", async () => {
     const { socket, state } = await setup();
     vi.useFakeTimers();

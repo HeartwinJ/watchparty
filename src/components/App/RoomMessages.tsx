@@ -24,16 +24,23 @@ export const RoomMessages = ({ room }: { room: Room }) => {
   const { state, store } = room;
   const canGoHome = useAuth().role === "account";
 
+  // The same message again replaces its toast, which then stays for its full time
   useEffect(() => {
     if (state.errorMessage) {
-      toast(state.errorMessage, { tone: "danger" });
+      toast(state.errorMessage, {
+        tone: "danger",
+        id: `wp-message-${state.errorMessage}`,
+      });
     }
-  }, [state.errorMessage]);
+  }, [state.errorMessage, state.errorMessageCount]);
   useEffect(() => {
     if (state.successMessage) {
-      toast(state.successMessage, { tone: "success" });
+      toast(state.successMessage, {
+        tone: "success",
+        id: `wp-message-${state.successMessage}`,
+      });
     }
-  }, [state.successMessage]);
+  }, [state.successMessage, state.successMessageCount]);
 
   return (
     <React.Fragment>
