@@ -448,6 +448,10 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
   which draws its own; it never takes clicks), the sync status, the drift controller backing off and the ready check.
 - Controls read the player through `usePlaybackState` (`<video>` events; YouTube polled every 250 ms). They auto-hide
   with the cursor after 2.5 s while playing (`IdleTimer`), and stay while paused, hovered, or a menu/quick chat is open.
+- The bar fits every player width (container queries in `Player.module.css`, `e2e/control-bar.spec.ts`): next to the
+  sidebar a narrow player drops the boost badge, then ±10 s (arrow keys, double-tap, seek bar), then the duration, and
+  shrinks the buttons; the volume slider takes the time's place while it's open. Never hide a control there that has no
+  other way in.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
   `PlaybackActor`), **double-click** = fullscreen. Touch: tap = show/hide controls, double-tap left/right = ∓10 s with
   a ripple, centre = fullscreen. Speed and loop are room-wide (`CMD:playbackRate`, `CMD:loop`).

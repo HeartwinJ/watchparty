@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   expect,
   test as base,
@@ -5,6 +6,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
+import { io as connect } from "socket.io-client";
 import { E2E_ADMIN, E2E_PASSWORD, MEDIA_PORT } from "./env.ts";
 
 /** The fixture host (e2e/media-server.ts). long.webm = 10 min, short.webm = 60 s, both VP8. */
@@ -86,7 +88,6 @@ export async function noExternalIce(context: BrowserContext) {
   );
 }
 
-/** The room page is up: the player is rendered and the chat input exists. */
 /** Logs in on the accounts server (the "auth" project) and waits for Home */
 export async function login(
   page: Page,
@@ -103,6 +104,7 @@ export async function login(
   await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
 }
 
+/** The room page is up: the player is rendered and the chat input exists. */
 export async function waitForRoom(page: Page) {
   await expect(page.locator("#leftVideo")).toBeAttached({ timeout: 20_000 });
   await expect(
@@ -232,5 +234,50 @@ export async function dismissUnmute(page: Page) {
   if (await scrim.isVisible()) {
     await scrim.click();
     await expect(scrim).toHaveCount(0);
+  }
+}
+
+/** What the source picker attaches to an episode it plays (the fake IntroDB in media-server.ts knows tt9000101) */
+const META: VideoMeta = {
+  source: "aiostreams",
+  type: "series",
+  id: "tt9000101:1:1",
+  imdbId: "tt9000101",
+  season: 1,
+  episode: 1,
+  title: "The e2e Show",
+  episodeTitle: "Pilot",
+  poster: null,
+  bingeGroup: null,
+};
+
+/**
+ * Sends CMD:videoMeta for `url` like the picker does (the e2e can't reach AIOStreams), from a socket of its own.
+ * Resolves once the episode's timestamps are in.
+ */
+export async function attachMeta(baseURL: string, room: string, url: string) {
+  const socket = connect(`${baseURL}${room}`, {
+    transports: ["websocket"],
+    query: { clientId: randomUUID() },
+    auth: { sessionId: randomUUID() + randomUUID() },
+    forceNew: true,
+    reconnection: false,
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once("connect", () => resolve());
+      socket.once("connect_error", reject);
+    });
+    const arrived = new Promise<void>((resolve) =>
+      socket.on("REC:episodeSegments", (info: EpisodeSegmentsInfo | null) => {
+        if (info?.video === url) {
+          resolve();
+        }
+      }),
+    );
+    socket.emit("CMD:videoMeta", { url, meta: META });
+    await arrived;
+  } finally {
+    socket.disconnect();
   }
 }
