@@ -133,6 +133,19 @@ describe("what's recorded", () => {
     ]);
   });
 
+  it("a queued video someone plays, by its name in the queue", async () => {
+    await watch(CLIP, 40);
+    await send(mei, "CMD:playlistAdd", { url: FILM, name: "Holiday 2025" });
+    await send(guest, "CMD:playlistPlay", { index: 0, url: FILM });
+    await app.advance(1100);
+    await send(guest, "CMD:ts", 30);
+    await send(guest, "CMD:pause");
+    expect(rows()).toEqual([
+      ["clip.mp4", 40, null, false],
+      ["Holiday 2025", 30, null, false],
+    ]);
+  });
+
   it("nothing of shares, live streams, or a look of a few seconds", async () => {
     await send(host, "CMD:joinScreenShare", { file: false });
     await send(guest, "CMD:duration", "lots");
