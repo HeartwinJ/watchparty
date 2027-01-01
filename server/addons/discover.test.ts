@@ -147,6 +147,22 @@ describe("discover", () => {
     ).rejects.toBeInstanceOf(AddonError);
   });
 
+  it("keeps the pages of a list apart", async () => {
+    const { discover, fetchFn } = setup((url: string) =>
+      Response.json({
+        metas: [{ id: url.includes("skip=50") ? "tt2" : "tt1", name: "A" }],
+      }),
+    );
+    const page = async (catalog: "popular" | "rated", skip: number) =>
+      (await discover.list("movie", null, { catalog, skip })).map((i) => i.id);
+    for (const catalog of ["popular", "rated"] as const) {
+      expect(await page(catalog, 0)).toEqual(["tt1"]);
+      expect(await page(catalog, 50)).toEqual(["tt2"]);
+      expect(await page(catalog, 0)).toEqual(["tt1"]);
+    }
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
   it("reads Kitsu items: anime films and series", async () => {
     const { discover } = setup({
       metas: [

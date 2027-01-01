@@ -173,6 +173,21 @@ describe("rowPage", () => {
     expect(interleave([[1, 2, 3], [4]])).toEqual([1, 4, 2, 3]);
   });
 
+  it("goes on with the next page of Kitsu's list, which has 20 titles a page", async () => {
+    const titles = Array.from({ length: 30 }, (_, i) =>
+      item(`k${i}`, { type: "anime" }),
+    );
+    const discover = fakeDiscover({
+      "anime:trending:": [titles.slice(0, 20), titles.slice(20)],
+    }) as unknown as Discover;
+    const def = rowDef("trending:anime")!;
+    const first = await rowPage(discover, def, 0, new Set(), 24);
+    const rest = await rowPage(discover, def, first.next!, new Set(), 24);
+    expect([...first.items, ...rest.items].map((i) => i.id)).toEqual(
+      titles.map((i) => i.id),
+    );
+  });
+
   it("keeps the working source of a row and fails only when all of them do", async () => {
     const discover = fakeDiscover({ "series:rated:": [[item("s0")]] }, [
       "movie:rated:",
@@ -469,6 +484,24 @@ describe("explore routes", () => {
     t += 10 * 60 * 1000;
     await get("/explore");
     expect(genresOf).toHaveBeenCalledTimes(6);
+  });
+
+  it("shows the same top titles all day, and others on another day", async () => {
+    const midnight = Date.UTC(2026, 0, 5);
+    let now = midnight;
+    const discover = fakeDiscover({
+      "movie:popular:": [
+        Array.from({ length: 40 }, (_, i) => item(`tt${1_000_000 + i * 7919}`)),
+      ],
+    });
+    const { get } = await serve(discover, undefined, { now: () => now });
+    const hero = async () =>
+      ((await get("/explore")).json as ExploreResponse).hero.map((h) => h.id);
+    const monday = await hero();
+    now = midnight + 86_399_000;
+    expect(await hero()).toEqual(monday);
+    now = midnight + 86_400_000;
+    expect(await hero()).not.toEqual(monday);
   });
 
   it("stops paging when a later page fails", async () => {

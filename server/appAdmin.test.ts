@@ -915,6 +915,18 @@ describe("room management", () => {
     ]);
   });
 
+  it("gives a pinned room no date it's deleted on, until it's unpinned", async () => {
+    await start({ ROOM_MAX_IDLE_DAYS: 30 });
+    const id = (await createRoom()).slice(1);
+    const listed = async (pinned: boolean) => {
+      await call("POST", `/admin/rooms/${id}/pin`, { body: { pinned } });
+      return (await call("GET", "/admin/rooms")).json[0];
+    };
+    expect(await listed(true)).toMatchObject({ pinned: true, expiresAt: null });
+    const room = await listed(false);
+    expect(room.expiresAt).toBe(room.lastUpdateTime + 30 * 24 * 60 * 60 * 1000);
+  });
+
   it("never sweeps a pinned room", async () => {
     await start({ ROOM_MAX_IDLE_DAYS: 1 });
     const a = await createRoom();

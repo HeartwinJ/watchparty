@@ -109,6 +109,20 @@ describe("ReadyCheck", () => {
     expect(rc.report("a", stalled(), ctx(96_000))?.type).toBe("start");
   });
 
+  it("after Skip, buffering doesn't pause the room again for a minute", () => {
+    const rc = new ReadyCheck(T);
+    allReady(rc);
+    rc.report("a", stalled(), ctx(0));
+    rc.skip("b", 1000);
+    expect(rc.report("a", stalled(), ctx(1000 + T.cooldownMs))).toBeNull();
+    expect(
+      rc.report("a", stalled(), ctx(1000 + T.giveUpCooldownMs - 1)),
+    ).toBeNull();
+    expect(
+      rc.report("a", stalled(), ctx(1000 + T.giveUpCooldownMs))?.type,
+    ).toBe("start");
+  });
+
   it("a viewer leaving stops blocking", () => {
     const rc = new ReadyCheck(T);
     allReady(rc);
