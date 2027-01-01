@@ -9,6 +9,10 @@ import type React from "react";
 import { App } from "../components/App/App";
 import { AuthContext } from "../components/AuthGate/AuthGate";
 import { useRoom, type Room } from "../components/App/hooks/useRoom";
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from "../components/App/socketEvents";
 import { createInitialRoomState } from "../components/App/roomState";
 import { getOrCreateClientId } from "../utils/utils";
 import { fakeVideo, installMediaDevices } from "./browserFakes";
@@ -103,7 +107,11 @@ async function start<T extends { unmount: () => void }>(
   await waitFor(() => expect(sockets).toHaveLength(1));
   const socket = () => sockets.at(-1)!;
   const me = getOrCreateClientId();
-  const receive = (event: string, ...args: unknown[]) =>
+  const receive = (
+    event:
+      keyof ServerToClientEvents | "connect" | "disconnect" | "connect_error",
+    ...args: unknown[]
+  ) =>
     act(async () => {
       if (!socket().listens(event)) {
         // useRoomSocket subscribes to SERVER_EVENTS only: the real client would drop this silently
@@ -171,7 +179,7 @@ async function start<T extends { unmount: () => void }>(
     roomAccessLost,
     login,
     /** What reached the server as `event` (argument lists) */
-    sent: (event: string) => socket().emits(event),
+    sent: (event: keyof ClientToServerEvents) => socket().emits(event),
     clearSent: () => {
       socket().emitted.length = 0;
     },
