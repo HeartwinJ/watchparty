@@ -162,6 +162,21 @@ describe("VideoTiles", () => {
     expect(room.call.setTilesHidden).toHaveBeenCalledWith(true);
   });
 
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "with push to talk (held: %s) our tile says muted: %s",
+    (pttHeld, muted) => {
+      const { room } = fakeRoom(
+        { camera: true, pushToTalk: true, pttHeld, members: [member(ME)] },
+        { [ME]: "Me" },
+      );
+      renderTiles(room);
+      expect(screen.queryAllByLabelText("Muted")).toHaveLength(muted ? 1 : 0);
+    },
+  );
+
   it("collapsed (state.call.tilesCollapsed): a pill that expands through the call", () => {
     const { room } = fakeRoom(
       {
