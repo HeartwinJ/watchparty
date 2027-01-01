@@ -41,6 +41,7 @@ describe.each(["production", "development", ""])("with NODE_ENV=%s", (env) => {
     expect(resp.headers.get("content-type")).toMatch(/application\/json/);
     const text = await resp.text();
     expect(text).toBe('{"error":"invalid_request"}');
+    expect(resp.headers.get("cache-control")).toBe("no-store");
     expectNothingTold(text);
   });
 

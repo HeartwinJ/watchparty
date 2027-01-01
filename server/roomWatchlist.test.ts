@@ -204,8 +204,11 @@ describe("changing it", () => {
     await addLink(host, CLIP);
     await addLink(host, "https://files.example.com/other.mp4", "My clip");
     await addLink(host, "https://youtu.be/dQw4w9WgXcQ");
+    clearAll();
     await addLink(host, CLIP, "Same link");
     await addLink(host, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5");
+    expect(host.events()).toEqual([]);
+    await send(host, { action: "list" });
     expect(list(host).map((i) => [i.kind, i.title, i.poster])).toEqual([
       ["link", "clip.mp4", null],
       ["link", "My clip", null],
@@ -350,9 +353,8 @@ describe("opening a saved title", () => {
 
   it("or where this room is in it, also for someone who wasn't there", async () => {
     await watched(host, 2, 600);
-    await app.leave(mei);
-    mei = await app.connect(meiBrowser, roomId);
-    expect(await open(mei, series)).toEqual(at(2));
+    const late = await app.connect(await app.member("lia"), roomId);
+    expect(await open(late, series)).toEqual(at(2));
   });
 
   it("or after the last one the account finished, in any room", async () => {
