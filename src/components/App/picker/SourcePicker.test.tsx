@@ -353,7 +353,6 @@ describe("display names", () => {
     );
     expect(
       getMediaDisplayName(url, {
-        roomMedia: url,
         participants: [],
         nameMap: {},
       }),

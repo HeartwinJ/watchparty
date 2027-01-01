@@ -6,7 +6,11 @@ import type {
   StreamList,
   TitleRef,
 } from "../../../api/addons";
-import { classifyMedia, getAttachedDisplayName } from "../logic/media";
+import {
+  classifyMedia,
+  getAttachedDisplayName,
+  shortUrlTitle,
+} from "../logic/media";
 
 // ---- Link detection ----
 
@@ -46,11 +50,6 @@ function fileExtension(url: URL): string | undefined {
   return dot > 0 ? last.slice(dot + 1).toLowerCase() : undefined;
 }
 
-function titleFromUrl(url: URL): string {
-  const last = decodeURIComponent(url.pathname.split("/").pop() ?? "");
-  return last || url.hostname;
-}
-
 /** What a pasted link is, for the type badge. Returns null when the text isn't a URL. */
 export function detectLink(text: string): DetectedLink | null {
   const input = text.trim();
@@ -63,7 +62,7 @@ export function detectLink(text: string): DetectedLink | null {
   } catch {
     return null;
   }
-  const title = titleFromUrl(url);
+  const title = shortUrlTitle(input);
   switch (classifyMedia(input)) {
     case "youtube":
       return url.searchParams.has("list")

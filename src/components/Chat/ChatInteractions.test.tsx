@@ -330,6 +330,29 @@ describe("messages", () => {
     expect(screen.queryByLabelText("Reply to Me")).toBeNull();
   });
 
+  it("quotes a system line as its text, not its raw message", () => {
+    renderChat([
+      {
+        id: "u2",
+        timestamp: "t1",
+        cmd: "host",
+        msg: "https://v.example.com/a",
+      },
+      {
+        id: "u1",
+        timestamp: "t2",
+        msg: "a reply",
+        replyToId: "u2",
+        replyToTimestamp: "t1",
+        replyToUserId: "u2",
+        replyToMsg: "https://v.example.com/a",
+      },
+    ]);
+    expect(
+      screen.getByText("↪ @Bea: changed the video to name(http..."),
+    ).toBeTruthy();
+  });
+
   it("shows Jump to latest when scrolled up, and follows new messages only near the bottom", () => {
     const { ref, rerender } = renderChat(
       [{ id: "u1", timestamp: "t1", msg: "a" }],

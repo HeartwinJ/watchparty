@@ -204,6 +204,12 @@ describe("PickerPalette: empty state", () => {
 });
 
 describe("PickerPalette: pasted links", () => {
+  it("previews a link with a badly encoded name", () => {
+    const { input } = renderPalette();
+    type(input, "https://cdn.example.com/tok/100%zz.mp4?sig=1");
+    expect(screen.getByText("100%zz.mp4")).toBeTruthy();
+  });
+
   it.each([
     ["https://www.youtube.com/watch?v=abcdefghijk", "YouTube video"],
     ["https://cdn.example.com/live/index.m3u8", "HLS stream"],

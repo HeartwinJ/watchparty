@@ -16,6 +16,14 @@ describe("shortMediaTitle", () => {
     expect(shortMediaTitle(file, file)).toBe("My Movie.mp4");
     expect(shortMediaTitle("https://example.com/", "")).toBe("example.com");
   });
+  it("ignores a name that is an address itself", () => {
+    expect(
+      shortMediaTitle(
+        "https://www.youtube.com/watch?v=abc123",
+        "https://youtu.be/abc123?si=token",
+      ),
+    ).toBe("YouTube · abc123");
+  });
   it("is empty without media", () => {
     expect(shortMediaTitle("", "")).toBe("");
   });

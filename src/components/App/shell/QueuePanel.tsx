@@ -146,9 +146,7 @@ export const QueuePanel = ({ room }: { room: Room }) => {
           <ol className={styles.qList} aria-label="Up next">
             {items.map((item, index) => {
               const title = decodeEntities(
-                item.name && item.name !== item.url
-                  ? item.name
-                  : shortMediaTitle(item.url, item.url),
+                shortMediaTitle(item.url, item.name),
               );
               const meta = [
                 // The server labels plain links "Video URL"; the type label says the same

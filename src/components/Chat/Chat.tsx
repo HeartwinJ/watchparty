@@ -227,21 +227,11 @@ export class Chat extends React.Component<ChatProps> {
     }
   };
 
-  formatMessage = (cmd: string, msg?: string): React.ReactNode | string => {
+  formatMessage = (cmd: string, msg?: string): string => {
     if (cmd === "host" && msg && !parseShareUrl(msg)) {
-      return (
-        <React.Fragment>
-          {`changed the video to `}
-          {this.props.getMediaDisplayName(msg)}
-        </React.Fragment>
-      );
+      return `changed the video to ${this.props.getMediaDisplayName(msg)}`;
     } else if (cmd === "playlistAdd") {
-      return (
-        <React.Fragment>
-          {`added to the queue: `}
-          {this.props.getMediaDisplayName(msg)}
-        </React.Fragment>
-      );
+      return `added to the queue: ${this.props.getMediaDisplayName(msg)}`;
     } else if (cmd === "seek") {
       return `jumped to ${formatTimestamp(msg)}`;
     } else if (cmd === "play") {
@@ -260,6 +250,16 @@ export class Chat extends React.Component<ChatProps> {
         (id) => this.props.nameMap[id],
       ) ?? cmd
     );
+  };
+
+  /** What a reply quotes. A system line's raw message can be a link, so it's quoted as the chat shows it. */
+  quotedText = (reply: ChatMessage): string => {
+    const quoted = this.props.chat.find(
+      (m) => m.id === reply.replyToId && m.timestamp === reply.replyToTimestamp,
+    );
+    return quoted?.cmd && reply.replyToMsg
+      ? this.formatMessage(quoted.cmd, quoted.msg)
+      : reply.replyToMsg || "";
   };
 
   addEmoji = (emoji: any) => {
@@ -298,6 +298,7 @@ export class Chat extends React.Component<ChatProps> {
                 pictureMap={this.props.pictureMap}
                 nameMap={this.props.nameMap}
                 formatMessage={this.formatMessage}
+                quote={msg.replyToUserId ? this.quotedText(msg) : ""}
                 setReactionMenu={this.setReactionMenu}
                 handleReactionClick={this.handleReactionClick}
                 onReply={this.setReplyTo}
@@ -484,6 +485,7 @@ const ChatMessage = ({
   nameMap,
   pictureMap,
   formatMessage,
+  quote,
   setReactionMenu,
   handleReactionClick,
   onReply,
@@ -495,7 +497,9 @@ const ChatMessage = ({
   message: ChatMessage;
   nameMap: StringDict;
   pictureMap: StringDict;
-  formatMessage: (cmd: string, msg?: string) => React.ReactNode;
+  formatMessage: (cmd: string, msg?: string) => string;
+  /** The text of the message this one replies to */
+  quote: string;
   setReactionMenu: (
     isOpen: boolean,
     selectedMsgId?: string,
@@ -686,11 +690,11 @@ const ChatMessage = ({
             <HoverCard.Target>
               <div className={styles.replyInfo}>
                 {`↪ @${nameMap[message.replyToUserId] || "user"}: `}
-                {truncateReply(message.replyToMsg, 30)}
+                {truncateReply(quote, 30)}
               </div>
             </HoverCard.Target>
             <HoverCard.Dropdown className={styles.replyTooltip}>
-              {message.replyToMsg || ""}
+              {quote}
             </HoverCard.Dropdown>
           </HoverCard>
         )}
