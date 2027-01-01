@@ -212,7 +212,13 @@ describe("while it loads, fails or finds nothing", () => {
     fireEvent.click(await r.dialog.findByText("Example Movie"));
     await r.dialog.findByText("No playable streams found for this title.");
     fireEvent.keyDown(r.input, { key: "Enter" });
-    expect(r.socket().emitted).toEqual([]);
+    // Only what this device reports about itself
+    expect(
+      r
+        .socket()
+        .emitted.map(([event]) => event)
+        .filter((event) => event !== "CMD:readyState"),
+    ).toEqual([]);
   });
 
   it("streams without a file name don't fall back to their URL", async () => {
