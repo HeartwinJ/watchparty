@@ -15,14 +15,17 @@ interface Pending {
  * Home's "Open in": asks where a Continue watching / Watch later title opens, a new room (first) or one of the rooms
  * the account hosts. `ask(title, run)` looks up those rooms; without any it runs straight away in a new room, like
  * before. `run(roomId)` gets undefined for a new room; its promise (and errors) is what `ask` returns. Cancelling
- * resolves to undefined. Render `modal` once.
+ * resolves to undefined, and so does asking again before the first is done (a double click must not make two rooms).
+ * Render `modal` once.
  */
 export function useOpenWhere() {
   const [pending, setPending] = useState<Pending | null>(null);
   // Closing the modal: set by `ask` to resolve its promise with nothing
   const cancelRef = useRef<() => void>(() => setPending(null));
 
-  const ask = useCallback(
+  const busy = useRef(false);
+
+  const lookUp = useCallback(
     async <T,>(
       title: string,
       run: (roomId: string | undefined) => Promise<T>,
@@ -54,6 +57,20 @@ export function useOpenWhere() {
       });
     },
     [],
+  );
+  const ask: typeof lookUp = useCallback(
+    async (title, run) => {
+      if (busy.current) {
+        return undefined;
+      }
+      busy.current = true;
+      try {
+        return await lookUp(title, run);
+      } finally {
+        busy.current = false;
+      }
+    },
+    [lookUp],
   );
   const modal = (
     <Modal

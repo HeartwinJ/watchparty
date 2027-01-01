@@ -144,6 +144,22 @@ describe("Home: Watch later", () => {
     expect(readOpenHint("other-room")).toBeNull();
   });
 
+  it("a double click opens one room, and another title can't be opened meanwhile", async () => {
+    openResponse = () =>
+      new Response(JSON.stringify({ roomId: "brave-otter", open: true }));
+    renderRow();
+    const heat = await screen.findByRole("button", {
+      name: "Find streams for Heat",
+    });
+    fireEvent.click(heat);
+    fireEvent.click(heat);
+    fireEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(calls.filter((c) => c.url.endsWith("/open"))).toEqual([
+      { url: "/watchlist/w1/open", method: "POST" },
+    ]);
+  });
+
   it("a saved link starts a room playing it, with no hint", async () => {
     openResponse = () =>
       new Response(JSON.stringify({ roomId: "calm-fox", open: false }));
