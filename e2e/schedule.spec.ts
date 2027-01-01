@@ -1,17 +1,8 @@
 import { expect, type Page } from "@playwright/test";
-import { E2E_ADMIN, E2E_PASSWORD } from "./env.ts";
-import { test, waitForRoom } from "./helpers.ts";
+import { login, test, waitForRoom } from "./helpers.ts";
 
 // Scheduled watch sessions, against the server with accounts on (the "auth" project): the host schedules a time in
 // the room settings; a guest sees it on the join screen and as a countdown in the room.
-
-async function login(page: Page) {
-  await page.goto("/");
-  await page.getByLabel("Username", { exact: true }).fill(E2E_ADMIN);
-  await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
-}
 
 async function openSettings(page: Page) {
   await page.getByRole("button", { name: "More options" }).click();

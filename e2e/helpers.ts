@@ -1,18 +1,29 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import {
   expect,
+  request,
   test as base,
   type BrowserContext,
   type BrowserContextOptions,
   type Page,
 } from "@playwright/test";
 import { io as connect } from "socket.io-client";
-import { E2E_ADMIN, E2E_PASSWORD, MEDIA_PORT } from "./env.ts";
+import { E2E_ADMIN, E2E_PASSWORD, MEDIA_PORT, RESTART_PORT } from "./env.ts";
 
-/** The fixture host (e2e/media-server.ts). long.webm = 10 min, short.webm = 60 s, both VP8. */
+/**
+ * The fixture host (e2e/media-server.ts). long.webm = 10 min, short.webm = 60 s (VP8, silent); two-audio.webm = 60 s
+ * with an English (440 Hz) and a Japanese (1000 Hz) audio track; HLS and DASH = the same 60 s (VP9 + Opus).
+ */
 export const MEDIA = `http://127.0.0.1:${MEDIA_PORT}`;
 export const LONG = `${MEDIA}/long.webm`;
 export const SHORT = `${MEDIA}/short.webm`;
+export const TWO_AUDIO = `${MEDIA}/two-audio.webm`;
+export const HLS = `${MEDIA}/stream/master.m3u8`;
+export const DASH = `${MEDIA}/stream/stream.mpd`;
+export const fixture = (name: string) =>
+  path.join(import.meta.dirname, "fixtures", name);
 
 /** Creates a room through the API (open mode: everyone is the platform owner). Returns "/<roomId>". */
 export async function createRoom(baseURL: string, video?: string) {
@@ -26,6 +37,11 @@ export async function createRoom(baseURL: string, video?: string) {
 }
 
 export type Viewer = { page: Page; context: BrowserContext; label: string };
+export type StorageState = Exclude<
+  BrowserContextOptions["storageState"],
+  string | undefined
+>;
+export type Member = { username: string; storageState: StorageState };
 
 export type JoinOptions = BrowserContextOptions & {
   /** Runs in the page before any of its scripts */
@@ -34,19 +50,40 @@ export type JoinOptions = BrowserContextOptions & {
   waitForRoom?: boolean;
 };
 
+export type Join = (
+  roomPath: string | null,
+  label: string,
+  options?: JoinOptions,
+) => Promise<Viewer>;
+
+/** A server of the test's own, which it can stop and start again (open mode) */
+export type OwnServer = {
+  url: string;
+  start: (opts?: { keepData?: boolean }) => Promise<void>;
+  stop: () => Promise<void>;
+};
+
 /**
- * `test` with a `join(roomPath, label, options?)` fixture: a new browser context (a separate person) with the room
- * open and its socket connected (roomPath null: a blank page). Contexts are closed after the test.
+ * `test` with:
+ * - `join(roomPath, label, options?)`: a new browser context (a separate person) with the room open and its socket
+ *   connected (roomPath null: a blank page). Contexts are closed after the test, which fails if any page threw
+ *   (`test.use({ allowedPageErrors: /…/ })` for errors a test causes on purpose).
+ * - `ownServer`: a server to stop and restart.
+ * - on the accounts server: `owner` (the platform owner's session) and `member()` (a new account from an invite).
  */
-export const test = base.extend<{
-  join: (
-    roomPath: string | null,
-    label: string,
-    options?: JoinOptions,
-  ) => Promise<Viewer>;
-}>({
-  join: async ({ browser, baseURL }, use) => {
+export const test = base.extend<
+  {
+    allowedPageErrors: RegExp | undefined;
+    join: Join;
+    ownServer: OwnServer;
+    member: () => Promise<Member>;
+  },
+  { owner: StorageState }
+>({
+  allowedPageErrors: [undefined, { option: true }],
+  join: async ({ browser, baseURL, allowedPageErrors }, use) => {
     const contexts: BrowserContext[] = [];
+    const errors: string[] = [];
     await use(
       async (
         roomPath,
@@ -61,12 +98,18 @@ export const test = base.extend<{
         contexts.push(context);
         await noExternalIce(context);
         if (initScript) {
-          await context.addInitScript(initScript);
+          // Not on the blank page a context starts with (no localStorage there)
+          await context.addInitScript({
+            content: `if (location.protocol !== "about:") (${initScript})();`,
+          });
         }
+        context.on("weberror", (e) => {
+          const error = e.error();
+          if (!allowedPageErrors?.test(error.message)) {
+            errors.push(`[${label}] ${error.stack ?? error.message}`);
+          }
+        });
         const page = await context.newPage();
-        page.on("pageerror", (e) =>
-          console.log(`[${label}] pageerror: ${e.message}`),
-        );
         if (roomPath === null) {
           return { page, context, label };
         }
@@ -78,8 +121,95 @@ export const test = base.extend<{
       },
     );
     await Promise.all(contexts.map((c) => c.close()));
+    expect(errors, "errors thrown in the pages").toEqual([]);
+  },
+  // eslint-disable-next-line no-empty-pattern
+  ownServer: async ({}, use, testInfo) => {
+    const port = RESTART_PORT + testInfo.parallelIndex;
+    const url = `http://127.0.0.1:${port}`;
+    let server: ChildProcess | undefined;
+    const stop = async () => {
+      const running = server;
+      server = undefined;
+      if (running && running.exitCode === null) {
+        const exited = new Promise((resolve) => running.once("exit", resolve));
+        running.kill("SIGTERM");
+        await exited;
+      }
+    };
+    await use({
+      url,
+      stop,
+      start: async ({ keepData = false } = {}) => {
+        server = spawn(
+          process.execPath,
+          [path.join(import.meta.dirname, "serve.ts"), String(port)],
+          {
+            stdio: "ignore",
+            env: { ...process.env, E2E_KEEP_DATA: keepData ? "1" : "" },
+          },
+        );
+        const up = () =>
+          fetch(`${url}/ping`).then(
+            (r) => r.ok,
+            () => false,
+          );
+        await expect.poll(up, { timeout: 20_000 }).toBe(true);
+      },
+    });
+    await stop();
+  },
+  owner: [
+    async ({}, use, workerInfo) => {
+      const { baseURL } = workerInfo.project.use;
+      const api = await request.newContext({ baseURL });
+      const res = await api.post("/login", {
+        data: { username: E2E_ADMIN, password: E2E_PASSWORD },
+      });
+      expect(res.ok()).toBe(true);
+      await use(await api.storageState());
+      await api.dispose();
+    },
+    { scope: "worker" },
+  ],
+  member: async ({ baseURL, owner }, use) => {
+    await use(async () => {
+      const token = await createInvite(baseURL!, owner);
+      const username = uniqueName();
+      const api = await request.newContext({ baseURL });
+      const res = await api.post(`/invites/${token}/accept`, {
+        data: { username, password: MEMBER_PASSWORD },
+      });
+      expect(res.ok()).toBe(true);
+      const storageState = await api.storageState();
+      await api.dispose();
+      return { username, storageState };
+    });
   },
 });
+
+export const MEMBER_PASSWORD = "member-password";
+
+/** A username nobody had before: a retry or --repeat-each runs against the same database */
+export const uniqueName = () => `sam-${randomUUID().slice(0, 8)}`;
+
+export async function createInvite(baseURL: string, owner: StorageState) {
+  const api = await request.newContext({ baseURL, storageState: owner });
+  const res = await api.post("/admin/invites");
+  expect(res.ok()).toBe(true);
+  const { token } = (await res.json()) as { token: string };
+  await api.dispose();
+  return token;
+}
+
+/** A room hosted by whoever `page` is signed in as. Returns "/<roomId>". */
+export async function hostRoom(page: Page, video?: string) {
+  const res = await page.request.post("/createRoom", {
+    data: video ? { video } : {},
+  });
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as { name: string }).name;
+}
 
 /** Calls need ICE servers; hand out an unreachable local STUN server so tests never contact Cloudflare. */
 export async function noExternalIce(context: BrowserContext) {
@@ -235,6 +365,67 @@ export async function dismissUnmute(page: Page) {
     await scrim.click();
     await expect(scrim).toHaveCount(0);
   }
+}
+
+/** Presses a player shortcut, like someone who just clicked the page */
+export async function shortcut(page: Page, key: string) {
+  await focusPlayer(page);
+  await page.keyboard.press(key);
+}
+
+/** Both (or all) play within `seconds` of each other */
+export async function expectInSync(viewers: Viewer[], seconds = 2) {
+  await expect
+    .poll(
+      async () => {
+        const times = (
+          await Promise.all(viewers.map((v) => media(v.page)))
+        ).map((m) => m.time);
+        return Math.max(...times) - Math.min(...times);
+      },
+      { message: "viewers are in sync", timeout: 20_000 },
+    )
+    .toBeLessThan(seconds);
+}
+
+/** Loses the page's network (its room connection drops at once; WebRTC goes on) */
+export const goOffline = (v: Viewer) => v.context.setOffline(true);
+export const goOnline = (v: Viewer) => v.context.setOffline(false);
+
+/** Opens the ⋯ menu's `item` */
+export async function moreMenu(page: Page, item: string | RegExp) {
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** The room's chat in the sidebar (or the phone's sheet) */
+export const chatLog = (page: Page) =>
+  page.getByRole("log", { name: "Chat messages" }).first();
+
+/** Makes everyone but the caller's own name known: answers the guest's one-time name prompt */
+export async function nameGuest(page: Page, name: string) {
+  const dialog = page.getByRole("dialog", { name: "What should we call you?" });
+  await dialog.getByLabel("Your name").fill(name);
+  await dialog.getByRole("button", { name: "Join the room" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** Init script: the browser's screen picker hands out a moving picture (a canvas) instead of a real screen */
+export function fakeScreen() {
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const g = canvas.getContext("2d")!;
+    let n = 0;
+    setInterval(() => {
+      g.fillStyle = `hsl(${n++ % 360} 80% 50%)`;
+      g.fillRect(0, 0, 320, 180);
+    }, 50);
+    const stream = canvas.captureStream(20);
+    (window as any).__screen = stream;
+    return stream;
+  };
 }
 
 /** What the source picker attaches to an episode it plays (the fake IntroDB in media-server.ts knows tt9000101) */

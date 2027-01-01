@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { E2E_ADMIN } from "./env.ts";
-import { login, test, waitForRoom } from "./helpers.ts";
+import { login, test, uniqueName, waitForRoom } from "./helpers.ts";
 
 // Runs against the server started with accounts on (ADMIN_PASSWORD set, the "auth" project).
 
@@ -136,6 +136,7 @@ test("an invited member skips the room password and can be made the host", async
   const invite = await owner.page.request.post("/admin/invites");
   expect(invite.ok()).toBe(true);
   const { token } = (await invite.json()) as { token: string };
+  const sam = uniqueName();
 
   // The invite creates an account and signs it in
   const member = await join(null, "Member");
@@ -143,7 +144,7 @@ test("an invited member skips the room password and can be made the host", async
   await expect(
     member.page.getByRole("heading", { name: "You're invited" }),
   ).toBeVisible();
-  await member.page.getByLabel("Username", { exact: true }).fill("sam");
+  await member.page.getByLabel("Username", { exact: true }).fill(sam);
   await member.page
     .getByLabel("Password", { exact: true })
     .fill("member-password");
@@ -151,7 +152,7 @@ test("an invited member skips the room password and can be made the host", async
   await expect(
     member.page.getByRole("button", { name: "Create room" }),
   ).toBeVisible();
-  await expect(member.page.getByText("sam", { exact: true })).toBeVisible();
+  await expect(member.page.getByText(sam, { exact: true })).toBeVisible();
 
   // It works once
   const again = await join(null, "Late");
@@ -178,7 +179,7 @@ test("an invited member skips the room password and can be made the host", async
 
   // The owner hands the room over
   await openPeople(owner.page);
-  await owner.page.getByRole("button", { name: "Options for sam" }).click();
+  await owner.page.getByRole("button", { name: `Options for ${sam}` }).click();
   await owner.page.getByRole("menuitem", { name: /Make host/ }).click();
   await expect(
     member.page.getByRole("button", { name: "Options for admin" }),
@@ -186,12 +187,12 @@ test("an invited member skips the room password and can be made the host", async
   await expect(member.page.getByTitle("Room host")).toBeVisible();
   // The platform owner keeps the controls of every room
   await expect(
-    owner.page.getByRole("button", { name: "Options for sam" }),
+    owner.page.getByRole("button", { name: `Options for ${sam}` }),
   ).toBeVisible();
   // The chat says who handed it over
   await member.page.getByRole("tab", { name: /Chat/ }).click();
   await expect(
-    member.page.getByText("made sam the host").first(),
+    member.page.getByText(`made ${sam} the host`).first(),
   ).toBeVisible();
 });
 
@@ -206,7 +207,7 @@ test("a member's rooms follow them to another device", async ({ join }) => {
   await login(owner.page);
   const invite = await owner.page.request.post("/admin/invites");
   const { token } = (await invite.json()) as { token: string };
-  const username = `robin${Date.now() % 1_000_000}`;
+  const username = uniqueName();
 
   // Device A: the invite makes an account, which starts a room from Home
   const laptop = await join(null, "Laptop");
@@ -262,7 +263,7 @@ test("a member changes their password from the Account dialog: the other device 
   await login(owner.page);
   const invite = await owner.page.request.post("/admin/invites");
   const { token } = (await invite.json()) as { token: string };
-  const username = `kim${Date.now() % 1_000_000}`;
+  const username = uniqueName();
 
   // Device A creates the account from the invite and opens a room
   const laptop = await join(null, "Laptop");
