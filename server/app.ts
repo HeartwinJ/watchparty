@@ -738,7 +738,7 @@ export function createApp(
         return undefined;
       }
       if (video) {
-        room.preloadVideo(video, meta, position);
+        room.preloadVideo(video, meta, position, hint?.name);
         if (hint) {
           room.history.setHint(video, hint);
         }
@@ -888,7 +888,7 @@ export function createApp(
         newRoom.preloadVideo(preload);
       } else if ("videos" in expanded) {
         const [first, ...rest] = expanded.videos;
-        newRoom.preloadVideo(first.url);
+        newRoom.preloadVideo(first.url, null, 0, first.name);
         newRoom.playlist.push(...rest);
       }
       // A link that can't play (a private playlist, a channel) just opens an empty room

@@ -13,6 +13,7 @@ import defaultConfig from "../config.ts";
 import { createApp, type AppConfig } from "../app.ts";
 import { Room } from "../room.ts";
 import { openDatabase } from "../utils/db.ts";
+import { setYoutubeClient } from "../utils/youtube.ts";
 
 export const OWNER_PASSWORD = "owner-password";
 export const MEMBER_PASSWORD = "member-password";
@@ -244,6 +245,14 @@ export class TestApp {
     return room;
   }
 
+  /** The room as it's stored in the database right now: what would survive a restart */
+  saved(roomId: string): any {
+    const row = this.db
+      .prepare("SELECT data FROM rooms WHERE roomId = ?")
+      .get(roomId) as { data: string } | undefined;
+    return row && JSON.parse(row.data);
+  }
+
   /**
    * Opens the room page's socket. Rejects with the server's connect_error when refused. Pass an earlier person's
    * `clientId`/`sessionId` to come back as them.
@@ -401,6 +410,11 @@ export async function startApp(
       ],
     });
   }
+  // Never YouTube itself (a key in the developer's .env would be used). Tests can set their own after startApp.
+  setYoutubeClient({
+    apiKey: "",
+    fetchFn: () => Promise.reject(new Error("no network in tests")),
+  });
   const app = new TestApp(opts.config ?? {}, Boolean(opts.clock));
   running.push(app);
   await new Promise<void>((r) => app.ctx.server.listen(0, "127.0.0.1", r));

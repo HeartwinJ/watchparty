@@ -770,15 +770,21 @@ export class Room {
     video: string,
     meta: VideoMeta | null = null,
     position = 0,
+    /** The readable title, for usage */
+    name?: string | null,
   ) => {
-    this.video = canonicalYouTubeUrl(video);
+    const url = canonicalYouTubeUrl(video);
+    this.video = url;
     this.videoIsAioStream = Room.aioStream(this.video);
     this.videoMeta = meta;
     this.videoTS = position;
     this.paused = true;
     setLoadedTiming(this, loadSubtitleTiming(this, video, meta));
     this.subtitleSync.reset(video, hasSubtitleTiming(this));
+    this.sponsor.reset(this.video);
     this.episodes.reset(this.video);
+    this.usage.play(this.roomId, url, meta, null, name);
+    loadSponsorSegments(this);
     loadEpisodeSegments(this);
   };
 
