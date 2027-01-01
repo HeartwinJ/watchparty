@@ -733,7 +733,7 @@ Voice, plus an optional camera (see **Camera** below).
 - **Reconnects**: a socket reconnect re-sends `join` with the same session (peer connections keep running); the
   server keeps us for 12 s. A reload rejoins from the `sessionStorage` marker `wp-call:<roomId>` (per tab) with the
   previous mute state. After more than 2 minutes offline or asleep (`CALL_AWAY_MS`, by the clock) you're out of the
-  call instead, and the marker no longer counts, so nobody comes back to an open mic. `io server disconnect` (another tab took over, kicked) ends the call in this tab. Unmount /
+  call instead, and the marker no longer counts, so nobody comes back to an open mic. `io server disconnect` (another tab took over, kicked) ends the call in this tab and closes the pre-join preview; a screen or file share here stops recording too (`useRoom`). Unmount /
   room change sends `leave` (layout effect, before the socket closes).
 - **UI**: `CallControl` in the top bar ("Voice" + call avatars with speaking rings; when joined a mic button, a camera
   button on desktop, and a warning dot while reconnecting) opens `CallPanel` (popover; bottom drawer on phones): members (speaking ring, muted

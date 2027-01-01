@@ -406,7 +406,11 @@ export function useRoom(roomId: string) {
         player.setSocketConnected(false);
         call.onDisconnect(reason);
         if (reason === "io server disconnect") {
-          // the disconnection was initiated by the server, you need to reconnect manually
+          // the disconnection was initiated by the server (e.g. another tab took over), you need to reconnect manually
+          if (store.get().isPublishing) {
+            // Stop recording; the other tab ends the share for the room (endLostShare), or the server does
+            share.leaveShare();
+          }
           store.set({ overlayMsg: "Disconnected from server." });
         } else {
           // else the socket will automatically try to reconnect

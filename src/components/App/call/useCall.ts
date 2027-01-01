@@ -835,9 +835,11 @@ export function useCall(opts: {
 
     const onDisconnect = (reason: string) => {
       session.online = false;
-      // The server closed us (another tab took over, kicked): this tab is out. Otherwise media keeps flowing
-      // peer-to-peer while the socket reconnects, and onConnect rejoins.
-      if (reason === "io server disconnect" && inCall(call())) {
+      // The server closed us (another tab took over, kicked): this tab is out, and the preview's mic and camera go
+      // off too, also ones still opening. Otherwise media keeps flowing peer-to-peer while the socket reconnects, and
+      // onConnect rejoins.
+      if (reason === "io server disconnect") {
+        session.previewing = false;
         cleanup();
       }
     };
