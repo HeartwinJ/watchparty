@@ -8,19 +8,7 @@ import {
 import { MantineProvider } from "@mantine/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextEpisodeCard, NextEpisodeView } from "./NextEpisodeCard";
-import { createInitialRoomState } from "../roomState";
-
-vi.mock("./useNextEpisode", () => ({
-  useNextEpisode: () => ({
-    offered: {
-      state: "offered",
-      next: { meta, thumbnail: null },
-      startAt: 1200,
-    },
-    playNow: () => {},
-    cancel: () => {},
-  }),
-}));
+import { fakeRoom, renderUi } from "../../../test/renderRoom";
 
 const meta: VideoMeta = {
   source: "aiostreams",
@@ -86,15 +74,18 @@ describe("NextEpisodeView", () => {
 describe("NextEpisodeCard", () => {
   const VIDEO = "https://cdn.example.com/ep2.mkv";
   const progress = (episodeSegments: EpisodeSegmentsInfo | null) => {
-    const room = {
-      state: { ...createInitialRoomState(), roomMedia: VIDEO, episodeSegments },
-      player: { current: () => ({ getCurrentTime: () => 1140 }) },
-    };
-    render(
-      <MantineProvider env="test">
-        <NextEpisodeCard room={room as never} />
-      </MantineProvider>,
-    );
+    const room = fakeRoom({
+      roomMedia: VIDEO,
+      episodeSegments,
+      nextEpisode: {
+        ...{ state: "offered", next: { meta, thumbnail: null } },
+        ...{ startAt: 1200, at: 1 },
+      } as never,
+    });
+    room.player.current.mockReturnValue({
+      getCurrentTime: () => 1140,
+    } as never);
+    renderUi(<NextEpisodeCard room={room} />);
     const bar = screen
       .getByRole("region", { name: "Up next" })
       .querySelector<HTMLElement>("[aria-hidden]");
