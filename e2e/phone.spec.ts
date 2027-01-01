@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import {
   LONG,
   SHORT,
+  attachMeta,
   chatLog,
   createRoom,
   expectInSync,
@@ -51,6 +52,60 @@ async function tapControl(page: Page, name: string) {
     }
   }).toPass({ timeout: 20_000 });
 }
+
+const moreButton = (page: Page) =>
+  page.getByRole("button", { name: "More controls" });
+const moreMenu = (page: Page) =>
+  page.getByRole("dialog", { name: "More controls" });
+
+async function openMore(page: Page) {
+  await tapControl(page, "More controls");
+  await expect(moreMenu(page)).toBeVisible();
+}
+
+/** What in the menu is under 44 px to touch or outside the screen, and how far it scrolls sideways */
+const menuProblems = (page: Page) =>
+  moreMenu(page).evaluate(async (menu) => {
+    await Promise.all(menu.getAnimations().map((a) => a.finished));
+    const out = [...menu.querySelectorAll("button, input")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          Math.min(r.width, r.height) < 43.9 ||
+          r.left < 0 ||
+          r.right > innerWidth
+        );
+      })
+      .map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    return { out, extra: menu.scrollWidth - menu.clientWidth };
+  });
+
+/** Whether the bar's controls fit and don't touch each other, and the More button takes taps on 44x44 px (to a pixel: where two meet is rounded) */
+const barProblems = (page: Page) =>
+  page.getByRole("toolbar", { name: "Player controls" }).evaluate((bar) => {
+    const box = bar.getBoundingClientRect();
+    const items = [...bar.children]
+      .map((el) => ({
+        name: el.getAttribute("aria-label") ?? el.textContent ?? "",
+        r: el.getBoundingClientRect(),
+      }))
+      .filter((i) => i.name && i.r.width > 0);
+    const out = items.filter(
+      ({ r }, n) =>
+        r.right > box.right + 0.5 ||
+        r.left < (items[n - 1]?.r.right ?? box.left) - 0.5,
+    );
+    const more = bar.querySelector('[aria-label="More controls"]')!;
+    const r = more.getBoundingClientRect();
+    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2 + 2];
+    const missed = [
+      [x - 21, y],
+      [x + 21, y],
+      [x, y - 21],
+      [x, y + 21],
+    ].filter(([px, py]) => document.elementFromPoint(px, py) !== more);
+    return { out: out.map((i) => i.name), missed };
+  });
 
 /** Nothing sticks out sideways */
 const sideways = (page: Page) =>
@@ -178,4 +233,188 @@ test("the sheet under the video opens, closes and docks by tap, drag and keyboar
   await handle.press("ArrowUp");
   await state("expanded");
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+});
+
+test("volume, speed and loop by touch: volume for me, speed and loop for everyone", async ({
+  join,
+  baseURL,
+  viewport,
+}) => {
+  const room = await createRoom(baseURL!, LONG);
+  const phone = await join(room, "Phone");
+  const other = await friend(join, room);
+  const { page } = phone;
+  for (const v of [phone, other]) {
+    await expectMedia(v.page, (m) => m.readyState >= 2, `${v.label} loaded`);
+  }
+  const wide = viewport!.width > 768;
+  if (wide) {
+    // The bar has them itself: no menu
+    await expect(
+      page.getByRole("button", { name: "Playback speed 1×" }),
+    ).toBeVisible();
+    await expect(moreButton(page)).toHaveCount(0);
+    await tapControl(page, "Playback speed 1×");
+    await page.getByRole("menuitemradio", { name: "1.5×" }).tap();
+    await tapControl(page, "Loop");
+    await tapControl(page, "Mute");
+  } else {
+    await openMore(page);
+    const menu = moreMenu(page);
+    await menu.getByRole("button", { name: "1.5×", exact: true }).tap();
+    await menu.getByRole("button", { name: "Loop, for everyone" }).tap();
+    const slider = menu.getByRole("slider", { name: "Volume" });
+    const box = (await slider.boundingBox())!;
+    await slider.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+    await expect
+      .poll(() =>
+        page
+          .locator("#leftVideo")
+          .evaluate((v: HTMLVideoElement) => Math.round(v.volume * 10)),
+      )
+      .toBe(5);
+    await menu.getByRole("button", { name: "Mute" }).tap();
+    // Still open, and it shows what changed
+    await expect(menu.getByRole("button", { name: "Unmute" })).toBeVisible();
+    await expect(
+      menu.getByRole("button", { name: "1.5×", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect
+    .poll(() =>
+      page.locator("#leftVideo").evaluate((v: HTMLVideoElement) => v.muted),
+    )
+    .toBe(true);
+
+  const bar = other.page.getByRole("toolbar", { name: "Player controls" });
+  await expect(
+    bar.getByRole("button", { name: "Playback speed 1.5×" }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Loop" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // The volume stayed mine
+  expect(
+    await other.page
+      .locator("#leftVideo")
+      .evaluate((v: HTMLVideoElement) => [v.volume, v.muted]),
+  ).toEqual([1, false]);
+});
+
+test("the menu of hidden controls fits every phone, in the page and in fullscreen", async ({
+  join,
+  baseURL,
+  viewport,
+}) => {
+  const upright = viewport!.height > viewport!.width;
+  const room = await createRoom(baseURL!, LONG);
+  const { page } = await join(room, "Phone");
+  await expectMedia(page, (m) => m.readyState >= 2, "the video loaded");
+  // An episode: the bar has its Episodes button as well
+  await attachMeta(baseURL!, room, LONG);
+  await expect(page.getByRole("button", { name: "Episodes" })).toBeVisible();
+  const sizes = upright
+    ? [
+        [320, 568],
+        [360, 740],
+        [390, 844],
+        [430, 932],
+      ]
+    : [
+        [568, 320],
+        [667, 375],
+        [740, 360],
+      ];
+  const fits = async (size: string) => {
+    await openMore(page);
+    await expect
+      .poll(() => menuProblems(page), size)
+      .toEqual({ out: [], extra: 0 });
+    await page.keyboard.press("Escape");
+    await expect(moreMenu(page)).toHaveCount(0);
+    await expect(moreButton(page)).toBeFocused();
+    await expect
+      .poll(() => barProblems(page), size)
+      .toEqual({ out: [], missed: [] });
+    expect(await sideways(page), size).toBeLessThanOrEqual(0);
+  };
+  // On its side the smaller phones' panel covers the page's bar, and their controls are the fullscreen ones
+  for (const [width, height] of upright ? sizes : []) {
+    await page.setViewportSize({ width, height });
+    await fits(`${width}x${height}`);
+  }
+  await tapControl(page, "Fullscreen");
+  await expect(
+    page.getByRole("button", { name: "Exit fullscreen" }),
+  ).toHaveCount(1);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    await openMore(page);
+    // In the fullscreen element, or nobody would see it
+    expect(
+      await moreMenu(page).evaluate((m) =>
+        Boolean(document.fullscreenElement?.contains(m)),
+      ),
+    ).toBe(true);
+    await expect
+      .poll(() => menuProblems(page), `fullscreen ${width}x${height}`)
+      .toEqual({ out: [], extra: 0 });
+    await moreButton(page).tap();
+    await expect(moreMenu(page)).toHaveCount(0);
+    await expect
+      .poll(() => barProblems(page), `fullscreen ${width}x${height}`)
+      .toEqual({ out: [], missed: [] });
+  }
+});
+
+test("the menu keeps the controls up while it's open, and a tap outside closes only the menu", async ({
+  join,
+  baseURL,
+  viewport,
+}) => {
+  const room = await createRoom(baseURL!, LONG);
+  const { page } = await join(room, "Phone");
+  await expectMedia(page, (m) => m.readyState >= 2, "the video loaded");
+  const upright = viewport!.height > viewport!.width;
+  await tapControl(page, "Play");
+  await expectMedia(page, playing(LONG), "it plays");
+  const bar = page.getByRole("toolbar", { name: "Player controls" });
+  const opacity = () =>
+    bar.evaluate((el) => getComputedStyle(el.parentElement!).opacity);
+  /** Longer than the 2.5 s after which the controls hide */
+  const watchOn = async () => {
+    const { time } = await media(page);
+    await expectMedia(page, (m) => m.time > time + 3.5, "it plays on");
+  };
+
+  if (upright) {
+    await openMore(page);
+    await watchOn();
+    expect(await opacity()).toBe("1");
+    // On the panel's Queue tab: the tap closes the menu and doesn't reach the tab
+    const queue = page.getByRole("tab", { name: /Queue/ });
+    const box = (await queue.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(moreMenu(page)).toHaveCount(0);
+    await expect(moreButton(page)).toBeFocused();
+    await expect(queue).toHaveAttribute("aria-selected", "false");
+  }
+
+  // In fullscreen the video is what's outside
+  await tapControl(page, "Fullscreen");
+  await expect(
+    page.getByRole("button", { name: "Exit fullscreen" }),
+  ).toHaveCount(1);
+  if (!upright) {
+    // A smaller phone than the project's, whose bar has room for everything
+    await page.setViewportSize({ width: 740, height: 360 });
+  }
+  await openMore(page);
+  await watchOn();
+  expect(await opacity()).toBe("1");
+  await page.touchscreen.tap(30, 30);
+  await expect(moreMenu(page)).toHaveCount(0);
+  await expect(moreButton(page)).toBeFocused();
+  await expectMedia(page, playing(LONG), "the tap didn't pause");
 });

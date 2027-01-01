@@ -966,6 +966,88 @@
   width: 220px;
 }
 
+/* What a phone's control bar has no room for (MoreMenu): everything at least 44px to touch */
+.menu[data-size="more"] {
+  width: 362px;
+}
+
+.menu[data-size="more"] .menuSection {
+  padding-block: var(--wp-sp-2);
+}
+
+.menu[data-size="more"] .menuLabel {
+  margin-bottom: var(--wp-sp-1);
+}
+
+.moreVolume {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-sp-2);
+}
+
+.moreVolume .btn {
+  width: 44px;
+  height: 44px;
+}
+
+.moreSlider {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  /* Dragging it mustn't scroll the menu */
+  touch-action: none;
+}
+
+.moreValue {
+  flex: none;
+  width: 40px;
+  padding-right: 6px;
+  text-align: right;
+  font: 600 var(--wp-fs-xs) var(--wp-font-mono);
+  color: var(--wp-text-2);
+}
+
+.moreNote {
+  font-size: var(--wp-fs-sm);
+  color: var(--wp-text-2);
+}
+
+.moreSpeeds {
+  container-type: inline-size;
+}
+
+.moreSpeeds .seg {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.moreSpeeds .seg button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+/* Too narrow for seven in a row */
+@container (max-width: 325px) {
+  .moreSpeeds .seg {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.moreItem {
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.moreOff {
+  flex: none;
+  padding: 2px 6px;
+  color: var(--wp-text-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* The episode list: a side panel above the controls (its content scrolls itself) */
 .menu[data-size="drawer"] {
   top: var(--wp-sp-4);
@@ -1614,8 +1696,40 @@
     display: none;
   }
 
+  /* As big as the others to look at, 44px to touch, without reaching into its neighbours or the seek bar */
+  .moreBtn {
+    margin: 0 4px;
+  }
+
+  .moreBtn::before {
+    content: "";
+    position: absolute;
+    inset: -2px -4px -6px;
+  }
+
+  /* The bar is lower here, and a phone on its side has no height to spare */
+  .menu[data-size="more"]:not([data-sheet="true"]) {
+    bottom: 64px;
+    max-height: calc(100% - 64px - var(--wp-sp-2));
+  }
+
   @container (max-width: 375px) {
     .duration {
+      display: none;
+    }
+
+    .row {
+      gap: 0;
+    }
+
+    .time {
+      min-width: 0;
+      overflow: hidden;
+    }
+  }
+
+  @container (max-width: 340px) {
+    .player[data-fullscreen="true"] .time {
       display: none;
     }
   }

@@ -113,7 +113,7 @@ useRoom(roomId)                          hooks/useRoom.ts: composes everything b
 | `RoomMessages.tsx`                        | Share/subtitle modals, loading + error overlays, reconnecting banner, error/success toasts                                                                   |
 | `PlayerArea.tsx`                          | Re-exports `PlayerArea` and `SyncIndicator` from `player/`                                                                                                   |
 | `player/PlayerArea.tsx`                   | The player: media, cues, gestures, auto-hide, keys, OSD, chat overlay/panel, quick chat, call tiles/grid, cards                                              |
-| `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `PlayerMenu.tsx` (portal)                                                |
+| `player/ControlBar.tsx`                   | Overlay controls + speed menu; `SeekBar.tsx`, `SubtitlesMenu.tsx`, `AudioMenu.tsx`, `MoreMenu.tsx` (phone), `PlayerMenu.tsx` (portal)                        |
 | `player/SyncIndicator.tsx`                | Sync pill + popover (per-person drift, "Resync me"); `variant="mini"` in the control bar                                                                     |
 | `player/SubtitleCues.tsx`                 | Renders the cues at the video's current time (`cuesAt`, not stale-prone `activeCues`) with the device's style                                                |
 | `hooks/useMediaSession.ts`                | Media Session API (media keys, lock screen); pure `logic/mediaSession.ts`: metadata, actions, position state                                                 |
@@ -472,7 +472,13 @@ action: "undo"}`: the server marks it unskipped (new `REC:sponsorSegments`), sen
 - The bar fits every player width (container queries in `Player.module.css`, `e2e/control-bar.spec.ts`): next to the
   sidebar a narrow player drops the boost badge, then ±10 s (arrow keys, double-tap, seek bar), then the duration, and
   shrinks the buttons; the volume slider takes the time's place while it's open. Never hide a control there that has no
-  other way in.
+  other way in. A phone upright shows only the sync pill's dot in fullscreen, and no time below 340px.
+- **More controls** (`MoreMenu.tsx`, phone layout only, in and out of fullscreen): the volume, speed, loop and
+  picture-in-picture that the bar hides there (`desktopOnly`), for the same people and media as on desktop: no speed
+  and loop for ghosts, no picture-in-picture for YouTube or where the browser has none. Each says "just you" or "for
+  everyone". It stays open while used (picture-in-picture closes it), a tap outside or Esc moves the focus back to its
+  button, and everything in it is at least 44px to touch. iPhones and iPads don't let a page set the volume
+  (`useCanSetVolume`), so there it's only mute. A new `desktopOnly` control without another way in goes in here too.
 - **Click** on the video = play/pause for everyone (others get "Alex paused": `REC:play`/`REC:pause` carry a
   `PlaybackActor`), **double-click** = fullscreen. Touch: tap = show/hide controls, double-tap left/right = ∓10 s with
   a ripple, centre = fullscreen. Speed and loop are room-wide (`CMD:playbackRate`, `CMD:loop`).

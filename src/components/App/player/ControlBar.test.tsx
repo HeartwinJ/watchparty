@@ -384,3 +384,166 @@ describe("ControlBar volume boost badge", () => {
     expect(screen.queryByText("200%")).toBeNull();
   });
 });
+
+describe("ControlBar on a phone: More controls", () => {
+  const doc = document as any;
+  beforeEach(() => {
+    Object.defineProperty(document, "pictureInPictureEnabled", {
+      configurable: true,
+      value: true,
+    });
+  });
+  afterEach(() => {
+    delete doc.pictureInPictureEnabled;
+    delete (HTMLVideoElement.prototype as any).requestPictureInPicture;
+  });
+
+  function open(
+    opts: RenderPlayerOptions = {},
+    props: Omit<React.ComponentProps<typeof Bar>, "room"> = {},
+  ) {
+    const r = setup({ phone: true, ...props }, opts);
+    fireEvent.click(btn("More controls"));
+    const menu = screen.getByRole("dialog", { name: "More controls" });
+    return { ...r, menu, inMenu: within(menu) };
+  }
+  /** What the menu offers, by name */
+  const offers = (menu: HTMLElement) =>
+    [...menu.querySelectorAll("button, input")].map(
+      (el) => el.getAttribute("aria-label") ?? el.textContent,
+    );
+  const SPEED = ["0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"];
+  const LOOP = "Loop, for everyone";
+  const PIP = "Picture in picture, just you";
+
+  it("has no button where the bar shows everything itself", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "More controls" })).toBeNull();
+  });
+
+  const cases: [string, RenderPlayerOptions, string[]][] = [
+    ["a video", {}, ["Mute", "Volume", ...SPEED, LOOP, PIP]],
+    [
+      "YouTube (no picture-in-picture)",
+      { media: { youtube: true, native: false } },
+      ["Mute", "Volume", ...SPEED, LOOP],
+    ],
+    [
+      "a screen share, as in the bar",
+      { media: { webrtcShare: true } },
+      ["Mute", "Volume", ...SPEED, LOOP, PIP],
+    ],
+    [
+      "a ghost (nothing that acts for everyone)",
+      { state: { ghost: true } },
+      ["Mute", "Volume", PIP],
+    ],
+    [
+      "a ghost on YouTube",
+      { state: { ghost: true }, media: { youtube: true, native: false } },
+      ["Mute", "Volume"],
+    ],
+  ];
+  it.each(cases)("offers what the bar has on desktop: %s", (_, opts, names) => {
+    expect(offers(open(opts).menu)).toEqual(names);
+  });
+
+  it("no picture-in-picture where the browser has none", () => {
+    delete doc.pictureInPictureEnabled;
+    expect(offers(open().menu)).not.toContain(PIP);
+  });
+
+  it("changes volume, speed and loop, says for whom, and stays open", () => {
+    const r = open({
+      media: { volume: 0.8 },
+      state: { roomPlaybackRate: 1.5 },
+    });
+    expect(r.menu.textContent).toContain("Volume · just you");
+    fireEvent.change(r.inMenu.getByRole("slider", { name: "Volume" }), {
+      target: { value: "0.4" },
+    });
+    expect(r.player.localSetVolume).toHaveBeenCalledWith(0.4);
+    fireEvent.click(r.inMenu.getByRole("button", { name: "Mute" }));
+    expect(r.player.localToggleMute).toHaveBeenCalled();
+    act(() => {
+      document
+        .getElementById("leftVideo")!
+        .dispatchEvent(new Event("volumechange"));
+    });
+    expect(r.inMenu.getByRole("button", { name: "Unmute" })).toBeTruthy();
+
+    const speeds = within(
+      r.inMenu.getByRole("group", { name: "Speed · for everyone" }),
+    );
+    expect(
+      speeds
+        .getAllByRole("button", { pressed: true })
+        .map((b) => b.textContent),
+    ).toEqual(["1.5×"]);
+    fireEvent.click(speeds.getByRole("button", { name: "2×" }));
+    expect(r.socket.emits("CMD:playbackRate")).toEqual([[2]]);
+
+    const loop = r.inMenu.getByRole("button", { name: LOOP });
+    expect(loop.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(loop);
+    expect(r.player.roomSetLoop).toHaveBeenCalledWith(true);
+    r.setState({ roomLoop: true });
+    expect(loop.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("dialog", { name: "More controls" })).toBe(r.menu);
+  });
+
+  it("picture-in-picture closes it, with the focus back on the button", async () => {
+    const request = vi.fn(async () => {});
+    (HTMLVideoElement.prototype as any).requestPictureInPicture = request;
+    const r = open();
+    await act(async () => {
+      fireEvent.click(r.inMenu.getByRole("button", { name: PIP }));
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(btn("More controls"));
+  });
+
+  it("is a sheet in the page and inside the player in fullscreen", () => {
+    expect(open().menu.parentElement).toBe(document.body);
+    cleanup();
+    const { menu } = open({}, { fullscreen: true });
+    expect(screen.getByTestId("player").contains(menu)).toBe(true);
+  });
+
+  it("closes when the phone turns and the bar has room again", () => {
+    const view = (phone: boolean) => (room: Room) => (
+      <Bar room={room} phone={phone} />
+    );
+    let phone = true;
+    const r = renderWithPlayerRoom((room) => view(phone)(room), {
+      state: { roomMedia: "https://example.com/movie.mp4" },
+    });
+    fireEvent.click(btn("More controls"));
+    phone = false;
+    r.setState({ roomLoop: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    phone = true;
+    r.setState({ roomLoop: false });
+    // And doesn't come back by itself
+    expect(btn("More controls").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("only mutes where a page can't set the volume (iPhone, iPad)", async () => {
+    // iOS takes the value and puts it back a moment later
+    vi.spyOn(HTMLMediaElement.prototype, "volume", "get").mockReturnValue(1);
+    const r = open({ media: { volume: 1 } });
+    expect(
+      await r.inMenu.findByText("Use your device's volume buttons"),
+    ).toBeTruthy();
+    expect(r.inMenu.queryByRole("slider")).toBeNull();
+    fireEvent.click(r.inMenu.getByRole("button", { name: "Mute" }));
+    expect(r.player.localToggleMute).toHaveBeenCalled();
+    act(() => {
+      document
+        .getElementById("leftVideo")!
+        .dispatchEvent(new Event("volumechange"));
+    });
+    expect(r.inMenu.getByText("Muted")).toBeTruthy();
+  });
+});

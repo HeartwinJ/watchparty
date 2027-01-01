@@ -188,3 +188,11 @@
     animation: none;
   }
 }
+
+/* A phone upright in fullscreen: the control bar only has room for the dot (the button's name says the rest) */
+@container (max-width: 430px) {
+  .mini .label,
+  .mini .rate {
+    display: none;
+  }
+}

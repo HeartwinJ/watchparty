@@ -35,6 +35,10 @@ The account's rooms in open mode (where everyone is the same account) are this d
 
 **Subtitle auto-sync** (`components/App/subsync/`, see the room README): ffsubsync-style alignment of the selected subtitle track to the audio, entirely client-side in a Web Worker (mediabunny decodes 4 windows of a direct link or the sharer's local file, in parallel and in rounds that stop early on a clear match, placed where the cues start and stop most; speech-band VAD vs. cue on/off signal; FFT cross-correlation over ±10 min with a confidence check). The pure signal processing in `subsync/signal.ts` is tested with synthetic audio; keep it dependency-free.
 
+### Player controls on a phone
+
+The control bar has no room for volume, speed, loop and picture-in-picture at phone width (`max-width: 48em`, also in fullscreen), so a **More controls** button opens `player/MoreMenu.tsx` with them, through the same `PlayerMenu` as the other menus (a bottom sheet in the page, inside the player in fullscreen). Wider screens, including larger phones on their side, have them in the bar and no such button. A sheet closes on a tap on its scrim, and that tap never presses what's under it. See the room README.
+
 ### Chat panel over the player
 
 **Chat panel over the player** (`player/ChatPanel.tsx`, `chatPanel.ts`, see the room README): in fullscreen or with the sidebar collapsed, the real `Chat` can slide in over the right of the video (chat button in the control bar with an unread badge, or Shift+C; `c` stays the one-line quick chat). It's a second `Chat` instance with its own ref (`room.chatRef` stays the sidebar's); anything in it that portals must go into the player (`Chat`'s `portalTarget`), since `document.body` is invisible in element fullscreen. Overlays on the right side of the player read `--wp-chat-reserve` to keep clear of it.

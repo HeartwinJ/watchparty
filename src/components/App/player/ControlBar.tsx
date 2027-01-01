@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import {
+  IconAdjustmentsHorizontal,
   IconArrowsMaximize,
   IconArrowsMinimize,
   IconBadgeCc,
@@ -25,6 +26,10 @@ import { activeSponsorSegments } from "../logic/sponsorBlock";
 import { episodeSegmentsFor } from "../logic/episodeSegments";
 import { PlayerMenu } from "./PlayerMenu";
 import { SubtitlesMenu } from "./SubtitlesMenu";
+import { MoreMenu } from "./MoreMenu";
+import { VolumeSlider } from "./VolumeSlider";
+import { SPEEDS } from "./speeds";
+import { useCanSetVolume } from "./useCanSetVolume";
 import { AudioMenu, hasAudioMenu } from "./AudioMenu";
 import { EpisodeList } from "../episodes/EpisodeList";
 import { listedEpisode } from "../episodes/logic";
@@ -38,11 +43,9 @@ import { formatUnread } from "./chatPanel";
 import { describeBoost } from "../audioBoost";
 import styles from "./Player.module.css";
 
-export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+export type MenuName = "subtitles" | "audio" | "speed" | "episodes" | "more";
 
-export type MenuName = "subtitles" | "audio" | "speed" | "episodes";
-
-/** The overlay control bar: seek bar, then play/±10 s/volume/time … sync/chat/CC/audio/speed/loop/PiP/fullscreen. */
+/** The overlay control bar: seek bar, then play/±10 s/volume/time … sync/chat/CC/audio/speed/loop/PiP/fullscreen. On a phone, volume/speed/loop/PiP are in MoreMenu. */
 export function ControlBar(props: {
   room: Room;
   playback: PlaybackState;
@@ -67,6 +70,7 @@ export function ControlBar(props: {
   const ccRef = useRef<HTMLButtonElement>(null);
   const speedRef = useRef<HTMLButtonElement>(null);
   const audioRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const episodesRef = useRef<HTMLButtonElement>(null);
   // An episode from the source picker is playing: its show's episodes can be listed
   const episode = listedEpisode(state);
@@ -85,6 +89,13 @@ export function ControlBar(props: {
       closeMenu();
     }
   }, [menu, episode, closeMenu]);
+  useEffect(() => {
+    if (menu === "more" && !phone) {
+      // Turned sideways: the bar has room for everything again
+      closeMenu();
+    }
+  }, [menu, phone, closeMenu]);
+  const canSetVolume = useCanSetVolume(phone);
   const seekable = player.hasDuration() && !player.isWebRTCShare();
   const pauseDisabled = player.isPauseDisabled();
   const youtube = player.usingYoutube();
@@ -105,6 +116,24 @@ export function ControlBar(props: {
   const ghost = state.ghost;
   const VolumeIcon =
     volume === 0 ? IconVolumeOff : volume < 0.5 ? IconVolume2 : IconVolume;
+
+  const togglePip = async () => {
+    if (props.pip) {
+      props.pip.toggle();
+      return;
+    }
+    try {
+      if ((document as any).pictureInPictureElement) {
+        await (document as any).exitPictureInPicture();
+      } else {
+        await (
+          player.html().getVideoEl() as HTMLVideoElement
+        ).requestPictureInPicture();
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+  };
 
   const toggleMenu = (name: MenuName) => setMenu(menu === name ? null : name);
 
@@ -192,17 +221,10 @@ export function ControlBar(props: {
               {describeBoost(state.audioBoost)}
             </span>
           )}
-          <input
-            type="range"
-            className={`${styles.range} ${styles.volumeSlider}`}
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            aria-label="Volume"
-            aria-valuetext={`${Math.round(volume * 100)}%`}
-            style={{ "--pct": `${volume * 100}%` } as React.CSSProperties}
-            onChange={(e) => player.localSetVolume(Number(e.target.value))}
+          <VolumeSlider
+            volume={volume}
+            onChange={player.localSetVolume}
+            className={styles.volumeSlider}
           />
         </div>
         {seekable ? (
@@ -333,25 +355,23 @@ export function ControlBar(props: {
             aria-label="Picture in picture"
             title="Picture in picture"
             aria-pressed={props.pip ? props.pip.open : undefined}
-            onClick={async () => {
-              if (props.pip) {
-                props.pip.toggle();
-                return;
-              }
-              try {
-                if ((document as any).pictureInPictureElement) {
-                  await (document as any).exitPictureInPicture();
-                } else {
-                  await (
-                    player.html().getVideoEl() as HTMLVideoElement
-                  ).requestPictureInPicture();
-                }
-              } catch (e) {
-                console.warn(e);
-              }
-            }}
+            onClick={togglePip}
           >
             <IconPictureInPicture size={22} />
+          </button>
+        )}
+        {phone && (
+          <button
+            ref={moreRef}
+            className={`${styles.btn} ${styles.moreBtn}`}
+            aria-label="More controls"
+            title="More controls"
+            aria-haspopup="dialog"
+            aria-expanded={menu === "more"}
+            aria-controls="wp-menu-more"
+            onClick={() => toggleMenu("more")}
+          >
+            <IconAdjustmentsHorizontal size={22} />
           </button>
         )}
         <button
@@ -448,6 +468,37 @@ export function ControlBar(props: {
             ))}
           </div>
         </div>
+      </PlayerMenu>
+      <PlayerMenu
+        open={menu === "more" && phone}
+        onClose={closeMenu}
+        target={props.container}
+        sheet={sheet}
+        label="More controls"
+        id="wp-menu-more"
+        size="more"
+        trigger={moreRef}
+        returnFocus
+      >
+        <MoreMenu
+          room={room}
+          volume={volume}
+          volumeIcon={<VolumeIcon size={22} />}
+          canSetVolume={canSetVolume}
+          pip={
+            canPip
+              ? {
+                  open: props.pip?.open,
+                  toggle: () => {
+                    // First: the browser only allows it during the tap
+                    void togglePip();
+                    closeMenu();
+                    moreRef.current?.focus();
+                  },
+                }
+              : undefined
+          }
+        />
       </PlayerMenu>
     </div>
   );

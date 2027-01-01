@@ -102,6 +102,60 @@ describe("PlayerMenu", () => {
     expect(menu.parentElement).toBe(document.body);
   });
 
+  it("a sheet closes on a tap on its scrim, not before the tap is over, and gives the focus back", () => {
+    const { onClose, trigger } = setup(true, true);
+    const scrim = screen.getByRole("dialog").previousElementSibling!;
+    fireEvent.pointerDown(scrim);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(scrim);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger.current);
+  });
+
+  it("returnFocus: a tap on nothing gives the focus back, one on a control or a drag doesn't", () => {
+    const trigger = createRef<HTMLButtonElement>();
+    const menu = (open: boolean) => (
+      <>
+        <button ref={trigger}>Trigger</button>
+        <button>Elsewhere</button>
+        <PlayerMenu
+          open={open}
+          onClose={() => {}}
+          target={null}
+          sheet={false}
+          label="More"
+          id="m"
+          trigger={trigger}
+          returnFocus
+        >
+          <button>One</button>
+        </PlayerMenu>
+      </>
+    );
+    const { rerender } = render(menu(true));
+    const close = (on: Element) => {
+      rerender(menu(true));
+      fireEvent.pointerDown(on);
+      rerender(menu(false));
+    };
+    close(document.body);
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(document.body);
+    expect(document.activeElement).toBe(trigger.current);
+
+    const other = screen.getByText("Elsewhere");
+    close(other);
+    other.focus();
+    fireEvent.click(other);
+    expect(document.activeElement).toBe(other);
+
+    // A drag: no click. The next tap is someone else's
+    close(document.body);
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("closes on Escape (focus back on the trigger) and on a pointer down outside", () => {
     const { onClose, trigger } = setup();
     fireEvent.keyDown(document, { key: "a" });

@@ -40,7 +40,7 @@
 - What to watch: `aiostreams` (search, episode, stream; the next-episode card; the episode list; subtitles carried into the next episode; the playback link and its credential never show up in the page or its storage), `queue` (advance, changes by two people at once, everyone's player ending together), `history`, `pick`, `watchlist`, `home`, `subtitles` (upload, the offset for everyone and just me).
 - Sharing and calls: `share` (screen and file share over real WebRTC with a canvas as the screen: late joiners, a second sharer, the sharer closing, reloading or losing the network), `call` (2 and 3 people, cameras, tiles, the meeting view), `pip`, `together` (a call with picture-in-picture and the fullscreen chat; preferences after a reload).
 - People: `auth` (login, room password, invites, Make host, a member on two devices), `joining` (`#pw=` links in a fresh and an open tab, removed people, deleted rooms, reset links, disabled accounts), `admin` (every tab with real data), `ghost`, `schedule`, `chat`, `notifications`.
-- The rest: `reconnect` (network drops, a real server restart), `keyboard` (everything without a mouse, focus return, every control has a name), `phone` (touch, the sheet, rotation), `pwa` (install, offline card, new versions).
+- The rest: `reconnect` (network drops, a real server restart), `keyboard` (everything without a mouse, focus return, every control has a name), `phone` (touch, the sheet, rotation, the menu with volume, speed and loop), `pwa` (install, offline card, new versions).
 
 **Writing them**:
 
