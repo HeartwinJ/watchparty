@@ -79,6 +79,16 @@ describe("RoomMessages", () => {
     expect(toastMock).toHaveBeenCalledWith("Done!", { tone: "success" });
   });
 
+  it("guests aren't offered Go home, which would be the owner's login", () => {
+    const room = fakeRoom({ overlayMsg: "Disconnected from server." });
+    room.player.current.mockReturnValue({
+      getSubtitleMode: () => "hidden",
+    } as any);
+    renderUi(<RoomMessages room={room} />, { role: "guest" });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Go home" })).toBeNull();
+  });
+
   it("opens the share and subtitle modals and closes them through the store", () => {
     vi.stubGlobal(
       "fetch",

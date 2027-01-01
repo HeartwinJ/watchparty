@@ -13,6 +13,7 @@ import { FileNameSearch } from "./subtitleSearch/FileNameSearch";
 import { SubtitleSearch } from "./subtitleSearch/SubtitleSearch";
 import type { Room } from "./hooks/useRoom";
 import { toast } from "./ui/toast";
+import { useAuth } from "../AuthGate/AuthGate";
 import styles from "./shell/Shell.module.css";
 
 /**
@@ -21,6 +22,7 @@ import styles from "./shell/Shell.module.css";
  */
 export const RoomMessages = ({ room }: { room: Room }) => {
   const { state, store } = room;
+  const canGoHome = useAuth().role === "account";
 
   useEffect(() => {
     if (state.errorMessage) {
@@ -104,13 +106,16 @@ export const RoomMessages = ({ room }: { room: Room }) => {
               >
                 Try again
               </Button>
-              <Button
-                variant="default"
-                leftSection={<IconHome size={16} />}
-                onClick={() => navigate("/")}
-              >
-                Go home
-              </Button>
+              {/* For guests Home is only the owner's login */}
+              {canGoHome && (
+                <Button
+                  variant="default"
+                  leftSection={<IconHome size={16} />}
+                  onClick={() => navigate("/")}
+                >
+                  Go home
+                </Button>
+              )}
             </div>
           </div>
         </div>
