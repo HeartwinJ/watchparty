@@ -547,7 +547,6 @@ describe("what this device remembers", () => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     };
     const real = Object.getOwnPropertyDescriptor(window, "localStorage")!;
-    vi.spyOn(Storage.prototype, "setItem");
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       get: blocked,

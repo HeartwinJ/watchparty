@@ -1,5 +1,6 @@
 // useConvert: direct / convert / fail per device from the probe, the decode-error fallbacks, conversion failures,
 // stale probes after a media change, audio tracks and the per-device setting. The transcoder and probe are fakes.
+import { breakStorage } from "../../../test/browserFakes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
@@ -402,9 +403,7 @@ describe("useConvert.playUrl", () => {
 
   it("keeps working when localStorage throws", () => {
     const { c, get } = setup();
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("private mode");
-    });
+    breakStorage("full");
     act(() => c().setConvertEnabled(true));
     expect(get().convertEnabled).toBe(true);
   });

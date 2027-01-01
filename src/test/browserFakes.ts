@@ -676,3 +676,26 @@ export function pickFile(el: HTMLVideoElement) {
   };
   return { stream, picked };
 }
+
+/**
+ * localStorage and sessionStorage that the browser blocks (using them throws) or that have no room left (only saving
+ * throws). Until `vi.restoreAllMocks()` or the returned function. Spying on `Storage.prototype` isn't enough:
+ * happy-dom ignores it for every method the file has used before.
+ */
+export function breakStorage(how: "blocked" | "full") {
+  const refuse = (name: string) => () => {
+    throw new DOMException("refused", name);
+  };
+  const spies = (["localStorage", "sessionStorage"] as const).map((name) => {
+    const real = window[name];
+    const spy = vi.spyOn(window, name, "get");
+    return how === "blocked"
+      ? spy.mockImplementation(refuse("SecurityError") as () => never)
+      : spy.mockReturnValue({
+          getItem: (key: string) => real.getItem(key),
+          removeItem: (key: string) => real.removeItem(key),
+          setItem: refuse("QuotaExceededError") as () => never,
+        } as unknown as Storage);
+  });
+  return () => spies.forEach((spy) => spy.mockRestore());
+}

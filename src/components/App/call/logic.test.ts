@@ -1,3 +1,4 @@
+import { breakStorage } from "../../../test/browserFakes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   classifyMicError,
@@ -80,13 +81,9 @@ describe("rejoin marker", () => {
     expect(readRejoin("room-b")).toBeNull();
     writeRejoin("room-a", null);
     expect(readRejoin("room-a")).toBeNull();
-    const spy = vi
-      .spyOn(Storage.prototype, "getItem")
-      .mockImplementation(() => {
-        throw new Error("blocked");
-      });
+    const spy = breakStorage("blocked");
     expect(readRejoin("room-a")).toBeNull();
-    spy.mockRestore();
+    spy();
   });
 });
 

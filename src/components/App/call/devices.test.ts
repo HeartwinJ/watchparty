@@ -1,7 +1,11 @@
 // Opening the camera and listing devices, per-device prefs that survive storage errors, the session id fallback,
 // CallVideo's snapshot rules, and the tile layout's remaining edges.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeTrack, installMediaDevices } from "../../../test/browserFakes";
+import {
+  breakStorage,
+  FakeTrack,
+  installMediaDevices,
+} from "../../../test/browserFakes";
 import { listCameras, openCamera } from "./video";
 import { newCallSession, readPref, readRejoin, writePref } from "./logic";
 import { CallVideo } from "./videoStreams";
@@ -59,12 +63,7 @@ describe("call prefs and session", () => {
     expect(readPref("wp-test")).toBe("1");
     writePref("wp-test", null);
     expect(readPref("wp-test")).toBeNull();
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    breakStorage("blocked");
     expect(readPref("wp-test")).toBeNull();
     expect(() => writePref("wp-test", "1")).not.toThrow();
   });

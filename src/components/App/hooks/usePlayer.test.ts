@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
+  breakStorage,
   installFullscreen,
   installMatchMedia,
 } from "../../../test/browserFakes";
@@ -925,12 +926,7 @@ describe("usePlayer volume boost", () => {
   it("copes with blocked sessionStorage", () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    breakStorage("blocked");
     const r = setup();
     r.api().html().onBoostBlocked?.();
     expect(reload).toHaveBeenCalled();

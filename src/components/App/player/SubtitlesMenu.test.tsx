@@ -1,4 +1,5 @@
 // The CC menu: tracks (auto / room / embedded), loading a file or URL, search, audio tracks, timing offset and style.
+import { breakStorage } from "../../../test/browserFakes";
 import {
   act,
   cleanup,
@@ -487,11 +488,7 @@ describe("SubtitlesMenu style", () => {
 
   it("still changes the style when storage is unavailable", () => {
     setup();
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("quota");
-      });
+    const spy = breakStorage("full");
     const size = screen.getByRole("group", { name: "Size" });
     fireEvent.click(within(size).getByRole("button", { name: "S" }));
     expect(
@@ -499,6 +496,6 @@ describe("SubtitlesMenu style", () => {
         .getByRole("button", { name: "S" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    spy.mockRestore();
+    spy();
   });
 });

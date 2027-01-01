@@ -1,3 +1,4 @@
+import { breakStorage } from "../../../test/browserFakes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   baseContentId,
@@ -451,11 +452,7 @@ describe("recent sources storage", () => {
     saveRecent({ kind: "title", context: { title: show }, at: 3 });
     expect(loadRecents().map((r) => r.at)).toEqual([3, 2]);
 
-    const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("QuotaExceededError");
-      });
+    const setItem = breakStorage("full");
     expect(() =>
       saveRecent({
         kind: "url",
@@ -464,6 +461,6 @@ describe("recent sources storage", () => {
         at: 4,
       }),
     ).not.toThrow();
-    setItem.mockRestore();
+    setItem();
   });
 });

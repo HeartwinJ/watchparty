@@ -1,5 +1,6 @@
 // Volume boost / Night mode: settings parsing, which sources Web Audio can read, the CORS check, and the AudioBoost
 // lifecycle (never binding while the AudioContext is suspended, gestures resuming it, loads on a bound element).
+import { breakStorage } from "../../test/browserFakes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AudioBoost,
@@ -126,12 +127,7 @@ describe("settings", () => {
   });
 
   it("falls back to off when storage throws", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    breakStorage("blocked");
     expect(readBoostSettings()).toEqual({ level: 1, night: false });
     expect(() => saveBoostSettings({ level: 2, night: false })).not.toThrow();
   });
