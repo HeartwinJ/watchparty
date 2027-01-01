@@ -1125,6 +1125,35 @@ export function createApp(
     });
   });
 
+  // Whatever else went wrong in a request (a malformed URL parameter, a route that threw). Express's own answer has a
+  // stack trace outside production, and logs the error, which can quote the request.
+  app.use(
+    (
+      err: { status?: unknown; name?: unknown } | null,
+      _req: Request,
+      res: Response,
+      _next: NextFunction,
+    ) => {
+      const status =
+        typeof err?.status === "number" &&
+        err.status >= 400 &&
+        err.status <= 599
+          ? err.status
+          : 500;
+      if (status >= 500) {
+        console.warn("[http] request failed:", String(err?.name));
+      }
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res
+        .status(status)
+        .json({ error: status >= 500 ? "internal_error" : "invalid_request" });
+    },
+  );
+
   /** Saves rooms with people in them and unloads idle empty ones (roomLifecycle.ts). Run every second. */
   function persist() {
     try {
