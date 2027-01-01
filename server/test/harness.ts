@@ -480,6 +480,20 @@ export class TestApp {
     return listen(new TestApp(this.config, this.fakeClock, this.file));
   }
 
+  /**
+   * Deletes every room and forgets who was in them, for files that share one app (in beforeAll) between tests:
+   * signing people in is what takes the time. Accounts and what belongs to them (Watch later, usage) stay.
+   */
+  async clearRooms() {
+    for (const person of this.people.splice(0)) {
+      person.socket.disconnect();
+    }
+    for (const room of [...this.ctx.rooms.values()]) {
+      room.deleteRoom(null);
+    }
+    await turn();
+  }
+
   async close() {
     if (this.closed) {
       return;
