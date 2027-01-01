@@ -1,6 +1,7 @@
 // Home's "Watch later" row (the account's own list): open a title (new room + a one-shot hint for the picker), play a
 // saved link, remove, the room limit, "Open in" (a new room or one the account hosts), and the one-shot hint itself.
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -374,7 +375,7 @@ describe("Home: the Watch later toggle", () => {
 
   it("isn't there for guests: no row and nothing loaded", async () => {
     renderRow(false);
-    await new Promise((r) => setTimeout(r, 10));
+    await act(async () => {});
     expect(calls).toEqual([]);
     expect(screen.queryByRole("heading", { name: "Watch later" })).toBeNull();
   });

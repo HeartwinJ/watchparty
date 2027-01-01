@@ -826,11 +826,15 @@ describe("People", () => {
       name: "Revoke this invite?",
     });
     fireEvent.click(within(dialog).getByText("Revoke invite"));
-    await waitFor(() => expect(calls("GET", "/admin/invites")).toHaveLength(2));
-    expect(toastMock).toHaveBeenCalledWith(
-      "Invite revoked. Its link no longer works.",
-      expect.anything(),
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(
+        "Invite revoked. Its link no longer works.",
+        expect.anything(),
+      ),
     );
+    expect(calls("DELETE", "/admin/invites/1")).toHaveLength(1);
+    // The list is asked for again (the page may refresh it itself meanwhile too)
+    expect(calls("GET", "/admin/invites").length).toBeGreaterThan(1);
     routes["DELETE /admin/invites/1"] = () => json({}, 500);
     fireEvent.click(screen.getAllByText("Revoke")[0]);
     fireEvent.click(
