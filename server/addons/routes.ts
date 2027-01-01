@@ -172,6 +172,8 @@ export function createAddonRouter(
   });
 
   const fail = (res: Response, route: string, e: unknown) => {
+    // Not for the browser to keep: it should work again as soon as the add-on server does
+    res.setHeader("Cache-Control", "no-store");
     if (e instanceof NotFoundError) {
       res.status(404).json({ error: "not_found" });
       return;
@@ -231,7 +233,6 @@ export function createAddonRouter(
         await animeSeasons(parseContentId(req.params.id as string)!.base),
       );
     } catch (e) {
-      res.removeHeader("Cache-Control");
       fail(res, "seasons", e);
     }
   });
