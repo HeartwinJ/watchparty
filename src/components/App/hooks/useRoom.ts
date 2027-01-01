@@ -375,7 +375,14 @@ export function useRoom(roomId: string) {
           updateName(known);
           return;
         }
-        const generated = await generateName();
+        let generated: string;
+        try {
+          generated = await generateName();
+        } catch (e) {
+          // No name for now: they can still type one, and the next connection tries again
+          console.warn("couldn't get a random name", e);
+          return;
+        }
         // They may have typed a name meanwhile: that one stays
         if (!store.get().myName) {
           updateName(generated);
