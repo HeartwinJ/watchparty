@@ -40,7 +40,9 @@ export function PlayerMenu(props: {
       closeRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // A field being edited reverts on Esc itself; the next Esc closes the menu
+      const own = (e.target as Element).closest?.("[data-own-escape]");
+      if (e.key === "Escape" && !own) {
         e.preventDefault();
         closeRef.current();
         trigger?.current?.focus();

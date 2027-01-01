@@ -373,31 +373,32 @@ describe("SubtitlesMenu timing", () => {
       "Subtitle offset in seconds",
     ) as HTMLInputElement;
     expect(input.value).toBe("+2.0 s");
-    fireEvent.focus(input);
+    act(() => input.focus());
     expect(input.value).toBe("2");
     fireEvent.change(input, { target: { value: "1:30" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(r.subtitles.setOffset).toHaveBeenCalledWith(90);
+    expect(r.subtitles.setOffset).toHaveBeenCalledTimes(1);
 
     r.subtitles.setOffset.mockClear();
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "nonsense" } });
-    fireEvent.blur(input);
+    act(() => input.blur());
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
     expect(input.value).toBe("+2.0 s");
 
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "2" } });
-    fireEvent.blur(input);
+    act(() => input.blur());
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
 
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.change(input, { target: { value: "-5" } });
     fireEvent.keyDown(input, { key: "Escape" });
     expect(r.subtitles.setOffset).not.toHaveBeenCalled();
     expect(input.value).toBe("+2.0 s");
     // Other keys just type
-    fireEvent.focus(input);
+    act(() => input.focus());
     fireEvent.keyDown(input, { key: "a" });
   });
 
