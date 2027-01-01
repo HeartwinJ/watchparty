@@ -33,6 +33,20 @@ export const createShareSession = (): ShareSession => ({
   publisherConns: {},
 });
 
+/** Resolves once the video knows its tracks (true), or can't be played (false) */
+const videoLoaded = (video: HTMLMediaElement) =>
+  new Promise<boolean>((resolve) => {
+    const done = (loaded: boolean) => {
+      video.removeEventListener("loadedmetadata", onLoaded);
+      video.removeEventListener("error", onError);
+      resolve(loaded);
+    };
+    const onLoaded = () => done(true);
+    const onError = () => done(false);
+    video.addEventListener("loadedmetadata", onLoaded);
+    video.addEventListener("error", onError);
+  });
+
 /**
  * Screen share and file share. Both publish a MediaStream peer-to-peer to every viewer: the room media becomes
  * screenshare:// or fileshare://, the server relays signaling (signalSS) and the ICE servers come from /iceServers.
@@ -203,6 +217,21 @@ export function useShare(opts: {
       setLocalStream(stream, true);
       if (!stream) {
         return false;
+      }
+      // The stream gets its tracks once the file loaded: viewers who connect before that would never get any
+      if (stream.getTracks().length === 0) {
+        const loaded = await videoLoaded(video);
+        if (session.localStream !== stream) {
+          // Stopped meanwhile
+          return false;
+        }
+        if (!loaded) {
+          abandonShare();
+          showError(
+            "This browser can't play that file. Try converting it while sharing.",
+          );
+          return false;
+        }
       }
       // Warm the ICE server cache before viewers start connecting
       await getIceServers();
