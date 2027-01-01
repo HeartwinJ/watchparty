@@ -54,7 +54,7 @@ Clients identify themselves with a `clientId` (a UUID, in the handshake query) a
 
 ## Queue (`server/room/queue.ts`)
 
-`CMD:playlistAdd` also accepts `{url, name?, img?, meta?}`; queued `meta` is restored when the item plays. Items join the queue in the order the adds arrived, whichever YouTube lookup is faster; an add waits at most 5 s for earlier ones (`takeTurn`), so a hanging lookup lands later instead of blocking. The queue holds at most 500 videos (`QUEUE_MAX`): a YouTube playlist adds what still fits, and adding to a full queue gets an `errorMessage`. When someone chooses another video while a pasted YouTube playlist is still being looked up, the playlist is dropped.
+`CMD:playlistAdd` also accepts `{url, name?, img?, meta?}`; queued `meta` is restored when the item plays. Items join the queue in the order the adds arrived, whichever YouTube lookup is faster; an add waits at most 5 s for earlier ones (`takeTurn`), so a hanging lookup lands later instead of blocking. The queue holds at most 500 videos (`QUEUE_MAX`): a YouTube playlist adds what still fits, and adding to a full queue gets an `errorMessage`. When someone chooses another video while a pasted YouTube playlist is still being looked up, the playlist is dropped. An add whose sender left (or was kicked) during the lookup is dropped too.
 
 **Reactions**: `CMD:addReaction`/`CMD:removeReaction {value, msgId, msgTimestamp}` (strings, `value` ≤ 8 characters), at most 20 different ones per message.
 

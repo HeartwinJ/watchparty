@@ -200,8 +200,8 @@ async function addInTurn(
     console.warn(e);
   }
   await ready;
-  if (room.destroyed) {
-    // Deleted or unloaded while the YouTube lookup ran
+  if (room.destroyed || socket?.connected === false) {
+    // Deleted or unloaded, or they left (or were kicked), while the YouTube lookup ran
     return;
   }
   if (queueIsFull(room, socket) || claim?.() === false) {

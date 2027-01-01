@@ -1,4 +1,4 @@
-// Someone who is kicked or leaves while their YouTube playlist link is looked up: it must not play or queue anything.
+// Someone who is kicked or leaves while their YouTube link is looked up: it must not play or queue anything.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPlaylistCache, setYoutubeClient } from "./utils/youtube.ts";
 import { lockup, playlistPageHtml, vid } from "./test/youtubePage.ts";
@@ -101,5 +101,51 @@ describe.each(["CMD:host", "CMD:playlistAdd"])("%s", (command) => {
     expect([room.video, ...room.playlist.map((v) => v.url)]).toEqual(
       command === "CMD:host" ? urls : [VIDEO, ...urls],
     );
+  });
+});
+
+describe("a single video", () => {
+  const VIDEO_LINK = `https://www.youtube.com/watch?v=${vid("s")}`;
+
+  beforeEach(() => {
+    // Single videos are only looked up with an API key
+    setYoutubeClient({
+      apiKey: "test-key",
+      fetchFn: (() =>
+        new Promise<Response>((resolve) => {
+          asked = true;
+          answer = () => resolve(Response.json({ items: [] }));
+        })) as unknown as typeof fetch,
+    });
+  });
+  const add = async () => {
+    sam.emit("CMD:playlistAdd", VIDEO_LINK);
+    await vi.waitFor(() => expect(asked).toBe(true));
+  };
+  const finish = async () => {
+    answer();
+    await app.quiet();
+  };
+
+  it.each(["kicked", "disconnected"] as const)(
+    "isn't queued once they're %s, and nobody hears about it",
+    async (how) => {
+      await add();
+      await ways[how]();
+      owner.clear();
+      await finish();
+      expect(app.room(roomId).playlist).toEqual([]);
+      expect(owner.got("playlist")).toEqual([]);
+      expect(owner.got("REC:chat")).toEqual([]);
+      owner.emit("CMD:playlistAdd", "https://example.com/next.mp4");
+      await app.settle();
+      expect(app.room(roomId).playlist).toHaveLength(1);
+    },
+  );
+
+  it("is when they stay", async () => {
+    await add();
+    await finish();
+    expect(owner.last("playlist")).toMatchObject([{ url: VIDEO_LINK }]);
   });
 });
