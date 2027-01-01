@@ -1,12 +1,5 @@
 import type { PointerEvent } from "react";
-import {
-  ActionIcon,
-  Button,
-  Drawer,
-  Indicator,
-  Popover,
-  Tooltip,
-} from "@mantine/core";
+import { ActionIcon, Button, Indicator, Popover, Tooltip } from "@mantine/core";
 import {
   IconChevronDown,
   IconHeadset,
@@ -21,6 +14,7 @@ import { useRoomUi } from "../ui/RoomUi";
 import { inCall, memberConnection } from "./callReducer";
 import { CAMERA_KEY, PTT_KEY } from "./logic";
 import { CallPanel } from "./CallPanel";
+import { Drawer } from "../../Dialog/Dialog";
 import styles from "./Call.module.css";
 
 /**

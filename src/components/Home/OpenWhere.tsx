@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from "react";
-import { Modal, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
 import { IconChevronRight, IconPlus } from "@tabler/icons-react";
 import { fetchMyRooms } from "../../utils/myRooms";
 import { roomChoices, type RoomChoice } from "../../utils/openWhere";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./OpenWhere.module.css";
 
 interface Pending {

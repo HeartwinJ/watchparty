@@ -6,7 +6,6 @@ import {
   Chip,
   Group,
   Input,
-  Modal,
   NumberInput,
   Switch,
   TextInput,
@@ -58,6 +57,7 @@ import {
 import { ScheduleSetting, ScheduleSummary } from "./Schedule";
 import { NotificationSetting } from "./Notifications";
 import type { NotifyStatus } from "../../../utils/notifications";
+import { Modal } from "../../Dialog/Dialog";
 import styles from "./Shell.module.css";
 
 /**

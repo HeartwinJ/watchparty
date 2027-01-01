@@ -7,7 +7,6 @@ import {
   Checkbox,
   Group,
   Menu,
-  Modal,
   NumberInput,
   Select,
   Switch,
@@ -62,6 +61,7 @@ import {
   useAdmin,
   useLoad,
 } from "./shared";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./Admin.module.css";
 
 const DAY = 24 * 60 * 60 * 1000;

@@ -12,13 +12,13 @@ import {
   CopyButton,
   Group,
   Loader,
-  Modal,
   Text,
   TextInput,
 } from "@mantine/core";
 import { IconAlertTriangle, IconCheck, IconCopy } from "@tabler/icons-react";
 import { toast } from "../App/ui/toast";
 import type { AdminOverview } from "../../utils/admin";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./Admin.module.css";
 
 /**

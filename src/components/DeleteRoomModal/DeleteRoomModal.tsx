@@ -1,5 +1,6 @@
-import { Button, Group, Modal, Text } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
+import { Modal } from "../Dialog/Dialog";
 
 /**
  * Confirmation before an owner deletes a room for good (the room's ⋯ menu, Home's recent rooms).

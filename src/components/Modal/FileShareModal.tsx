@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { Modal, Button, Checkbox } from "@mantine/core";
+import { Button, Checkbox } from "@mantine/core";
 import {
   IconDeviceDesktop,
   IconFileUpload,
   IconUpload,
 } from "@tabler/icons-react";
 import { isClientTranscodeSupported } from "../../utils/clientTranscode";
+import { Modal } from "../Dialog/Dialog";
 import styles from "./ShareModal.module.css";
 
 export const FileShareModal = (props: {

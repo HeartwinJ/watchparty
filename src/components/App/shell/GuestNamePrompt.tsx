@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActionIcon, Button, Modal, TextInput } from "@mantine/core";
+import { ActionIcon, Button, TextInput } from "@mantine/core";
 import { IconArrowsShuffle } from "@tabler/icons-react";
 import { useAuth } from "../../AuthGate/AuthGate";
 import { generateName } from "../../../utils/generateName";
 import type { Room } from "../hooks/useRoom";
+import { Modal } from "../../Dialog/Dialog";
 import styles from "./Shell.module.css";
 
 /** localStorage: this device already picked a display name (the name itself is in "watchparty-username") */
