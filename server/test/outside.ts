@@ -210,3 +210,22 @@ export function serveShow(outside: Outside) {
     ),
   );
 }
+
+/** One film of a catalog list */
+export const film = (
+  n: number,
+  genres: string[] = ["Drama"],
+  more: object = {},
+) => ({
+  id: `tt900000${n}`,
+  type: "movie",
+  name: `Film ${n}`,
+  releaseInfo: "2001",
+  poster: `https://images.example/film-${n}.jpg`,
+  genres,
+  ...more,
+});
+
+/** Cinemeta's popular list of a type, and of one genre if given */
+export const popular = (type: "movie" | "series", genre?: string) =>
+  `${SITES.cinemeta}/catalog/${type}/top${genre ? `/genre=${genre}` : ""}.json`;
