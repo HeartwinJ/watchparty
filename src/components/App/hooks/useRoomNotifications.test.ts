@@ -145,6 +145,22 @@ describe("useRoomNotifications", () => {
     expect(shown).toHaveLength(1);
   });
 
+  it("still notifies the next time the tab is hidden after something was held back", () => {
+    const { set, get } = setup();
+    setVisibility("hidden");
+    set({ chat: [...get().chat, msg("kim", "a", 1)] });
+    set({ chat: [...get().chat, msg("kim", "b", 2)] });
+    setVisibility("visible");
+    setVisibility("hidden");
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(shown).toHaveLength(1);
+    set({ chat: [...get().chat, msg("kim", "c", 3)] });
+    set({ participants: [{ id: "me" }, { id: "bo" }] });
+    expect(shown.map((n) => n.opts.body)).toEqual(["a", "c", "Bo joined"]);
+  });
+
   it("drops held-back chat when the host turns notifications off", () => {
     const { set, get } = setup();
     setVisibility("hidden");
